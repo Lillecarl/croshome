@@ -137,8 +137,11 @@ in
               name = "cpu-heat";
               source = "hwmon:k10temp/Tctl";
               smoothing = 60;
+              # Background builds hold Tctl at a median of 59 °C, 90th percentile
+              # 64 °C. A start at 60 kept the case fans at 40 % for 30 minutes
+              # (2026-12-01), so they start at 65 °C.
               curve = [
-                [ 60 35 ]
+                [ 65 35 ]
                 [ 85 60 ]
               ];
             }
