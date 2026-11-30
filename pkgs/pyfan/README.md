@@ -22,34 +22,93 @@ Read on 2026-11-30, idle desktop, Linux 7.3.4.
 | GPU 1 | Intel Arc A380 (05:00.0), i915, the host's display |
 | GPU 2 | RTX 3060, EVGA (09:00.0), bound to `vfio-pci` for the `win11-4` VM |
 | fan chip | nct6798, driver `nct6775` |
+| BIOS | 3621, 2025-01-13. ASUS's latest is 3645, 2026-09-14, "Improve system compatibility" |
+
+Documents, outside the repository:
+`~/Documents/hardware/rog-strix-b550-f-gaming-wifi-ii/`.
+
+- `E18592_…_manual.pdf`: the user's manual, E18592, first edition, August
+  2021, from a mirror (doc.moyo.ua). ASUS lists the same edition. `manual.txt`
+  is its text. `layout-15.png` is the board layout page.
+- `E17678_…_B550-XE_…_BIOS_EM_WEB.pdf`: the BIOS manual of the STRIX
+  B550-XE, a sibling. ASUS publishes no BIOS manual for this board. The
+  B550-XE has an EC, so its VRM and chipset readings do not apply here.
+
+### Fan headers
+
+From the manual (pages 1-2 and 1-9). Each is 4-pin, 1 A, 12 W.
+
+| header | place on the board | default | note |
+|---|---|---|---|
+| CPU_FAN | top edge, right of the socket | Q-Fan | shares one control with CPU_OPT |
+| CPU_OPT | top edge, beside CPU_FAN | Q-Fan | shares one control with CPU_FAN |
+| CHA_FAN1 | below the socket, by the VRM, above PCIEX16_1 | Q-Fan | |
+| AIO_PUMP | beside CHA_FAN1 | full speed | |
+| CHA_FAN2 | bottom edge, right | Q-Fan | below the GPUs |
+| CHA_FAN3 | bottom edge, middle | Q-Fan | below the GPUs |
+
+The manual also says to connect chassis fans when using several graphics
+cards.
 
 ### Fan channels
 
-| pwm | RPM at the time | duty | `pwmN_enable` | guess |
+| pwm | header (inferred) | RPM | duty | `pwmN_enable` |
 |---|---|---|---|---|
-| 1 | 992 | 219 (86 %) | 5 | case fan |
-| 2 | 1272 | 152 (60 %) | 5 | CPU_FAN, NF-A9 (2000 RPM max) |
-| 3 | 991 | 219 (86 %) | 5 | case fan |
-| 4 | 0 | 219 | 5 | no tach: 3-pin fan or empty |
-| 5 | 0 | 153 | **1** | manual, cause unknown |
-| 6 | 0 | 255 | 5 | no tach: 3-pin fan or empty |
+| 1 | CHA_FAN1 | 992 / 828 | 219 / 191 | 5 |
+| 2 | CPU_FAN, NF-A9 (2000 RPM max) | 1272 / 895 | 152 / 121 | 5 |
+| 3 | CHA_FAN2 | 991 / 834 | 219 / 191 | 5 |
+| 4 | CHA_FAN3, nothing connected or 3-pin | 0 | 219 / 191 | 5 |
+| 5 | CPU_OPT, nothing connected | 0 | 153, fixed | **1** |
+| 6 | AIO_PUMP, nothing connected or 3-pin | 0 | 255 | 5 |
 
-`5` is SmartFan IV: the BIOS curve. Every curve follows `pwmN_temp_sel = 8`
-except pwm5 (3). The mapping above is a guess until the header-map test runs.
+Two readings, 21:14 and 21:28. The mapping is the ASUS order that
+LibreHardwareMonitor uses for its NCT6799D boards. Three facts here agree
+with it:
 
-The case fans give only about 990 RPM at 86 %. They are weak fans.
+- pwm6 holds 255: the manual's "AIO_PUMP: full speed".
+- pwm5 sits in manual mode at a fixed duty and is the only channel that does
+  not follow the CPU. CPU_OPT shares CPU_FAN's control in the BIOS, so the
+  chip's own channel for it is not used.
+- pwm1, pwm3 and pwm4 always hold the same duty: three chassis headers on one
+  BIOS curve.
+
+The header-map test proves it.
+
+`5` is SmartFan IV: the BIOS curve in the chip. Every curve follows
+`pwmN_temp_sel = 8`, which is SMBUSMASTER 0 in the nct6798 source table:
+the CPU temperature over SB-TSI (`TSI0_TEMP`). pwm5 points at 3 (AUXTIN0),
+but it is in manual mode, so that has no effect.
+
+The BIOS curves follow every jitter of the CPU temperature. Sampled every
+5 s at idle: pwm2 went 96 → 87 → 90 → 101 → 87, and the chassis fans moved
+with it. This is what a slow controller removes.
+
+The case fans give about 830 RPM at 75 % and 990 RPM at 86 %. They are weak
+fans.
 
 ### Temperatures
 
 | source | sensor | value | note |
 |---|---|---|---|
-| k10temp | Tctl, Tccd1 | 66.5, 59.3 | high for an idle 5600X under an NH-U9S |
-| nct6798 | TSI0_TEMP | 67.1 | the CPU again, over SB-TSI |
-| nct6798 | SYSTIN | 38 | board, near the case air |
-| nct6798 | CPUTIN | 39 | |
-| nct6798 | AUXTIN0, AUXTIN3 | 84, 79 | thermistors; VRM or open input, not known |
-| nct6798 | AUXTIN1, AUXTIN4 | 59, 38 | not known |
-| nct6798 | AUXTIN2 | -63 | not connected |
+| k10temp | Tctl, Tccd1 | 43–48 idle, 66.5 under light load | |
+| nct6798 | TSI0_TEMP | follows Tctl within 1 °C | the CPU over SB-TSI; the BIOS curves' source |
+| nct6798 | SYSTIN | 38–39 | board ("MotherBoard" in the BIOS) |
+| nct6798 | CPUTIN | 34–39 | |
+| nct6798 | AUXTIN0, AUXTIN3 | 83, 79, flat | **floating inputs, not sensors** |
+| nct6798 | AUXTIN1 | 59–60 | not known |
+| nct6798 | AUXTIN4 | 38–39 | not known; tracks SYSTIN |
+| nct6798 | AUXTIN2 | -63 | open thermistor input; perhaps the empty T_SENSOR header |
+
+AUXTIN0 and AUXTIN3 held 83 and 79 °C, to the degree, for a minute while
+Tctl moved 43–48 °C. Another owner of this board reported the same pair
+(96 and 84 °C) on the ROG forum. An ASUS moderator answered that they are
+"uncalibrated … erroneous/unconnected". A second owner reported that HWiNFO
+shows no VRM temperature on this board.
+
+The board has a T_SENSOR header (bottom edge). A 2-pin 10 kΩ thermistor
+probe there gives one more real temperature. Placed in the GPU exhaust, it
+would be the best stand-in for the RTX 3060 that the host cannot read. Which
+AUXTIN reads it is not known; AUXTIN2 is the likely one.
 | i915 | temp1 | 55 | Arc A380; fan1 reads 0 (zero-RPM idle) |
 | drivetemp | three disks | 34-43 | |
 | mt7921 | temp1 | 44 | Wi-Fi card |
@@ -67,7 +126,7 @@ The case fans give only about 990 RPM at 86 %. They are weak fans.
   only its effect on the other sensors. Options: read `nvidia-smi` in the
   guest and pass it out (qemu guest agent or virtio-serial), or estimate it
   from the Arc, SYSTIN and the CPU inlet.
-- **VRM, chipset, T_Sensor.** No EC readings on this board. See
+- **VRM, chipset.** No EC readings on this board. See
   *asus-ec-sensors: not possible here*.
 
 ## The cooler: Noctua NH-U9S
