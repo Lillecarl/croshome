@@ -11,7 +11,7 @@ let
 in
 {
   services.pyfan = {
-    enable = false; # until the first live run
+    enable = true;
     settings = {
       chip = "nct6798";
       interval = 2;
