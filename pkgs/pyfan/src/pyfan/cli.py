@@ -95,6 +95,21 @@ def main() -> None:
         "--step", type=float, default=5.0, help="duty step %% going down; half going up"
     )
     sw.add_argument("--state-dir", default="/run/pyfan")
+    hd = sub.add_parser(
+        "hold", help="hold channels at one duty and log every sensor (root)"
+    )
+    hd.add_argument("--chip", default="nct6798")
+    hd.add_argument("--pwm", type=int, action="append", required=True)
+    hd.add_argument("--duty", type=float, required=True)
+    hd.add_argument("--seconds", type=float, default=600.0)
+    hd.add_argument("--interval", type=float, default=10.0)
+    hd.add_argument("--guard", default="hwmon:k10temp/Tctl=80", metavar="SOURCE=LIMIT")
+    hd.add_argument("--gpu", action="append", default=[], metavar="PCI")
+    hd.add_argument(
+        "--state-dir",
+        default="/run/pyfan-hold",
+        help="its own, so a pyfan run can drive the other channels",
+    )
     args = p.parse_args()
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
@@ -107,6 +122,21 @@ def main() -> None:
             sys.exit(anyio.run(service.run, config.load(args.config), args.dry_run))
         case "release":
             anyio.run(_release, config.load(args.config))
+        case "hold":
+            source, _, limit = args.guard.rpartition("=")
+            sys.exit(
+                anyio.run(
+                    sweep.hold,
+                    args.chip,
+                    args.pwm,
+                    args.duty,
+                    args.seconds,
+                    args.interval,
+                    (source, float(limit)),
+                    args.gpu,
+                    anyio.Path(args.state_dir),
+                )
+            )
         case "sweep":
             source, _, limit = args.guard.rpartition("=")
             sys.exit(
