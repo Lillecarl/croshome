@@ -26,6 +26,35 @@ VM stops. The unbind blocks while any process holds `/dev/nvidia*`. The
 is part of it), then refuses to start the VM if anything still holds the
 card, and names the holders. The `release` hook starts the target again.
 
+### Measured 2026-11-30
+
+Driver 595.112.07, open module, kernel 7.3.4. Tested live, before a reboot,
+with `virsh nodedev-detach` and `nodedev-reattach`, the calls a managed
+hostdev makes. No VM start yet, and no boot with this config yet.
+
+- A move between `nvidia` and `vfio-pci` takes 35–300 ms, both ways,
+  with no error from the driver. Four moves in a row were clean.
+- Persistence mode: without it, every client wakes the GPU to P0, 40–42 W.
+  With it, P8 at about 7 W within 10 s, and the card's fans stop once it is
+  below about 50 °C. A rebind turns it off, so a udev rule turns it on at
+  every bind to `nvidia`. It does not block a detach.
+- A process holding `/dev/nvidia*` is named by the `prepare` check
+  (`fuser -v`). The card reads free again once it exits.
+- One NVML init, read and shutdown costs about 18 ms.
+
+Loading the module live needs `modprobe -d /run/current-system/kernel-modules`:
+modprobe searches the booted system's tree, which gains the module only at
+the next boot.
+
+### Open: pyfan reading the card during a hand-over
+
+pyfan opens NVML for each read and closes it (18 ms). If a read is running
+when `prepare` checks for holders, the check refuses the VM start; starting
+again works. To close the window, `prepare` writes a marker that stops new
+reads and takes an exclusive `flock` that waits for a running one; pyfan
+takes the same lock shared around each read. Not built: pyfan has no
+service yet.
+
 ## Windows side: not built yet
 
 Recorded 2026-11-30 so it is not lost. The VM had not run for a long time
