@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import anyio
 
-from . import control, pwm, sensors
+from . import config, control, pwm, sensors
 
 if TYPE_CHECKING:
     from .config import Settings
@@ -58,6 +58,11 @@ async def control_loop(
         f.name: control.FanState(duty=max(f.floor, max(initial[p] for p in f.pwms)))
         for f in settings.fans
     }
+    own: dict[float, set[str]] = {}
+    for f in settings.fans:
+        for s in f.sensors:
+            if s.smoothing is not None:
+                own.setdefault(s.smoothing, set()).add(s.source)
     smoothed: dict[str, float] = {}
     windows: dict[str, control.Window] = {}
     spans = {
@@ -84,7 +89,13 @@ async def control_loop(
         reading = await reader.read()
         dt = settings.interval if last is None else now - last
         last = now
-        smoothed = control.smooth(smoothed, reading.temps, dt, settings.smoothing)
+        prev_smoothed = smoothed
+        smoothed = control.smooth(prev_smoothed, reading.temps, dt, settings.smoothing)
+        for tau, sources in own.items():
+            keys = {
+                config.smoothed_key(src, tau): reading.temps.get(src) for src in sources
+            }
+            smoothed |= control.smooth(prev_smoothed, keys, dt, tau)
         power: dict[str, float] = {}
         for a, w in reading.power.items():
             windows[a], held = control.sustained(

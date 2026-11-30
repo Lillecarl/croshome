@@ -178,3 +178,24 @@ def test_config_rejects_a_channel_in_two_fans() -> None:
     f = {"pwms": [1], "sensors": [{"name": "t", "source": "s", "curve": CURVE}]}
     with pytest.raises(config.ConfigError, match="two fans"):
         config.parse({"fans": [f | {"name": "a"}, f | {"name": "b"}]})
+
+
+def test_own_smoothing_drives_the_curve_and_crit_sees_raw() -> None:
+    fan = _fan(
+        sensors=[
+            {
+                "name": "tctl",
+                "source": "hwmon:x/t",
+                "curve": CURVE,
+                "crit": 95,
+                "smoothing": 60,
+            }
+        ]
+    )
+    s = fan.sensors[0]
+    assert s.key == config.smoothed_key("hwmon:x/t", 60) == "hwmon:x/t~60"
+    burst = {"hwmon:x/t": 84.0, s.key: 50.0}
+    t = control.fan_targets(fan, burst, {}, 30.0, 100.0)
+    assert (t.up, t.urgent) == (40.0, False)
+    settings = config.Settings(fans=(fan,))
+    assert control.alarm(settings, {"hwmon:x/t": 96.0}, {}, {}) is not None

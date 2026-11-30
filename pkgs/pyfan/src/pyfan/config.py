@@ -72,6 +72,25 @@ class Sensor:
     required: bool = True
     missing: float = 0.0
     predict: Predict | None = None
+    smoothing: float | None = None
+    """This sensor's own low-pass time constant in seconds; None takes the
+    global one. Tctl jumps within seconds of a load step by the die-to-
+    heatsink drop, which no fan speed changes (sg1-fan measured it), so the
+    CPU fan follows Tctl through about the heatsink's own τ. `crit` always
+    sees the raw reading."""
+
+    @property
+    def key(self) -> str:
+        """Where the smoothed reading for this sensor lives."""
+        return (
+            self.source
+            if self.smoothing is None
+            else smoothed_key(self.source, self.smoothing)
+        )
+
+
+def smoothed_key(source: str, tau: float) -> str:
+    return f"{source}~{tau:g}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +169,7 @@ def _sensor(d: dict[str, Any], fan: str) -> Sensor:  # Any: parsed JSON
         required=bool(d.get("required", True)),
         missing=float(d.get("missing", 0.0)),
         predict=_predict(d["predict"], where) if d.get("predict") else None,
+        smoothing=float(d["smoothing"]) if d.get("smoothing") is not None else None,
     )
 
 

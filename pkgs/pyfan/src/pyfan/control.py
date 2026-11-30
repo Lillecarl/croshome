@@ -81,7 +81,7 @@ def fan_targets(
     urgent = False
     why = "floor"
     for s in fan.sensors:
-        t = temps.get(s.source)
+        t = temps.get(s.key)
         if t is None:
             if s.required:
                 return Targets(fail_duty, fail_duty, True, f"{s.name} unreadable")
