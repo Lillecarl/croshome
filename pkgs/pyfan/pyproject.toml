@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pyfan"
+version = "0.1.0"
+description = "Fan control for shitbox from hwmon, with a slow, heat-capacity-aware ramp"
+requires-python = ">=3.13"
+dependencies = ["anyio"]
+
+[project.scripts]
+pyfan = "pyfan.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pyfan"]

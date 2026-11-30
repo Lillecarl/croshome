@@ -163,6 +163,8 @@ in
 
   vzlink = final.python314.pkgs.callPackage ./vzlink { };
 
+  pyfan = final.python314.pkgs.callPackage ./pyfan { };
+
   remapper = final.callPackage ./remapper { python3 = final.python314; };
 
   # The xonsh bundle from Lillecarl/anyxonsh, vendored wholesale into
