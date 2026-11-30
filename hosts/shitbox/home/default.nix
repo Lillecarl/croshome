@@ -47,6 +47,10 @@
   # has a passphrase.
   home.sessionVariables.SSH_AUTH_SOCK = "$XDG_RUNTIME_DIR/gcr/ssh";
 
+  # dynhetz over wg-dynhetz, where no DNS names it. pymux's `connect
+  # ssh://dynhetz` reads this file too (asyncssh).
+  programs.ssh.settings.dynhetz.HostName = "10.100.0.1";
+
   home.packages = with pkgs; [
     firefox
     ddcutil # niri switches the right monitor's input at startup
