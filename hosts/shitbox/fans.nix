@@ -29,6 +29,10 @@ in
             {
               name = "tctl";
               source = "hwmon:k10temp/Tctl";
+              # About the heatsink's τ. Live run 2026-11-30: with the global
+              # 10 s, 20-30 s bursts from background work moved this fan
+              # 36 -> 45 % and back.
+              smoothing = 60;
               curve = [
                 [ 50 30 ]
                 [ 65 45 ]
@@ -41,13 +45,16 @@ in
                 inlet = "hwmon:nct6798/SYSTIN";
                 target = 80;
                 capacity = 350; # NH-U9S, estimated from its spec sheet
-                # Estimate: a 5600X at 76 W PPT reaches about 80 °C from
-                # 35 °C case air at a low duty. Measure with the step test.
+                # One measured point: stress-ng on 12 threads, 52-54 W
+                # package, SYSTIN about 40 °C, CPU_FAN at 68-69 %: Tctl
+                # settled at 74.5 °C, so 0.65 K/W (live run 2026-11-30).
+                # The other points are that one scaled; the step test
+                # replaces them.
                 r_total = [
-                  [ 20 0.75 ]
-                  [ 40 0.6 ]
-                  [ 60 0.52 ]
-                  [ 100 0.45 ]
+                  [ 20 0.95 ]
+                  [ 40 0.8 ]
+                  [ 69 0.65 ]
+                  [ 100 0.6 ]
                 ];
               };
             }
@@ -114,6 +121,7 @@ in
             {
               name = "cpu-heat";
               source = "hwmon:k10temp/Tctl";
+              smoothing = 60;
               curve = [
                 [ 60 35 ]
                 [ 85 60 ]

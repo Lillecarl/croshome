@@ -210,6 +210,29 @@ Taken from sg1-fan, with changes for this machine:
 - **State.** A JSON state file with each reading, duty and the reason for
   it, for monitoring.
 
+## First live run
+
+2026-11-30, 15 minutes in the foreground as root, settings as in
+`hosts/shitbox/fans.nix` before the tuning below. Log:
+`live-1.log` in that session's scratchpad, not kept.
+
+- Take-over at the BIOS duties (CPU 38 %, case 67 %): nothing moved at once.
+- `stress-ng --cpu 12` for 240 s, 52-62 W package: CPU_FAN climbed
+  43 → 69 % smoothly, up to 1400 RPM. Tctl settled at 74.5 °C. The case
+  fans held about 50 %, set by the CPU's heat. No alarm.
+- The power prediction never engaged: the guessed `r_total` was too low.
+  Measured at 69 %: (74.5 − 40) / 53 W ≈ 0.65 K/W. `fans.nix` now carries
+  that point.
+- After the load: CPU_FAN held 60 s, then fell at 0.25 %/s; the case fans
+  waited 120 s, then went 64 → 43 % at 0.2 %/s. They stop at 43, not the
+  35 % floor: SYSTIN 39 °C judged 3 °C hotter asks for 41 %.
+- Flaw: Tctl bursts of 20-30 s from background work moved CPU_FAN
+  36 → 45 % and back, on the global 10 s smoothing. The die-to-heatsink
+  jump that makes them is the same at every fan speed. Tctl now has its own
+  60 s smoothing, about the heatsink's τ; `crit` still sees the raw value.
+- Release at the end: all four channels back to `pwmN_enable = 5`,
+  `saved.json` removed.
+
 ## Test suite
 
 Each phase logs every sensor once a second to JSONL. A fit script reads the
