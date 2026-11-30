@@ -1,6 +1,12 @@
-# The Windows gaming VM: the NVIDIA card bound to vfio-pci at boot, libvirt,
-# and a hook that reserves hugepages and pins the host to one core while the
-# VM runs.
+# The Windows gaming VM: libvirt, and a hook that frees the NVIDIA card,
+# reserves hugepages and pins the host to one core while the VM runs.
+#
+# The card (09:00.0) is the host's compute card while the VM is off
+# (hardware.nvidiaCompute). Both hostdevs in the domain are managed='yes', so
+# libvirt moves 09:00.0 from nvidia to vfio-pci at start and back after stop.
+# That unbind blocks while anything holds /dev/nvidia*, so `prepare` stops
+# nvidia-compute.target and refuses to start the VM if a holder is left.
+# docs/shitbox-gaming-vm.md has the rest.
 #
 # The domain itself (win11-4) is libvirt state under /var/lib/libvirt, defined
 # once by NixVirt from ~/Code/nixos and kept there; this config does not
@@ -22,6 +28,7 @@ let
   systemctl = "${config.systemd.package}/bin/systemctl";
   virsh = "${pkgs.libvirt}/bin/virsh";
   sysctl = lib.getExe pkgs.sysctl;
+  fuser = lib.getExe' pkgs.psmisc "fuser";
   slices = [
     "init.scope"
     "system.slice"
@@ -40,6 +47,13 @@ let
 
     case $event in
       prepare)
+        ${systemctl} stop nvidia-compute.target
+        # No /dev/nvidia* at all (driver not loaded) also lands here: free.
+        if ${fuser} -s /dev/nvidia* 2>/dev/null; then
+          echo "${vm}: the NVIDIA card is still in use:" >&2
+          ${fuser} -v /dev/nvidia* >&2
+          exit 1
+        fi
         ${sysctl} -w vm.compaction_proactiveness=1
         echo 3 > /proc/sys/vm/drop_caches
         echo 1 > /proc/sys/vm/compact_memory
@@ -58,6 +72,8 @@ let
         ${virsh} allocpages 2M 0
         ${pin "0-11"}
         ${sysctl} -w vm.compaction_proactiveness=${toString compactionDefault}
+        # libvirt has rebound the card to nvidia before `release`.
+        ${systemctl} start --no-block nvidia-compute.target
         ;;
     esac
   '';
@@ -75,18 +91,21 @@ in
     "kvm.ignore_msrs=1"
     "vfio_iommu_type1.allow_unsafe_interrupts=1"
   ];
-  # The RTX card (10de:2487) and its audio function (10de:228b).
+  hardware.nvidiaCompute.enable = true;
+
+  # The RTX card's audio function (10de:228b) only. The card itself
+  # (10de:2487) goes to nvidia until a VM start takes it.
   boot.extraModprobeConfig = ''
-    options vfio-pci ids=10de:2487,10de:228b
+    options vfio-pci ids=10de:228b
     options kvm ignore_msrs=1 report_ignored_msrs=0
     softdep amdgpu pre: vfio_pci
     softdep i915 pre: vfio_pci
     softdep nvidia pre: vfio_pci
   '';
 
-  # vfio-pci never initialises the card, so it keeps scanning out the
-  # firmware's boot frame on DP, and the monitor's auto input select jumps to
-  # it whenever the Arc's output sleeps. A bus reset blanks it (measured
+  # Until a driver initialises the card, it keeps scanning out the firmware's
+  # boot frame on DP, and the monitor's auto input select jumps to it
+  # whenever the Arc's output sleeps. A bus reset blanks it (measured
   # 2026-11-19, issue #10). It runs in the initrd before the LUKS prompt, so
   # the monitor has already left DP for the Arc when the prompt appears.
   boot.initrd.systemd.services.rtx-blank = {

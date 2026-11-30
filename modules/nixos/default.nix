@@ -12,6 +12,7 @@
     ./gate.nix
     ./installscript.nix
     ./nix-gc-sudo.nix
+    ./nvidia-compute.nix
     ./pynixd.nix
     ../secrets.nix
   ];

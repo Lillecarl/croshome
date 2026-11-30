@@ -1,5 +1,5 @@
 # shitbox's disk, boot and hardware: AMD Ryzen, Intel Arc for the host, an
-# NVIDIA card passed through to the gaming VM (./vfio.nix).
+# NVIDIA card for compute that the gaming VM borrows (./vfio.nix).
 #
 # The disk was laid out by disko from ~/Code/nixos; this states what that
 # produced, as plain values, because disko is only needed to format:
@@ -164,13 +164,8 @@ in
     "mitigations=off"
     "nohibernate"
   ];
-  boot.blacklistedKernelModules = [
-    "radeon"
-    "nouveau"
-    "nvidia"
-    "nvidia_drm"
-    "nvidia_modeset"
-  ];
+  # nouveau, nvidia_drm and nvidia_modeset: hardware.nvidiaCompute.
+  boot.blacklistedKernelModules = [ "radeon" ];
 
   hardware.cpu.amd.updateMicrocode = true;
   # mt7921e WiFi and Bluetooth need it.
