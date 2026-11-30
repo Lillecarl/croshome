@@ -20,7 +20,6 @@
     ./swaybg.nix
     ./swayidlelock.nix
     ./swaync.nix
-    ./udiskie.nix
     ./waybar.nix
   ];
 

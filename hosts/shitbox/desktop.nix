@@ -46,7 +46,7 @@
     powerOnBoot = true;
   };
 
-  services.udisks2.enable = true; # udiskie
+  services.udisks2.enable = true; # the domicile shell's drives panel
   hardware.uinput.enable = true;
   services.avahi = {
     enable = true;

@@ -125,7 +125,7 @@ in
   xdg.configFile."domicile/shell.js".source = ./domicile/shell.js;
 
   # Without an icon theme domicile looks icons up in hicolor only, where
-  # tray icons named from a full theme (udiskie's) do not exist. catppuccin
+  # tray icons named from a full theme do not exist. catppuccin
   # installs Papirus (catppuccin-papirus-folders).
   xdg.configFile."domicile/domicile.json".text = builtins.toJSON {
     theme.icon_theme = "Papirus-Dark";
