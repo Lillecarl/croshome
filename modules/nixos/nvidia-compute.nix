@@ -105,6 +105,11 @@ in
       ACTION=="add", SUBSYSTEM=="module", KERNEL=="nvidia", RUN+="${nvidia-modprobe} -c 255"
       ACTION=="add", SUBSYSTEM=="module", KERNEL=="nvidia", RUN+="${pkgs.runtimeShell} -c 'for i in $$(cat /proc/driver/nvidia/gpus/*/information | grep Minor | cut -d \  -f 4); do ${nvidia-modprobe} -c $${i} || exit; done'"
       ACTION=="add", SUBSYSTEM=="module", KERNEL=="nvidia_uvm", RUN+="${nvidia-modprobe} -u -c 0"
+      # Without persistence the driver tears the GPU down between clients, and
+      # every client wakes it to P0: 40-42 W on the RTX 3060, against 7 W in
+      # P8 with it on (measured 2026-11-30). The legacy mode is a driver flag,
+      # not an open file, so it does not block an unbind; a rebind resets it.
+      ACTION=="bind", SUBSYSTEM=="pci", DRIVER=="nvidia", RUN+="${lib.getExe' cfg.package.bin "nvidia-smi"} -i %k -pm 1"
     '';
 
     environment.systemPackages = [ cfg.package.bin ];
