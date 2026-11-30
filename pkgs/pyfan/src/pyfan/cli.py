@@ -9,7 +9,7 @@ from pathlib import Path
 
 import anyio
 
-from . import config, gpu, hwmon, pwm, service
+from . import config, gpu, hwmon, pwm, service, sweep
 
 
 async def _read(root: anyio.Path, gpus: list[str]) -> None:
@@ -66,6 +66,35 @@ def main() -> None:
         metavar="PCI",
         help="an NVIDIA GPU to read over NVML, as 0000:09:00.0; null while another driver owns it",
     )
+    sw = sub.add_parser(
+        "sweep", help="RPM against duty for one fan, down to 0 and back up (root)"
+    )
+    sw.add_argument("--chip", default="nct6798")
+    sw.add_argument(
+        "--pwm",
+        type=int,
+        action="append",
+        required=True,
+        help="a channel to drive; repeat for a fan group",
+    )
+    sw.add_argument(
+        "--tach",
+        type=int,
+        action="append",
+        required=True,
+        help="a tachometer to read; repeat",
+    )
+    sw.add_argument(
+        "--guard",
+        default="hwmon:k10temp/Tctl=80",
+        metavar="SOURCE=LIMIT",
+        help="a raw temperature that sets 100 %% and stops the sweep at the limit",
+    )
+    sw.add_argument("--settle", type=float, default=10.0, help="seconds per point")
+    sw.add_argument(
+        "--step", type=float, default=5.0, help="duty step %% going down; half going up"
+    )
+    sw.add_argument("--state-dir", default="/run/pyfan")
     args = p.parse_args()
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
@@ -78,3 +107,17 @@ def main() -> None:
             sys.exit(anyio.run(service.run, config.load(args.config), args.dry_run))
         case "release":
             anyio.run(_release, config.load(args.config))
+        case "sweep":
+            source, _, limit = args.guard.rpartition("=")
+            sys.exit(
+                anyio.run(
+                    sweep.run,
+                    args.chip,
+                    args.pwm,
+                    args.tach,
+                    (source, float(limit)),
+                    args.settle,
+                    args.step,
+                    anyio.Path(args.state_dir),
+                )
+            )

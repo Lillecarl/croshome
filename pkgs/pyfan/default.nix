@@ -39,6 +39,7 @@ buildPythonApplication {
     "pyfan.pwm"
     "pyfan.sensors"
     "pyfan.service"
+    "pyfan.sweep"
     "pyfan.thermal"
   ];
 
