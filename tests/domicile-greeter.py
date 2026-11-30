@@ -3,18 +3,30 @@
 The screen is read by OCR. The greeter fills the user field first, so
 "alice\\n" moves the focus to the passphrase. A wrong passphrase must show
 the refusal and start nothing; the right one must start alice's session as a
-user session, and greetd must then end every greeter process.
+logind user session, and greetd must then end the greeter's session.
+
+The greeter user's systemd manager and its D-Bus outlive that session: logind
+keeps them (class `manager-early`), so only the desktop's processes count.
 """
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from vivarium_runner import Machines
+    from vivarium_runner import Machine, Machines
 
 # A cold Chromium on a 2D card, its store over hostfs.
 GREETER_UP = 300
+# Measured: systemd --user, (sd-pam), dbus-broker-launch, dbus-broker.
+USER_MANAGER = {"systemd", "(sd-pam)", "dbus-broker-lau", "dbus-broker"}
+
+
+async def sessions(vm: Machine) -> list[tuple[str, str]]:
+    """Each logind session's user and class."""
+    listed = json.loads(await vm.succeed("loginctl list-sessions --json=short"))
+    return [(each["user"], each["class"]) for each in listed]
 
 
 async def test(vms: Machines) -> None:
@@ -38,13 +50,20 @@ async def test(vms: Machines) -> None:
     started = (
         await desk.wait_until_succeeds("cat /tmp/session-started", timeout=60)
     ).strip()
-    if started != "alice user":
-        raise AssertionError(
-            f"the session runs as {started!r}, not alice's user session"
-        )
+    if started != "alice":
+        raise AssertionError(f"the session runs as {started!r}, not alice")
     print("[test] the right passphrase starts alice's session")
 
     # greetd terms the greeter 5 s after start_session and kills it at 10 s.
-    await desk.wait_until_fails("pgrep -u greeter", timeout=30)
+    async def greeter_gone() -> list[tuple[str, str]] | None:
+        now = await sessions(desk)
+        return None if any(kind == "greeter" for _, kind in now) else now
+
+    now = await desk.until("the greeter's session ends", greeter_gone, timeout=30)
+    if ("alice", "user") not in now:
+        raise AssertionError(f"alice has no user session: {now}")
+    left = set((await desk.succeed("ps -u greeter -o comm= || true")).split())
+    if left - USER_MANAGER:
+        raise AssertionError(f"greeter processes outlive the login: {sorted(left)}")
     await desk.screenshot("session")
-    print("[test] no greeter process is left")
+    print(f"[test] the greeter's session ended; logind lists {now}")

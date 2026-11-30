@@ -19,7 +19,7 @@ mkTest {
     { pkgs, ... }:
     let
       session = pkgs.writeShellScript "test-session" ''
-        echo "$(id -un) $XDG_SESSION_CLASS" > /tmp/session-started
+        id -un > /tmp/session-started
         exec sleep infinity
       '';
     in
