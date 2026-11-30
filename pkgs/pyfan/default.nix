@@ -32,8 +32,14 @@ buildPythonApplication {
   pythonImportsCheck = [
     "pyfan"
     "pyfan.cli"
+    "pyfan.config"
+    "pyfan.control"
     "pyfan.gpu"
     "pyfan.hwmon"
+    "pyfan.pwm"
+    "pyfan.sensors"
+    "pyfan.service"
+    "pyfan.thermal"
   ];
 
   meta = {

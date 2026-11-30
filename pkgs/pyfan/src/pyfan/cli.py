@@ -5,10 +5,11 @@ import json
 import logging
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 import anyio
 
-from . import gpu, hwmon
+from . import config, gpu, hwmon, pwm, service
 
 
 async def _read(root: anyio.Path, gpus: list[str]) -> None:
@@ -28,10 +29,30 @@ async def _read(root: anyio.Path, gpus: list[str]) -> None:
     sys.stdout.write("\n")
 
 
+async def _release(settings: config.Settings) -> None:
+    chip = await pwm.find_chip(settings.chip)
+    restored = await pwm.release(
+        chip, service.channels(settings), anyio.Path(settings.state_dir)
+    )
+    json.dump([asdict(s) for s in restored], sys.stdout)
+    sys.stdout.write("\n")
+
+
 def main() -> None:
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     p = argparse.ArgumentParser(prog="pyfan")
+    p.add_argument("-v", "--verbose", action="store_true", help="log every duty change")
     sub = p.add_subparsers(dest="cmd", required=True)
+    run = sub.add_parser("run", help="control the fans")
+    run.add_argument("config", type=Path)
+    run.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="write no PWM; print each round's duties as a JSON line instead",
+    )
+    rel = sub.add_parser(
+        "release", help="hand the configured channels back to the BIOS"
+    )
+    rel.add_argument("config", type=Path)
     r = sub.add_parser(
         "read", help="print every hwmon sensor, and the named NVIDIA GPUs, as JSON"
     )
@@ -46,6 +67,14 @@ def main() -> None:
         help="an NVIDIA GPU to read over NVML, as 0000:09:00.0; null while another driver owns it",
     )
     args = p.parse_args()
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(levelname)s %(message)s",
+    )
     match args.cmd:
         case "read":
             anyio.run(_read, anyio.Path(args.root), args.gpu)
+        case "run":
+            sys.exit(anyio.run(service.run, config.load(args.config), args.dry_run))
+        case "release":
+            anyio.run(_release, config.load(args.config))

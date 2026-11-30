@@ -3,8 +3,16 @@
 Fan control for shitbox. It reads hwmon, sets the nct6798 PWMs, and ramps
 slowly, with a model of the CPU cooler's heat capacity.
 
-Status: boilerplate. `pyfan read` prints every hwmon chip as JSON. No code
-writes a PWM yet.
+Status: the control loop is built and tested in a dry run on shitbox; it
+has not driven the fans yet. `services.pyfan` (modules/nixos/pyfan.nix) runs
+it, with shitbox's settings in `hosts/shitbox/fans.nix`, still disabled.
+
+```sh
+pyfan read --gpu 0000:09:00.0          # every sensor, as JSON
+pyfan run --dry-run CONFIG              # decide every round, write nothing
+pyfan --verbose run CONFIG              # control the fans (root)
+pyfan release CONFIG                    # hand the channels back to the BIOS
+```
 
 Precedent: `sg1-fan` in solid-kubernetes
 (`environments/sg1/nixos/pkgs/sg1-fan`, measurements in
@@ -172,19 +180,33 @@ nothing in temperature.
 
 Taken from sg1-fan, with changes for this machine:
 
-- **Zones.** CPU_FAN follows the CPU. The case fans follow the hottest of
-  the GPUs, the disks and the CPU's heat.
-- **Prediction.** Sustained CPU power (lowest value over the last 30 s)
-  selects the duty that holds Tctl at its target at steady state, from the
-  measured R per duty. A short burst moves nothing.
-- **Slow ramp.** A slew limit on the duty, faster up than down. Down only
-  after every sensor has asked for less for a set time, judged a few °C
-  hotter than measured. A reading near its limit skips the slew limit.
+- **Fans, not zones.** The chassis has no airflow zones: every fan moves
+  the same air. A fan is one or more channels at one duty (CHA_FAN1-3
+  together), and it lists every sensor it answers to. The CPU fan answers to
+  the CPU; the case fans to the RTX, the Arc, the disks, the board and the
+  CPU's heat. The highest demand wins.
+- **Prediction.** Sustained power (lowest value over the last 30 s)
+  selects the duty whose steady state `inlet + R(duty)·P` stays at the
+  target. Power can be a sum of sources. A short burst moves nothing. The
+  CPU's power is AMD's RAPL energy MSR, which the `intel_rapl_msr` driver
+  exposes as powercap `package-0` (root only).
+- **Thermal mass.** `τ = R(duty)·C`, with C the NH-U9S's 350 J/K. From τ,
+  the present temperature and the steady state, the model gives the seconds
+  until the target. Less than the fan's `horizon` skips the slow ramp.
+- **Slow ramp.** Up at `up_rate` %/s (1 for the CPU, 0.5 for the case).
+  Down only after every sensor has asked for less for `down_delay`
+  (60 s, 120 s), judged 3 °C hotter than measured, then at `down_rate`
+  (0.25, 0.2 %/s). A reading past its curve's last point jumps.
+- **Start.** From the duty the BIOS curve had, so taking over moves
+  nothing at once.
 - **Fail safe.** Different from sg1-fan. A BMC took the fans back by
-  itself; the nct6798 keeps the last manual duty when the process dies. The
-  service writes `pwmN_enable = 5` back on stop, on crash (`ExecStopPost`)
-  and on a watchdog kill. An unreadable required sensor or a stalled fan
-  sends every fan to 100 %.
+  itself; the nct6798 keeps the last manual duty when the process dies.
+  Before taking a channel the service saves its `pwmN_enable` and value to
+  `/run/pyfan/saved.json`, and restores them on stop, from `ExecStopPost`
+  after a crash or watchdog kill, and at the next start if a saved file is
+  left. An unreadable required sensor, a reading at `crit` or a fan under
+  its tach floor sends every fan to 100 %. The RTX is optional: unreadable
+  while the VM owns it, it asks the case fans for 60 %.
 - **State.** A JSON state file with each reading, duty and the reason for
   it, for monitoring.
 
