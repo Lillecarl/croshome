@@ -187,6 +187,9 @@ in
     # Chromium, beside the element web app to compare. See ELECTRON-APPS.md
     # in domicile's docs/use.
     electron.apps = [ "element-desktop.desktop" ];
+    # Read by the domicile-svelte shell (shell/src/options.ts). Suggestions
+    # send each typed search to Kagi, the search engine already used.
+    shell_options.suggest = "https://kagi.com/api/autosuggest?q=%s";
   };
 
   # Element desktop lays this over its bundled config. The bundled
