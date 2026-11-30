@@ -11,6 +11,7 @@
     ./hardware.nix
     ./desktop.nix
     ./vfio.nix
+    ./fans.nix
     ./wireguard.nix
     ./initrd-remote.nix
     ./secureboot.nix
