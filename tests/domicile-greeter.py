@@ -5,6 +5,10 @@ The screen is read by OCR. The greeter fills the user field first, so
 the refusal and start nothing; the right one must start alice's session as a
 logind user session, and greetd must then end the greeter's session.
 
+The greeter ends its own session once greetd has the one to start. Left to
+greetd, it would wait 5 s and then send SIGTERM; a session that starts within
+LOGIN_WITHIN of Enter shows the greeter left by itself.
+
 The greeter user's systemd manager and its D-Bus outlive that session: logind
 keeps them (class `manager-early`), so only the desktop's processes count.
 """
@@ -12,6 +16,7 @@ keeps them (class `manager-early`), so only the desktop's processes count.
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -21,6 +26,8 @@ if TYPE_CHECKING:
 GREETER_UP = 300
 # Measured: systemd --user, (sd-pam), dbus-broker-launch, dbus-broker.
 USER_MANAGER = {"systemd", "(sd-pam)", "dbus-broker-lau", "dbus-broker"}
+# Below greetd's own 5 s wait, with room for PAM and Chromium's exit.
+LOGIN_WITHIN = 4.0
 
 
 async def sessions(vm: Machine) -> list[tuple[str, str]]:
@@ -47,14 +54,21 @@ async def test(vms: Machines) -> None:
     print("[test] a wrong passphrase is refused on screen, and nothing starts")
 
     await desk.send_chars("hunter2\n")
+    entered = time.monotonic()
     started = (
-        await desk.wait_until_succeeds("cat /tmp/session-started", timeout=60)
+        await desk.wait_until_succeeds("cat /tmp/session-started", timeout=60, poll=0.2)
     ).strip()
+    took = time.monotonic() - entered
     if started != "alice":
         raise AssertionError(f"the session runs as {started!r}, not alice")
-    print("[test] the right passphrase starts alice's session")
+    if took > LOGIN_WITHIN:
+        raise AssertionError(
+            f"the session started {took:.1f} s after Enter: greetd waited out the greeter"
+        )
+    print(
+        f"[test] the right passphrase starts alice's session, {took:.1f} s after Enter"
+    )
 
-    # greetd terms the greeter 5 s after start_session and kills it at 10 s.
     async def greeter_gone() -> list[tuple[str, str]] | None:
         now = await sessions(desk)
         return None if any(kind == "greeter" for _, kind in now) else now
