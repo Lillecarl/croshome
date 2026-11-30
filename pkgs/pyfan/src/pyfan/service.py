@@ -109,8 +109,7 @@ async def control_loop(
             )
             states[f.name] = control.step_fan(states[f.name], t, now, dt, f)
             why[f.name] = t.why + (" (urgent)" if t.urgent else "")
-        prev = control.duties(settings, states, None)
-        alarm = control.alarm(settings, reading.temps, reading.rpm, prev)
+        alarm = control.alarm(settings, reading.temps, reading.rpm, states, now)
         out = control.duties(settings, states, alarm)
         if alarm != alarm_was:
             (log.error if alarm else log.warning)("alarm: %s", alarm or "cleared")

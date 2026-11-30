@@ -141,19 +141,53 @@ def test_alarm_on_crit_and_on_a_stalled_fan() -> None:
         tach={"1": 300},
     )
     s = config.Settings(fans=(fan,))
+    running = {"case": control.FanState(40.0)}
     assert (
-        control.alarm(s, {"hwmon:x/t": 96.0}, {1: 900}, {1: 40.0})
+        control.alarm(s, {"hwmon:x/t": 96.0}, {1: 900}, running, 0)
         == "t at 96.0°C, crit 95.0"
     )
     assert (
-        control.alarm(s, {"hwmon:x/t": 50.0}, {1: 0}, {1: 40.0})
+        control.alarm(s, {"hwmon:x/t": 50.0}, {1: 0}, running, 0)
         == "fan on pwm1 reads 0 RPM, under 300"
     )
-    assert control.alarm(s, {"hwmon:x/t": 50.0}, {1: 900}, {1: 40.0}) is None
-    assert control.duties(s, {"case": control.FanState(40.0)}, "x") == {
-        1: 100.0,
-        3: 100.0,
-    }
+    assert control.alarm(s, {"hwmon:x/t": 50.0}, {1: 900}, running, 0) is None
+    assert control.duties(s, running, "x") == {1: 100.0, 3: 100.0}
+
+
+def test_tach_ignored_while_stopped_and_while_spinning_up() -> None:
+    fan = _fan(tach={"1": 300}, idle_stop=True, start=40)
+    s = config.Settings(fans=(fan,))
+    cool = {"hwmon:x/t": 50.0}
+    assert control.alarm(s, cool, {1: 0}, {"case": control.FanState(0.0)}, 100) is None
+    kicked = {"case": control.FanState(40.0, running_since=100)}
+    assert control.alarm(s, cool, {1: 0}, kicked, 105) is None
+    assert control.alarm(s, cool, {1: 0}, kicked, 111) is not None
+
+
+def test_idle_stop_waits_at_the_floor_then_stops_and_kicks_back() -> None:
+    fan = _fan(idle_stop=True, start=40, floor=30, down_delay=60)
+    cold = control.fan_targets(fan, {"hwmon:x/t": 30.0}, {}, 31.0, 100.0)
+    assert (cold.up, cold.down) == (30.0, 30.0)
+    s = control.FanState(31.0)  # inside the deadband above the floor
+    s = control.step_fan(s, cold, now=0, dt=2, fan=fan)
+    assert (s.duty, s.floor_since) == (31.0, 0)
+    s = control.step_fan(s, cold, now=59, dt=2, fan=fan)
+    assert s.duty == 31.0
+    s = control.step_fan(s, cold, now=60, dt=2, fan=fan)
+    assert s == control.FanState(0.0)
+    # At the floor's own demand a stopped fan stays stopped.
+    assert control.step_fan(s, cold, now=200, dt=2, fan=fan) == s
+    warm = control.fan_targets(fan, {"hwmon:x/t": 45.0}, {}, 0.0, 100.0)
+    assert warm.up == 35.0
+    s = control.step_fan(s, warm, now=300, dt=2, fan=fan)
+    assert s == control.FanState(40.0, running_since=300)
+
+
+def test_a_warmer_sensor_resets_the_stop_wait() -> None:
+    fan = _fan(idle_stop=True, start=40, floor=30, down_delay=60)
+    s = control.FanState(30.0, floor_since=0)
+    t = control.Targets(up=30.0, down=33.0, urgent=False, why="")  # judged warmer
+    assert control.step_fan(s, t, now=59, dt=2, fan=fan).floor_since is None
 
 
 @pytest.mark.parametrize(
@@ -198,4 +232,5 @@ def test_own_smoothing_drives_the_curve_and_crit_sees_raw() -> None:
     t = control.fan_targets(fan, burst, {}, 30.0, 100.0)
     assert (t.up, t.urgent) == (40.0, False)
     settings = config.Settings(fans=(fan,))
-    assert control.alarm(settings, {"hwmon:x/t": 96.0}, {}, {}) is not None
+    states = {"case": control.FanState(40.0)}
+    assert control.alarm(settings, {"hwmon:x/t": 96.0}, {}, states, 0) is not None

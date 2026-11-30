@@ -106,6 +106,12 @@ class Fan:
     away. Down only after every sensor has asked for less for `down_delay`
     seconds, judged `down_margin` °C hotter than measured, then at
     `down_rate` %/s. A fall smaller than `deadband` % is not made.
+
+    `idle_stop`: at the floor, with no sensor asking for more even judged
+    `down_margin` hotter, for `down_delay` seconds, the fan stops. It
+    restarts when a sensor asks for more than the floor, kicked to at least
+    `start` %, which must be at or above the duty the fan needs to start
+    from a stop. The margin and the delay are the hysteresis.
     """
 
     name: str
@@ -119,6 +125,8 @@ class Fan:
     down_margin: float = 3.0
     deadband: float = 2.0
     horizon: float = 30.0
+    idle_stop: bool = False
+    start: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +189,7 @@ _FAN_FLOATS = (
     "down_margin",
     "deadband",
     "horizon",
+    "start",
 )
 
 
@@ -191,6 +200,7 @@ def _fan(d: dict[str, Any]) -> Fan:  # Any: parsed JSON
         pwms=tuple(int(p) for p in d["pwms"]),
         sensors=tuple(_sensor(s, name) for s in d["sensors"]),
         tach={int(k): float(v) for k, v in d.get("tach", {}).items()},
+        idle_stop=bool(d.get("idle_stop", False)),
         **{k: float(d[k]) for k in _FAN_FLOATS if k in d},
     )
 
@@ -213,6 +223,10 @@ def parse(
             )
         if f.up_rate <= 0 or f.down_rate <= 0:
             raise ConfigError(f"{f.name}: rates must be positive")
+        if f.idle_stop and f.floor <= 0:
+            raise ConfigError(
+                f"{f.name}: idle_stop needs a floor above 0, the duty it runs at"
+            )
     base = Settings(fans=fans)
     return Settings(
         fans=fans,

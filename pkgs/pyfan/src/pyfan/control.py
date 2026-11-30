@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from . import thermal
 
@@ -58,6 +58,14 @@ def total_power(p: Predict, power: Mapping[str, float]) -> float | None:
 class FanState:
     duty: float
     low_since: float | None = None
+    floor_since: float | None = None
+    """Since when an idle_stop fan has had nothing to do at its floor."""
+    running_since: float | None = None
+    """When a stopped fan was last kicked; None for one that never stopped."""
+
+
+SPINUP: Final = 10.0
+"""Seconds a kicked fan gets to show RPM before its tach can raise the alarm."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,34 +125,63 @@ def fan_targets(
 def step_fan(
     state: FanState, targets: Targets, now: float, dt: float, fan: Fan
 ) -> FanState:
+    if fan.idle_stop and state.duty == 0:
+        if targets.up > fan.floor:
+            return FanState(
+                duty=min(100.0, max(targets.up, fan.start)), running_since=now
+            )
+        return state
     if targets.up > state.duty:
-        if targets.urgent:
-            return FanState(duty=targets.up)
-        return FanState(duty=min(targets.up, state.duty + fan.up_rate * dt))
+        duty = (
+            targets.up
+            if targets.urgent
+            else min(targets.up, state.duty + fan.up_rate * dt)
+        )
+        return replace(state, duty=duty, low_since=None, floor_since=None)
+    if (
+        fan.idle_stop
+        and targets.down <= fan.floor
+        and state.duty <= fan.floor + fan.deadband
+    ):
+        if state.floor_since is None:
+            return replace(state, low_since=None, floor_since=now)
+        if now - state.floor_since >= fan.down_delay:
+            return FanState(duty=0.0)
+        return state
     if targets.down >= state.duty - fan.deadband:
-        return FanState(duty=state.duty)
+        return replace(state, low_since=None, floor_since=None)
     if state.low_since is None:
-        return replace(state, low_since=now)
+        return replace(state, low_since=now, floor_since=None)
     if now - state.low_since < fan.down_delay:
         return state
-    return replace(state, duty=max(targets.down, state.duty - fan.down_rate * dt))
+    return replace(
+        state, duty=max(targets.down, state.duty - fan.down_rate * dt), floor_since=None
+    )
 
 
 def alarm(
     settings: Settings,
     raw: Mapping[str, float | None],
     rpm: Mapping[int, int | None],
-    duties: Mapping[int, float],
+    states: Mapping[str, FanState],
+    now: float,
 ) -> str | None:
-    """A reason to run every fan at `fail_duty` now, whatever the fans ask."""
+    """A reason to run every fan at `fail_duty` now, whatever the fans ask.
+    A fan's tach counts only while it runs at its floor or above, and not in
+    the first `SPINUP` seconds after a kick from a stop."""
     for f in settings.fans:
         for s in f.sensors:
             t = raw.get(s.source)
             if s.crit is not None and t is not None and t >= s.crit:
                 return f"{s.name} at {t:.1f}°C, crit {s.crit}"
+        st = states[f.name]
+        if st.duty < f.floor or (
+            st.running_since is not None and now - st.running_since < SPINUP
+        ):
+            continue
         for ch, low in f.tach.items():
             r = rpm.get(ch)
-            if duties.get(ch, 0.0) >= f.floor and (r is None or r < low):
+            if r is None or r < low:
                 return f"fan on pwm{ch} reads {r} RPM, under {low:.0f}"
     return None
 
