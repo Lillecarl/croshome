@@ -50,6 +50,8 @@ globalThis.catppuccin = (name, sections) => {
   const set = ({ off = [] }) => {
     on = !off.includes(hostname);
     keep();
+    // The background script marks this tab's button from it.
+    chrome.runtime.sendMessage({ styled: on }).catch(() => undefined);
   };
   chrome.storage.local.get("off").then(set);
   chrome.storage.onChanged.addListener((changes) => {

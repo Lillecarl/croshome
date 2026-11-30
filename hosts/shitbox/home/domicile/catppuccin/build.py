@@ -266,7 +266,7 @@ def main() -> None:
                 "description": "Catppuccin's userstyles. Click to turn them off on a site.",
                 "version": "1.0",
                 "permissions": ["storage", "activeTab"],
-                "action": {"default_title": "Catppuccin on this site"},
+                "action": {"default_title": "Catppuccin has no style for this site"},
                 "background": {"service_worker": "background.js"},
                 "content_scripts": entries,
             },
