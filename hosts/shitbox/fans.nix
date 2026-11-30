@@ -101,10 +101,13 @@ in
             {
               name = "disks";
               source = "hwmon:drivetemp/temp1";
+              # SATA SSDs (2x Samsung PM863a, Intel D3-S4610), rated 0-70 °C.
+              # At 45 °C they held the case fans near 50 % for nothing
+              # (GPU load test, 2026-11-30).
               curve = [
-                [ 45 35 ]
-                [ 55 70 ]
-                [ 60 100 ]
+                [ 55 35 ]
+                [ 65 60 ]
+                [ 70 100 ]
               ];
               required = false;
               missing = 35;

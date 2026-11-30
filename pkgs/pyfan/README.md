@@ -233,6 +233,30 @@ Taken from sg1-fan, with changes for this machine:
 - Release at the end: all four channels back to `pwmN_enable = 5`,
   `saved.json` removed.
 
+## GPU load tests
+
+2026-11-30, pyfan running as the service, 4 minutes of load and 3 of
+cool-down each, sampled every 10 s.
+
+| | Arc A380, vkmark headless | RTX 3060, gpu-burn (CUDA) |
+|---|---|---|
+| power | 40-50 W (limit 75) | 170 W (its limit), 100 % util |
+| temperature | 59-61 °C, flat | 61 → 73 °C in 2 minutes, then flat |
+| card's own fan | | 55 → 78 % |
+| clocks | | 1730-1830 MHz, no throttling, no compute errors |
+| case fans | did not react | 51 → 72 % in 2.5 minutes (`rtx` curve) |
+| after the load | | 46 °C within 30 s, card fans stop; case held 120 s |
+
+- vkmark is a light load for the Arc; a heavier Vulkan load is still to
+  run. The Arc's cooler handles it alone.
+- SYSTIN fell 39 → 37 °C when the case fans sped up: it sees the case air,
+  not only the board.
+- The disks held the case fans near 50 % at 45-47 °C for nothing. They are
+  SATA SSDs rated 0-70 °C; their curve now starts at 55 °C.
+- gpu-burn built against CUDA 13.5 ran on the 595.112.07 driver (CUDA
+  13.2): minor-version compatibility. It needs a nixpkgs with
+  `cudaSupport = true`, or it is marked unavailable.
+
 ## Test suite
 
 Each phase logs every sensor once a second to JSONL. A fit script reads the
