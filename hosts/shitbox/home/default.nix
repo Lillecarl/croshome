@@ -11,6 +11,7 @@
 {
   imports = [
     ./avizo.nix
+    ./cameractrls.nix
     ./cliphist.nix
     ./domicile.nix
     ./kitty.nix
