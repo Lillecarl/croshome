@@ -10,16 +10,16 @@ chrome.action.onClicked.addListener(async ({ url }) => {
   });
 });
 
-// A page some style matches says whether it is on there. Chrome clears a
-// tab's badge when the tab navigates, so a page with no style keeps the
-// manifest's default: no badge.
+// A page that a style matches says whether that style is on there. Chrome
+// drops a tab's own icon and title when it navigates, so a page with no style
+// shows the manifest's default.
 chrome.runtime.onMessage.addListener(({ styled }, { tab, frameId }) => {
   if (tab?.id === undefined || frameId !== 0 || typeof styled !== "boolean") {
     return;
   }
   const tabId = tab.id;
-  void chrome.action.setBadgeText({ tabId, text: styled ? "on" : "off" });
-  void chrome.action.setBadgeBackgroundColor({ tabId, color: styled ? "#cba6f7" : "#585b70" });
+  const state = styled ? "on" : "off";
+  void chrome.action.setIcon({ tabId, path: { 16: `icons/${state}-16.png`, 32: `icons/${state}-32.png` } });
   void chrome.action.setTitle({
     tabId,
     title: styled ? "Catppuccin is on here: click to turn it off" : "Catppuccin is off here: click to turn it on",

@@ -14,12 +14,14 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -224,12 +226,79 @@ def build(
     return list(sections(inlined(css, remote)))
 
 
+# Mocha's mauve and overlay0: the shitbox theme's accent, not read from it.
+ACCENT: Final = (0xCB, 0xA6, 0xF7)
+MUTED: Final = (0x6C, 0x70, 0x86)
+ICON_SIZES: Final = (16, 32)
+type IconState = Literal["on", "off", "none"]
+
+
+def png(size: int, rgba: bytes) -> bytes:
+    """Encode square RGBA pixels as a PNG."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    stride = size * 4
+    rows = b"".join(
+        b"\0" + rgba[row * stride : (row + 1) * stride] for row in range(size)
+    )
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+def dot(size: int, state: IconState) -> bytes:
+    """
+    The button's icon: a filled dot when the styles are on, a ring when off,
+    a thin grey ring when no style matches. Edges are antialiased by 4x4
+    supersampling.
+    """
+    line = size / 8
+    outer = size / 2 - line / 2
+    inner = 0.0 if state == "on" else outer - (line if state == "off" else line / 2)
+    red, green, blue = MUTED if state == "none" else ACCENT
+    samples = 4
+    pixels = bytearray()
+    for y in range(size):
+        for x in range(size):
+            covered = sum(
+                inner
+                <= (
+                    (x + (i + 0.5) / samples - size / 2) ** 2
+                    + (y + (j + 0.5) / samples - size / 2) ** 2
+                )
+                ** 0.5
+                <= outer
+                for i in range(samples)
+                for j in range(samples)
+            )
+            pixels += bytes((red, green, blue, round(255 * covered / samples**2)))
+    return bytes(pixels)
+
+
 def main() -> None:
     userstyles, remote, here, out = (Path(sys.argv[each]) for each in (1, 2, 5, 6))
     flavor, accent = sys.argv[3], sys.argv[4]
     (out / "styles").mkdir(parents=True)
     for each in ("apply.js", "background.js"):
         shutil.copy(here / each, out / each)
+    # Files, not drawn by background.js: a service worker that throws while
+    # it starts registers no listeners at all.
+    (out / "icons").mkdir()
+    for state in ("on", "off", "none"):
+        for size in ICON_SIZES:
+            (out / "icons" / f"{state}-{size}.png").write_bytes(
+                png(size, dot(size, state))
+            )
 
     entries: list[dict[str, object]] = []
     found = sorted(userstyles.glob("styles/*/catppuccin.user.less"))
@@ -266,7 +335,12 @@ def main() -> None:
                 "description": "Catppuccin's userstyles. Click to turn them off on a site.",
                 "version": "1.0",
                 "permissions": ["storage", "activeTab"],
-                "action": {"default_title": "Catppuccin has no style for this site"},
+                "action": {
+                    "default_title": "Catppuccin has no style for this site",
+                    "default_icon": {
+                        str(size): f"icons/none-{size}.png" for size in ICON_SIZES
+                    },
+                },
                 "background": {"service_worker": "background.js"},
                 "content_scripts": entries,
             },
