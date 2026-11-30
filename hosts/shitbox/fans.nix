@@ -20,8 +20,11 @@ in
         {
           name = "cpu";
           pwms = [ 2 ]; # CPU_FAN, NF-A9
-          tach."2" = 300;
-          floor = 30;
+          # Sweep 2026-11-30: 403 RPM at 20 %, 269 at 15 %, stopped at 10 %,
+          # restarts at 12.5 %. Stopped at idle, Tctl rose 45 -> 68 °C in
+          # about a minute, so this fan never stops.
+          tach."2" = 250;
+          floor = 20;
           up_rate = 1;
           down_rate = 0.25;
           down_delay = 60;
@@ -71,7 +74,13 @@ in
             "1" = 300;
             "3" = 300;
           };
+          # Sweep 2026-11-30: 1100 RPM at 100 %, 413-445 at 35 %, stopped
+          # below 20 %, and they need 27.5-32.5 % to start again. Stopped
+          # for 10 minutes at idle, everything rose 1-3 °C and levelled
+          # (README), so they stop at idle: no air moved, no dust drawn.
           floor = 35;
+          idle_stop = true;
+          start = 40;
           up_rate = 0.5;
           down_rate = 0.2;
           down_delay = 120;
@@ -115,9 +124,12 @@ in
             {
               name = "board";
               source = "hwmon:nct6798/SYSTIN";
+              # SYSTIN reached 41 °C after 10 minutes with the case fans
+              # stopped at idle. Starting at 45 keeps them stopped until 45,
+              # and lets them stop again at 42 (the 3 °C margin).
               curve = [
-                [ 40 35 ]
-                [ 48 60 ]
+                [ 45 35 ]
+                [ 50 60 ]
                 [ 55 100 ]
               ];
             }

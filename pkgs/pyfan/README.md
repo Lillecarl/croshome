@@ -257,6 +257,29 @@ cool-down each, sampled every 10 s.
   13.2): minor-version compatibility. It needs a nixpkgs with
   `cudaSupport = true`, or it is marked unavailable.
 
+## Idle floors
+
+2026-11-30. `pyfan sweep`, 10 s per point, idle machine:
+
+| | max | lowest steady | stalls | restarts at |
+|---|---|---|---|---|
+| CPU_FAN (NF-A9) | 1942 RPM | 403 RPM at 20 % | 15 % (269 RPM), stopped at 10 % | 12.5 % |
+| CHA_FAN1/2 | 1100 RPM | 413-445 RPM at 35 % | below 20 % | 27.5 % (CHA2), 32.5 % (CHA1) |
+
+The case fans' tach reads garbage near their stall (6994 RPM at 25 %).
+
+With the CPU fan stopped during the sweep, Tctl rose 45 → 68 °C in about a
+minute at idle: the CPU fan never stops. Its floor is 20 % now.
+
+`pyfan hold`, case fans at 0 % for 10 minutes, CPU fan under pyfan, idle:
+SYSTIN 40 → 41 °C, RTX 44 → 47 °C (its fans stayed off), Arc 55-56 °C flat,
+AUXTIN1 60 → 62 °C, Tctl unchanged. Everything rose 1-3 °C and levelled.
+
+So the case fans stop at idle (`idle_stop`): at their 35 % floor with no
+sensor asking for more, judged 3 °C hotter, for 120 s, they stop; a sensor
+asking for more than the floor kicks them to 40 %, above the restart duty.
+The board curve starts at 45 °C so SYSTIN at 41 does not cycle them.
+
 ## Test suite
 
 Each phase logs every sensor once a second to JSONL. A fit script reads the
