@@ -60,7 +60,7 @@ in
           ];
           # The K1301FN keyboard reaches the VM through an evdev input and an
           # emulated USB keyboard (8 ms polling), not USB passthrough: it never
-          # leaves the host, so niri gets it back at once. Every node of it.
+          # leaves the host, so the desktop gets it back at once. Every node of it.
           forward = [
             {
               vendor = "1c4f";

@@ -1,37 +1,19 @@
-# What the niri session needs from the system. niri itself comes from
-# niri-flake (pinned in ../../flake.nix to what ~/Code/nixos ran), whose
-# module also brings the gnome portal, polkit agent, gnome-keyring and the
-# swaylock PAM service.
-{ inputs, pkgs, ... }:
+# What the desktop session needs from the system, beside ./domicile.nix.
+{ ... }:
 {
-  imports = [ inputs.niri.nixosModules.niri ];
-
-  programs.niri = {
-    enable = true;
-    # niri at this pin wants libdisplay-info 0.2, which nixpkgs has since
-    # dropped. Build 0.2 from the 25.11 package against today's nixpkgs
-    # rather than move niri; drop the override when niri is bumped.
-    # `.override` cannot get around it: niri-flake asserts on the removed
-    # alias before an override applies, so the attribute has to exist in the
-    # package set niri-flake's overlay is applied to.
-    package =
-      let
-        withOldDisplayInfo = pkgs.extend (
-          final: _: {
-            libdisplay-info_0_2 =
-              final.callPackage "${inputs.nixpkgs-stable}/pkgs/by-name/li/libdisplay-info_0_2/package.nix"
-                { };
-          }
-        );
-      in
-      (withOldDisplayInfo.extend inputs.niri.overlays.niri).niri-unstable;
-  };
-
-  # The swaylock entry from niri-flake, plus keyring unlock on login.
-  security.pam.services = {
-    login.enableGnomeKeyring = true;
-    swaylock.enableGnomeKeyring = true;
-  };
+  # gnome-keyring holds the secrets domicile's portal hands it
+  # (org.freedesktop.impl.portal.Secret) and runs the SSH agent at
+  # $XDG_RUNTIME_DIR/gcr/ssh. Login unlocks it.
+  services.gnome.gnome-keyring.enable = true;
+  # domicile's module adds its portal and routing but does not turn
+  # xdg-desktop-portal on.
+  xdg.portal.enable = true;
+  security.pam.services.login.enableGnomeKeyring = true;
+  security.polkit.enable = true;
+  # home-manager's dconf settings need it (./home/default.nix).
+  programs.dconf.enable = true;
+  hardware.graphics.enable = true;
+  fonts.enableDefaultPackages = true;
 
   security.rtkit.enable = true;
   services.pipewire = {

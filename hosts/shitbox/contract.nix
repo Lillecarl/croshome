@@ -1,6 +1,6 @@
 # What shitbox must keep across a refactor or a nixpkgs bump: everything that
-# decides whether the disk unlocks and mounts, and what makes up the niri
-# session. Evaluate it against two configurations and diff the JSON;
+# decides whether the disk unlocks and mounts, and what makes up the
+# graphical session. Evaluate it against two configurations and diff the JSON;
 # ./check-contract does that against the legacy ~/Code/nixos flake or this
 # repository.
 #
@@ -25,11 +25,7 @@ let
     if r.success then r.value else d;
   sortU = l: lib.sort lib.lessThan (lib.unique l);
   enabledNames = s: sortU (lib.attrNames (lib.filterAttrs (_: v: v == true) s));
-  graphicalTargets = [
-    "graphical-session.target"
-    "niri-session.target"
-    "niri.service"
-  ];
+  graphicalTargets = [ "graphical-session.target" ];
 in
 {
   disk = {
@@ -127,11 +123,6 @@ in
   };
 
   wm = {
-    niri = {
-      enable = nixos.programs.niri.enable;
-      version = nixos.programs.niri.package.version;
-    };
-    configKdl = builtins.readFile "${home.home-files}/.config/niri/config.kdl";
     # User services that start with the graphical session.
     userServices = sortU (
       lib.attrNames (

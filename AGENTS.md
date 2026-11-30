@@ -32,7 +32,7 @@ Five hosts, one configuration.
 | `hosts/macbook` | nix-darwin. `./rebuild build\|switch`, or `ai-rebuild`.          |
 | `hosts/hetztop` | NixOS. `ai-rebuild`.                                            |
 | `hosts/dynhetz` | NixOS, dedicated server: Ryzen 7700, 64G, 2×1TB NVMe mirror. `ai-rebuild`. |
-| `hosts/shitbox` | NixOS desktop: niri, VFIO gaming VM. `ai-rebuild`. Disk and niri are pinned by `hosts/shitbox/contract.nix`; run `hosts/shitbox/check-contract` before activating. |
+| `hosts/shitbox` | NixOS desktop: domicile, VFIO gaming VM. `ai-rebuild`. Disk and session are pinned by `hosts/shitbox/contract.nix`; run `hosts/shitbox/check-contract` before activating. |
 | `hosts/cros`    | home-manager alone on ChromeOS. Deliberately small.             |
 | `home/`         | Shared home-manager config. macbook, hetztop and dynhetz import it. |
 | `home/darwin/`  | macOS only.                                                     |

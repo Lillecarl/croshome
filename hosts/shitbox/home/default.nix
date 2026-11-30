@@ -1,50 +1,23 @@
-# shitbox's graphical session, ported from ~/Code/nixos users/lillecarl/gui.
-# niri plus the user services it starts. ../contract.nix pins the generated
-# config.kdl and the service list, so a change here shows up in
-# ../check-contract before it reaches the session.
+# shitbox's graphical session: domicile (./domicile.nix) and the user
+# services beside it. ../contract.nix pins the service list, so a change
+# here shows up in ../check-contract before it reaches the session.
 {
   config,
-  lib,
   pkgs,
   ...
 }:
 {
   imports = [
-    ./avizo.nix
     ./cameractrls.nix
-    ./cliphist.nix
     ./domicile.nix
     ./kitty.nix
-    ./niri.nix
     ./remapper.nix
-    ./rofi.nix
-    ./swaybg.nix
-    ./swayidlelock.nix
-    ./swaync.nix
-    ./waybar.nix
   ];
 
-  # Log in on tty1 and the session starts: the login environment goes to a
-  # file niri.service reads (below), then systemctl waits on the unit and the
-  # login ends when niri exits. `exec`, as fish goes on to a prompt after
-  # `exit` in config.fish.
-  programs.fish.loginShellInit = ''
-    if test "$XDG_VTNR" = 1
-      systemctl --user stop graphical-session.target
-      env | string match --invert --regex '^SHLVL=' >$XDG_RUNTIME_DIR/nirienv
-      exec systemctl --user --wait start niri
-    end
-  '';
-  xdg.configFile."systemd/user/niri.service.d/override.conf".text = ''
-    [Service]
-    EnvironmentFile=%t/nirienv
-  '';
-
   # gnome-keyring's agent (gcr-ssh-agent.socket) tells only systemd's user
-  # environment where it listens, and the login shell above starts before
-  # niri imports anything. Without this no shell under niri has an agent,
-  # and a pymux server started from one cannot link to dynhetz: its key
-  # has a passphrase.
+  # environment where it listens, and a login shell starts before anything
+  # imports it. Without this a shell has no agent, and a pymux server
+  # started from one cannot link to dynhetz: its key has a passphrase.
   home.sessionVariables.SSH_AUTH_SOCK = "$XDG_RUNTIME_DIR/gcr/ssh";
 
   # dynhetz over wg-dynhetz, where no DNS names it. pymux's `connect
@@ -53,11 +26,9 @@
 
   home.packages = with pkgs; [
     firefox
-    ddcutil # niri switches the right monitor's input at startup
+    ddcutil
     wl-clipboard
-    pulsemixer # waybar's volume click
     pavucontrol
-    swaynotificationcenter
   ];
 
   gtk = {

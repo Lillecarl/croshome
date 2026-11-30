@@ -41,15 +41,7 @@
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # shitbox's compositor and the home-manager module its config is written
-    # in. Pinned to the revision ~/Code/nixos ran, so moving the host here
-    # does not also move niri; bump it on purpose, on its own.
-    niri = {
-      url = "github:sodiboo/niri-flake/cad5e606ba48f4ff0cc5236f2187fc27411b098e";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.nixpkgs-stable.follows = "nixpkgs-stable";
-    };
-    # shitbox's second desktop, run from tty2 beside niri. Follows nixpkgs:
+    # shitbox's desktop, run from tty2. Follows nixpkgs:
     # the compositor and engine load /run/opengl-driver with domicile's own
     # glibc, and its pinned nixpkgs (Sep 2026) fails its module's driver
     # check against ours. So it builds locally, not from its cache.

@@ -1,5 +1,5 @@
-# Log in on tty2 and domicile takes the screen; niri keeps tty1. Exiting
-# domicile logs out of tty2.
+# Log in on tty2 and domicile takes the screen. Exiting domicile logs out of
+# tty2.
 {
   config,
   lib,
@@ -140,8 +140,7 @@ in
         xkb_layout = "se";
       }
     ];
-    # swayidle's timeouts under niri. A playing video or another inhibitor
-    # holds both off.
+    # A playing video or another inhibitor holds both off.
     idle = {
       lock_after_seconds = 600;
       blank_after_seconds = 1800;

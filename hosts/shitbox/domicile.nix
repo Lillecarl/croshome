@@ -1,5 +1,5 @@
 # Domicile, a Wayland desktop whose compositor is Chromium. Runs on tty2
-# beside niri on tty1 (./home/domicile.nix starts it at login there).
+# (./home/domicile.nix starts it at login there).
 { inputs, ... }:
 {
   imports = [ inputs.domicile.nixosModules.default ];

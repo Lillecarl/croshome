@@ -1,9 +1,9 @@
-# shitbox: the desktop. Ryzen, Intel Arc for niri, an NVIDIA card for the
+# shitbox: the desktop. Ryzen, Intel Arc for domicile, an NVIDIA card for the
 # Windows VM. Moved here from ~/Code/nixos.
 #
-# Two things must not break: the disk (./hardware.nix) and the niri session
-# (./desktop.nix, ./home). ./check-contract diffs both against a reference
-# before anything is activated.
+# Two things must not break: the disk (./hardware.nix) and the graphical
+# session (./desktop.nix, ./domicile.nix, ./home). ./check-contract diffs both
+# against a reference before anything is activated.
 { lib, ... }:
 {
   imports = [
