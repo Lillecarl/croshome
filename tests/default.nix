@@ -2,9 +2,10 @@
 #
 #   nix build --file . tests.boot-guard              # the verdict
 #   vivarium run tests.boot-guard --out DIR --break-on-failure --until-pause
-{ mkTest }:
+{ mkTest, inputs }:
 {
   boot-guard = import ./boot-guard { inherit mkTest; };
+  domicile-greeter = import ./domicile-greeter { inherit mkTest inputs; };
   initrd-remote = import ./initrd-remote { inherit mkTest; };
   remapper = import ./remapper { inherit mkTest; };
 }

@@ -257,6 +257,36 @@ cool-down each, sampled every 10 s.
   13.2): minor-version compatibility. It needs a nixpkgs with
   `cudaSupport = true`, or it is marked unavailable.
 
+## The GPUs' own fans
+
+Both GPUs drive their own fans; pyfan only reads them.
+
+- RTX 3060: the NVIDIA driver's curve. 0 RPM at idle below about 50 °C,
+  78 % at 73 °C under 170 W. NVML could take it over
+  (`nvmlDeviceSetFanSpeed_v2`); not done, because the card's firmware sees
+  the hotspot and memory junction temperatures, which NVML does not report
+  on GeForce.
+- Arc A380 (ASRock, subsystem `1849:6004`): the card's firmware. Linux
+  exposes `fan1_input` only, no PWM. Under vkmark (31-51 W) the fan ran
+  870-1160 RPM at 57-64 °C; it stopped within 5 s of the load ending, at
+  53 °C. So it has a firmware zero-RPM mode, starting near 57-60 °C.
+
+### Arc idle power and ASPM
+
+The Arc idles at about 20 W (`energy1_input`), high for an A380. Intel's
+guidance for Arc idle power is PCIe ASPM L1, enabled in the BIOS. Here
+ASPM is off on every link (`l1_aspm = 0`), though every port on the
+Arc's path advertises L1.
+
+Under the `default` policy the kernel enables only what the BIOS enabled
+(`link->aspm_default`, drivers/pci/pcie/aspm.c); a sysfs `l1_aspm` write
+only clears a state from the disable list, so it changes nothing. Tested
+2026-11-30 with every other link marked disabled and the policy set to
+`powersave`: L1 came on for the GPU (05:00.0) and its audio (06:00.0), but
+not for the card's upstream link to the chipset (03:00.0), and the idle
+power stayed at 20 W. Reverted. Next: the BIOS ASPM options at a reboot.
+Two monitors, one at 165 Hz, may keep the Arc's memory clock up anyway.
+
 ## Idle floors
 
 2026-11-30. `pyfan sweep`, 10 s per point, idle machine:

@@ -199,6 +199,7 @@ rec {
   # Guests on nixidae's own nixpkgs, not this configuration's: vivarium's
   # guest modules set boot.initrd.systemd.enable, which this nixpkgs rejects.
   tests = import ./tests {
+    inherit inputs;
     inherit ((import inputs.nixidae { system = currentSystem; }).vivarium.lib) mkTest;
   };
 
