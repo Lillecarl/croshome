@@ -51,16 +51,6 @@ in
               }"
             ];
           }
-          # Restart app-blueman@autostart.service since it doesn't fail when
-          # niri dies
-          {
-            command = [
-              "systemctl"
-              "--user"
-              "restart"
-              "app-blueman@autostart.service"
-            ];
-          }
           # Spawn Firefox
           {
             command = [

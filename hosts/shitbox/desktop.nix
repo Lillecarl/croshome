@@ -45,7 +45,6 @@
     enable = true;
     powerOnBoot = true;
   };
-  services.blueman.enable = true;
 
   services.udisks2.enable = true; # udiskie
   hardware.uinput.enable = true;
