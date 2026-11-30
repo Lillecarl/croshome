@@ -108,6 +108,12 @@ in
   # whenever the Arc's output sleeps. A bus reset blanks it (measured
   # 2026-11-19, issue #10). It runs in the initrd before the LUKS prompt, so
   # the monitor has already left DP for the Arc when the prompt appears.
+  #
+  # The firmware makes the RTX the boot VGA device, so simpledrm wraps its boot
+  # frame and fbcon takes it. With nothing claiming the RTX in the initrd, the
+  # console stayed on that framebuffer after the reset, and the LUKS prompt
+  # went to a dark output (boot of 2026-12-01). Unbinding it first, as
+  # vfio-pci's claim of a boot VGA device did, lets fbcon take i915's.
   boot.initrd.systemd.services.rtx-blank = {
     description = "Reset the passthrough RTX so it stops showing the boot frame";
     wantedBy = [ "initrd.target" ];
@@ -118,7 +124,12 @@ in
     };
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "/bin/sh -c 'echo 1 > /sys/bus/pci/devices/0000:09:00.0/reset'";
+      ExecStart = [
+        # Only the framebuffer under the RTX: absent when the Arc boots first.
+        # `$$`: systemd expands `$fb` itself, to nothing.
+        "/bin/sh -c 'fb=/sys/bus/pci/devices/0000:09:00.0/simple-framebuffer.0; if [ -e $$fb/driver ]; then echo simple-framebuffer.0 > $$fb/driver/unbind; fi'"
+        "/bin/sh -c 'echo 1 > /sys/bus/pci/devices/0000:09:00.0/reset'"
+      ];
     };
   };
 
