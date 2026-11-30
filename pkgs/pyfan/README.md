@@ -67,9 +67,8 @@ The case fans give only about 990 RPM at 86 %. They are weak fans.
   only its effect on the other sensors. Options: read `nvidia-smi` in the
   guest and pass it out (qemu guest agent or virtio-serial), or estimate it
   from the Arc, SYSTIN and the CPU inlet.
-- **VRM, chipset, T_Sensor.** `asus-ec-sensors` does not list this board.
-  It lists the B550-E and B550-I, both `family_amd_500_series` with the
-  `\AMW0.ASMX` mutex. See *Next: asus-ec-sensors*.
+- **VRM, chipset, T_Sensor.** No EC readings on this board. See
+  *asus-ec-sensors: not possible here*.
 
 ## The cooler: Noctua NH-U9S
 
@@ -144,15 +143,32 @@ log. Every phase restores `pwmN_enable = 5` on exit.
    `Tss − A·exp(−t/τ)` to get R and C per duty.
 4. **GPU heat.** The same on the Arc. The RTX 3060 only with the VM running.
 
-## Next: asus-ec-sensors
+## asus-ec-sensors: not possible here
 
-Goal: VRM, chipset, motherboard and T_Sensor temperatures, and the CPU_Opt
-fan, from the board's EC.
+Checked 2026-11-30, BIOS as shipped on the board.
 
-1. Read the DSDT (root) and check for `\AMW0.ASMX`, the mutex the B550-E and
-   B550-I entries use.
-2. Load `ec_sys`, dump EC bank 0, and compare registers 0x3a–0x3e and
-   0xb0–0xbc with the `sensors_family_amd_500` table and with the nct6798.
-3. Build the driver out of tree with a board entry for
-   `ROG STRIX B550-F GAMING WIFI II`, and load it.
-4. If the values hold, send the board entry upstream to linux-hwmon.
+The B550-E and B550-I entries in `asus-ec-sensors` read VRM, chipset,
+motherboard and T_Sensor temperatures from the ASUS EC through `ec_read()`,
+under the `\AMW0.ASMX` mutex. This board has the mutex, but no EC:
+
+- No `PNP0C09` device and no `EmbeddedControl` operation region in the DSDT
+  or in any of the nine SSDTs.
+- No ECDT table. `ec_sys` creates no `/sys/kernel/debug/ec/ec0`.
+- `\AMW0.ASMX` only guards the WMI methods `RIOB`/`WIOB` and their siblings,
+  which do raw Super I/O port access.
+- No `466747A0-70EC-11DE-8A39-0800200C9A66` WMI GUID, so `asus_wmi_sensors`
+  does not apply either.
+- LibreHardwareMonitor reads the EC on the B550-E and B550-I only. For the
+  B550-F it labels the nct6798 voltages, "CPU Core" and "Fan #N", nothing
+  more.
+
+A board entry would therefore read nothing. Every board sensor this machine
+has is on the nct6798, and the unnamed ones are the AUXTIN inputs. To name
+them, watch which one moves in the tests: an AUXTIN that follows CPU load
+and not the case air is the VRM or the socket.
+
+LibreHardwareMonitor's ASUS NCT6799D boards (PRIME B650-PLUS) number the fan
+headers this way: 0 CHA_FAN1, 1 CPU_FAN, 2 CHA_FAN2, 3 CHA_FAN3, 4 CPU_OPT,
+5 AIO_PUMP. In hwmon numbering (+1) that agrees with the guess above: pwm2 is
+CPU_FAN, pwm1 and pwm3 are case fans. A different chip and board, so this is
+evidence, not proof.
