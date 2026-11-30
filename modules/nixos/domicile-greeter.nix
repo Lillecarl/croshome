@@ -30,7 +30,11 @@ in
         "domicile"
         "/etc/domicile/shell.js"
       ];
-      description = "What greetd runs once the person is in.";
+      description = ''
+        What greetd runs once the person is in. greetd joins it with spaces,
+        unquoted, into a `/bin/sh -c` line, so an argument with a space or
+        a newline breaks: put such a command in a script.
+      '';
     };
 
     env = lib.mkOption {
