@@ -40,6 +40,13 @@
     EnvironmentFile=%t/nirienv
   '';
 
+  # gnome-keyring's agent (gcr-ssh-agent.socket) tells only systemd's user
+  # environment where it listens, and the login shell above starts before
+  # niri imports anything. Without this no shell under niri has an agent,
+  # and a pymux server started from one cannot link to dynhetz: its key
+  # has a passphrase.
+  home.sessionVariables.SSH_AUTH_SOCK = "$XDG_RUNTIME_DIR/gcr/ssh";
+
   home.packages = with pkgs; [
     firefox
     ddcutil # niri switches the right monitor's input at startup
