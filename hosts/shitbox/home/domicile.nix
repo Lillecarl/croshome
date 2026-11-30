@@ -132,11 +132,11 @@ in
     # Meta+Space in the shell switches to the next.
     input.keyboard.keymaps = [
       {
-        name = "eurkey";
+        name = "EurKEY";
         xkb_layout = "eu";
       }
       {
-        name = "swedish";
+        name = "Swedish";
         xkb_layout = "se";
       }
     ];
