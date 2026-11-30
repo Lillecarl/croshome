@@ -67,8 +67,8 @@ let
       icon = "bitwarden";
     };
     migadu = {
-      name = "Migadu";
-      url = "https://webmail.migadu.com/";
+      name = "Migadu Mail";
+      url = "https://mail.migadu.com/";
       profile = "personal";
       icon = "mail-client";
     };
