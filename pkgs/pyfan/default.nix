@@ -3,6 +3,7 @@
   buildPythonApplication,
   hatchling,
   anyio,
+  nvidia-ml-py,
   pytestCheckHook,
 }:
 
@@ -21,13 +22,17 @@ buildPythonApplication {
   };
 
   build-system = [ hatchling ];
-  dependencies = [ anyio ];
+  dependencies = [
+    anyio
+    nvidia-ml-py
+  ];
 
   nativeCheckInputs = [ pytestCheckHook ];
 
   pythonImportsCheck = [
     "pyfan"
     "pyfan.cli"
+    "pyfan.gpu"
     "pyfan.hwmon"
   ];
 
