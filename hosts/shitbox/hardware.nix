@@ -158,10 +158,12 @@ in
     "nct6775" # ROG STRIX B550-F GAMING WIFI II sensors
     "drivetemp" # SATA drives' temperatures
   ];
-  # No i915.enable_guc: the Arc (DG2) defaults to GuC submission and SLPC,
-  # the GuC's own power and frequency management. `enable_guc=2` (HuC only)
-  # left both off, and the card idled at 17.5 W with ASPM L1 on.
+  # enable_guc=2: the GuC loads HuC only; i915's own RPS runs the Arc. The DG2
+  # default, GuC submission and SLPC, idled it higher, ASPM L1 on, 2026-12-01:
+  # 17.2-17.7 W here against 19.0-19.4 W with SLPC, whose ignore_eff_freq and
+  # power_saving profile changed nothing.
   boot.kernelParams = [
+    "i915.enable_guc=2"
     "acpi_enforce_resources=lax"
     "mitigations=off"
     "nohibernate"
