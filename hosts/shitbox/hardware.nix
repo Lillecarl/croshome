@@ -158,8 +158,10 @@ in
     "nct6775" # ROG STRIX B550-F GAMING WIFI II sensors
     "drivetemp" # SATA drives' temperatures
   ];
+  # No i915.enable_guc: the Arc (DG2) defaults to GuC submission and SLPC,
+  # the GuC's own power and frequency management. `enable_guc=2` (HuC only)
+  # left both off, and the card idled at 17.5 W with ASPM L1 on.
   boot.kernelParams = [
-    "i915.enable_guc=2"
     "acpi_enforce_resources=lax"
     "mitigations=off"
     "nohibernate"
@@ -178,7 +180,12 @@ in
       intel-vaapi-driver
     ];
   };
-  powerManagement.cpuFreqGovernor = "performance";
+  # amd-pstate-epp in active mode: powersave still boosts under load, with the
+  # firmware's balance_performance EPP. performance pinned EPP to performance:
+  # measured 23.6 W against 22.4 W package power, same load, 2026-12-01.
+  powerManagement.cpuFreqGovernor = "powersave";
+  # After the governor: leaving performance keeps its performance EPP.
+  systemd.services.cpufreq.serviceConfig.ExecStartPost = "${pkgs.runtimeShell} -c 'for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do echo balance_performance > $$f; done'";
 
   services.udev.extraRules = ''
     ACTION=="add|change", SUBSYSTEM=="block", ATTR{queue/scheduler}=="*kyber*", ATTR{queue/scheduler}="kyber"
