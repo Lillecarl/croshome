@@ -1,6 +1,6 @@
 # Domicile, a Wayland desktop whose compositor is Chromium. greetd's login
-# screen on tty1 is a domicile desktop too; a console login on tty2 still
-# starts domicile (./home/domicile.nix), as the way in if greetd fails.
+# screen on tty1 is a domicile desktop too. A console login on another tty
+# gives a plain shell: the way in if greetd fails.
 {
   config,
   inputs,
@@ -13,8 +13,10 @@
     ../../modules/nixos/domicile-greeter.nix
   ];
 
-  # A fish login shell, for the environment the tty2 login gives; the tty2
-  # hook in ./home/domicile.nix tests XDG_VTNR, so it stays out of this.
+  # A fish login shell, for the environment a console login gets. The
+  # Svelte shell from its checkout while it is developed there (`bun run
+  # build` in ~/Code/domicile-svelte); this repository's bootstrap shell when
+  # it is not built.
   services.domicile-greeter = {
     enable = true;
     username = "lillecarl";

@@ -1,5 +1,5 @@
-# Log in on tty2 and domicile takes the screen. Exiting domicile logs out of
-# tty2.
+# The user's half of the domicile desktop. greetd's domicile login screen
+# starts it (../domicile.nix).
 {
   config,
   lib,
@@ -215,17 +215,4 @@ in
       exec kill -TERM "$pid"
     '')
   ];
-
-  # The Svelte shell from its checkout while it is developed there
-  # (`bun run build` in ~/Code/domicile-svelte); this repository's
-  # bootstrap shell when it is not built.
-  # `exec`, as fish goes on to a prompt after `exit` in config.fish. It also
-  # does where domicile is missing.
-  programs.fish.loginShellInit = ''
-    if test "$XDG_VTNR" = 2
-      set -l shell ~/Code/domicile-svelte/shell/dist/shell.js
-      test -f $shell; or set shell ~/.config/domicile/shell.js
-      exec domicile $shell
-    end
-  '';
 }
