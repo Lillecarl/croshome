@@ -61,6 +61,15 @@ let
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-Host $host;
+    # Only the gate may name the user, after a Dex login. A client's own copy
+    # would reach the app on a publicRoutes path, which the gate passes on
+    # untouched, and an app that trusts these headers (Navidrome does, on
+    # its API too) would log the client in. An empty value drops the header.
+    proxy_set_header X-Forwarded-User "";
+    proxy_set_header X-Forwarded-Email "";
+    proxy_set_header X-Forwarded-Groups "";
+    proxy_set_header X-Forwarded-Preferred-Username "";
+    proxy_set_header X-Forwarded-Access-Token "";
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $gate_connection_upgrade;
     # Video streams and long downloads pass straight through.
