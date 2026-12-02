@@ -45,11 +45,11 @@
     "aid": {
       "flake": false,
       "locked": {
-        "lastModified": 1795366691,
-        "narHash": "sha256-SQ5rocIUAgg0FLDB51Zqe5DiGwTUe5cgQyWCQWKu6j0=",
+        "lastModified": 1795376752,
+        "narHash": "sha256-V6uTy5BatZgCVIYf5N8O/zudI8vsE18HatjmUaVL3x8=",
         "owner": "Lillecarl",
         "repo": "aid",
-        "rev": "72c9df61ddd101232138b883c21d5e77a98f7628",
+        "rev": "7488494d3a04d35c8f18b3db56c4f900cc44f0fd",
         "type": "github"
       },
       "original": {
@@ -398,11 +398,11 @@
     "nixidae": {
       "flake": false,
       "locked": {
-        "lastModified": 1796212709,
-        "narHash": "sha256-gqCFu0a3fevqm85K2/6/sdD3icMb1X7QF3CfHW/8lC8=",
+        "lastModified": 1796214066,
+        "narHash": "sha256-WQVVWEvkF7fNcKWlw6yIvysHyDoCyciE9iZ56rIfA/o=",
         "owner": "nixidae",
         "repo": "nixidae",
-        "rev": "2d32d553e0157d9e2a6bae2be38dcf962d6bad80",
+        "rev": "8edb5a4826c7978599d27441ec24a3860666f4eb",
         "type": "github"
       },
       "original": {
@@ -457,11 +457,11 @@
     "pyedit": {
       "flake": false,
       "locked": {
-        "lastModified": 1795646388,
-        "narHash": "sha256-+mFh+jETegdlx2yjyGHyjhBxAP6t3y9ewoVJYNHsym4=",
+        "lastModified": 1796033605,
+        "narHash": "sha256-uqLEvH+NI3WgtKYbi1reLAKZdqeLcvXJTAAVYg0Hb8A=",
         "owner": "Lillecarl",
         "repo": "pyedit",
-        "rev": "22d65194adf34da35d3369caf0e85f6fdc606889",
+        "rev": "223a44afcf2edfc022c579713793ed2e6dc80de5",
         "type": "github"
       },
       "original": {
@@ -573,11 +573,11 @@
     "runix-agent": {
       "flake": false,
       "locked": {
-        "lastModified": 1794914355,
-        "narHash": "sha256-34t2e2kiM9w+2JgUaBeLtY+SUAjVu2NYTq5yLnGiaTg=",
+        "lastModified": 1795181622,
+        "narHash": "sha256-RZsdjI9586jpzNMk6+pgmZsUVTN4h4bveQGKw4KFLOE=",
         "ref": "refs/heads/main",
-        "rev": "a8569c9228735139c7d07d0cc7258644ab43b499",
-        "revCount": 60,
+        "rev": "1c44f2bd727ef47484954551f241bc40e98648f1",
+        "revCount": 62,
         "type": "git",
         "url": "ssh://git@gitlab.dynamist.cloud/lia26/runix-agent"
       },
