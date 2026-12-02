@@ -12,7 +12,7 @@
 #   Navidrome checks its own password there. Set it once in Navidrome's
 #   personal settings; a user the header created can set one without a
 #   current password.
-{ config, ... }:
+{ config, lib, ... }:
 let
   cfg = config.services.navidrome;
   box = "/mnt/music";
@@ -42,6 +42,10 @@ in
     requires = [ "crypt-mount-music.service" ];
     after = [ "crypt-mount-music.service" ];
   };
+  # The module makes MusicFolder with tmpfiles, which runs at boot before the
+  # mount: the directory lands on local disk and rclone refuses to mount
+  # over a non-empty /mnt/music. The mount makes `library` itself.
+  systemd.tmpfiles.settings.navidromeDirs.${cfg.settings.MusicFolder} = lib.mkForce { };
 
   services.navidrome = {
     enable = true;
