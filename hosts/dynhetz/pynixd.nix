@@ -63,8 +63,8 @@ in
   environment.etc."pynixd/clients/gha-builder.pub".source = ./gha-builder.pub;
   # Dynamist colleagues, as trusted clients of the same listener.
   environment.etc."pynixd/clients/dynamist.pub".source = ./pynixd-clients.pub;
-  # hetztop's nix-daemon, which logs in with that machine's SSH host key to
-  # build and substitute here (../hetztop/remote-builder.nix).
+  # hetztop's pynixd, which logs in with that machine's SSH host key to
+  # build and substitute here (../hetztop/pynixd.nix).
   environment.etc."pynixd/clients/hetztop.pub".text = ''
     ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM84ek07rVn/Bj5dvmrhk96xpzbR+FUVu3ob8rmBV9VX root@hetztop
   '';

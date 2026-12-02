@@ -41,9 +41,6 @@
         "hydra.nixos.org-1:CNHJZBh9K4tP3EKF6FkkgeVYsS3ohTl+oS0Qa8bezVs="
         "lillecarl.cachix.org-1:NN/LLMg7mbyvZCu32Qlo8LpSHqNw7Rr3VBCEYQvRpT0="
       ];
-      substituters = [
-        "https://lillecarl.cachix.org"
-      ];
     };
     # The front door for everything public on this host: dex, and one
     # oauth2-proxy in front of each app. ../../modules/nixos/gate.nix has the
@@ -81,7 +78,6 @@
 
     programs.ai-rebuild = {
       enable = true;
-      pynixdVariant.enable = true;
       sudo.users = [ "lillecarl" ];
     };
     services.btrfs-housekeeping = {

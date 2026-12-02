@@ -2,46 +2,108 @@
   config,
   pkgs,
   lib,
-  inputs,
   ...
 }:
+let
+  httpCache = url: {
+    type = "http-binary-cache";
+    inherit url;
+  };
+in
 {
-  config = {
-    # Disabled 2026-08-23 while python3.15 work happens upstream in the
-    # pinned pynixd tree; the pynixd package env fails to build (tornado
-    # tests) and takes this whole rebuild down. Restore once the upstream
-    # refactor lands:
-    #   services.pynixd = {
-    #     enable = true;
-    #     # The module states no default for `package` -- only `nixosModules.pynixd`
-    #     # in pynixd's own flake does, and this imports the module file directly.
-    #     package = nixidaePynixd.pynixd.packages.pynixd;
-    #     settings = {
-    #       log_level = "DEBUG";
-    #       plugins = [ "/etc/pynixd/filter.py" ];
-    #       gc_local_max_age = 604800;
-    #       stores = lib.mkIf false {
-    #         pynixd-kube = {
-    #           type = "ssh-subprocess";
-    #           username = "nix";
-    #           host = "pynixd.lillecarl.com";
-    #           port = 2222;
-    #           client_keys = [ "/root/.ssh/id_ed25519" ];
-    #           monitor = false;
-    #           priority = 2.0;
-    #           gc_enabled = false;
-    #         };
-    #         nixbuildnet = {
-    #           type = "ssh-subprocess";
-    #           username = "nix";
-    #           host = "eu.nixbuild.net";
-    #           client_keys = [ "/root/.ssh/id_ed25519" ];
-    #           monitor = false;
-    #           priority = 0.5;
-    #           gc_enabled = false;
-    #         };
-    #       };
-    #     };
-    #   };
+  # dynhetz's pynixd listener (../dynhetz/pynixd.nix), not its sshd: port 2234,
+  # with pynixd's own host key. It admits this machine's SSH host key as an
+  # admin client, user `hetztop`.
+  environment.etc."pynixd/builders/dynhetz.known_hosts".text = ''
+    [dynhetz.ch.se.eu.org]:2234 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAtGLJv5RjzUuOGWnsaTREsnAj6xVppAnegaXWfkJHHl
+  '';
+
+  # `replace` needs Nix 2.35: the upstream socket unit relies on the
+  # `nix-daemon.socket` name in LISTEN_FDNAMES, which 2.34 does not send.
+  nix.package = pkgs.nixVersions.latest;
+
+  nix.settings = {
+    # Nix asks only pynixd's HTTP cache, which races the stores below at once.
+    # mkForce: NixOS adds cache.nixos.org.
+    substituters = lib.mkForce [ "http://127.0.0.1:8080" ];
+    # Mirrors the local store's system_features below.
+    system-features = [
+      "nixos-test"
+      "benchmark"
+      "big-parallel"
+      "kvm"
+      "uid-range"
+      "recursive-nix"
+      "ca-derivations"
+      "dynamic-derivations"
+    ];
+  };
+
+  # The pynixd fallback has no HTTP cache, so Nix asks the caches directly.
+  specialisation.nix-daemon.configuration.nix.settings.substituters = lib.mkOverride 40 (
+    lib.mapAttrsToList (_: store: store.url) (
+      lib.filterAttrs (_: store: store.type or null == "http-binary-cache") config.services.pynixd.settings.stores
+    )
+  );
+
+  services.pynixd = {
+    enable = true;
+    # pynixd takes the daemon socket; nix-daemon waits behind it as the way back.
+    mode = "replace";
+    # No build and no daemon needed to leave pynixd:
+    #   /run/current-system/specialisation/nix-daemon/bin/switch-to-configuration test
+    fallback = true;
+    settings = {
+      log_level = "INFO";
+      plugins = [ "/etc/pynixd/filter.py" ];
+      http_host = "127.0.0.1";
+      http_port = 8080;
+
+      # Daemonless with SQLite: pynixd opens the store at `/` and runs each
+      # build itself. No `postgres`, so the database is `db/db.sqlite`.
+      pressure.build_cgroup = "/sys/fs/cgroup/system.slice/pynixd.service";
+      stores.local = {
+        daemon = false;
+        managed = true;
+        pynixd_writes = true;
+        systems = [ "x86_64-linux" ];
+        system_features = lib.unique config.nix.settings.system-features;
+      };
+
+      # Every build goes here: nix.conf sets max-jobs = 0
+      # (./remote-builder.nix), and pynixd's default `no_local_jobs =
+      # remote-only` runs nothing locally under it. Also the first substituter.
+      stores.dynhetz = {
+        type = "ssh-subprocess";
+        host = "dynhetz.ch.se.eu.org";
+        port = 2234;
+        username = "hetztop";
+        known_hosts = "/etc/pynixd/builders/dynhetz.known_hosts";
+        client_keys = [ "/etc/ssh/ssh_host_ed25519_key" ];
+        # What dynhetz builds itself or places on its own stores.
+        systems = [
+          "x86_64-linux"
+          "aarch64-linux"
+          "aarch64-darwin"
+        ];
+        system_features = [
+          "nixos-test"
+          "benchmark"
+          "big-parallel"
+          "kvm"
+          "uid-range"
+          "recursive-nix"
+          "ca-derivations"
+          "dynamic-derivations"
+        ];
+        priority = 2.0;
+        # Its load is its own builders', which dynhetz's pynixd places itself.
+        monitor = false;
+        probe = false;
+      };
+
+      stores.cache-nixos-org = httpCache "https://cache.nixos.org";
+      stores.lillecarl-cachix = httpCache "https://lillecarl.cachix.org";
+    };
   };
 }
