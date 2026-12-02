@@ -473,11 +473,11 @@
     "pyjj": {
       "flake": false,
       "locked": {
-        "lastModified": 1796214061,
-        "narHash": "sha256-1K0nvXRZ4ltb1+XcpwfIJKVnMKo4y2QoV3QoMQ3dGjI=",
+        "lastModified": 1796218526,
+        "narHash": "sha256-WmIjBzgi9me71/wxaLdMfamfTpOUEiVzHuedBSb47Yg=",
         "owner": "Lillecarl",
         "repo": "pyjj",
-        "rev": "74dfd660862910025370ee152968b0558417f895",
+        "rev": "7266d6b51ddc88df1c3a7b9fa8af27c646e80533",
         "type": "github"
       },
       "original": {
