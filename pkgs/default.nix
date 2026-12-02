@@ -165,6 +165,8 @@ in
 
   pyfan = final.python314.pkgs.callPackage ./pyfan { };
 
+  playlist-archiver = final.python314.pkgs.callPackage ./playlist-archiver { };
+
   remapper = final.callPackage ./remapper { python3 = final.python314; };
 
   # The xonsh bundle from Lillecarl/anyxonsh, vendored wholesale into

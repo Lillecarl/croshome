@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "playlist-archiver"
+version = "0.1.0"
+description = "Archive playlists with yt-dlp, one after another, with state in SQLite"
+requires-python = ">=3.13"
+dependencies = ["yt-dlp", "pydantic"]
+
+[project.scripts]
+playlist-archiver = "playlist_archiver.cli:main"
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/playlist_archiver"]
