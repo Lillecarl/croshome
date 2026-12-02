@@ -32,6 +32,9 @@ in
   ];
 
   nix.settings = {
+    # Every build goes to dynhetz; this machine is too slow to build. With
+    # dynhetz unreachable nothing builds, `builtin:` fetches included.
+    max-jobs = 0;
     # Fetch inputs on dynhetz too, rather than download them here first.
     builders-use-substitutes = true;
     # `trusted=1`: pynixd does not sign. Priority 2 asks dynhetz before
