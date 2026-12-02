@@ -62,6 +62,10 @@
   # en-SE and falls back to en-GB.
   i18n.defaultLocale = "en_SE.UTF-8";
   i18n.extraLocaleSettings.LC_NUMERIC = "en_GB.UTF-8";
+  # libX11 has no Compose table for en_SE.UTF-8, so xkbcommon clients (kitty,
+  # foot) get none and dead keys type nothing: ´ then e gives no é.
+  # sv_SE's ctype is the same UTF-8.
+  i18n.extraLocaleSettings.LC_CTYPE = "sv_SE.UTF-8";
   # Terminfo packages for terminals we're using
   environment.systemPackages = with pkgs.pkgsBuildBuild; [
     foot.terminfo
