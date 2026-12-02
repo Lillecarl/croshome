@@ -16,6 +16,12 @@ let
   # ("dnr-ads.json: Internal error while parsing rules").
   extensionDir = "${config.xdg.dataHome}/domicile/extensions";
 
+  # The desk's colours follow the catppuccin module, as the rest of the system
+  # does: the shell wears the flavour's tinted-theming scheme, and domicile's
+  # accent, which GTK and the shell read, is the module's accent.
+  inherit (config.catppuccin) flavor accent;
+  palette = lib.importJSON "${config.catppuccin.sources.palette}/palette.json";
+
   # The id comes from the `key` in its manifest, so it is the Web Store's.
   bitwardenPage = "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html?uilocation=popout";
 
@@ -129,6 +135,7 @@ in
   # installs Papirus (catppuccin-papirus-folders).
   xdg.configFile."domicile/domicile.json".text = builtins.toJSON {
     theme.icon_theme = "Papirus-Dark";
+    theme.accent_color = palette.${flavor}.colors.${accent}.hex;
     # Meta+Space in the shell switches to the next.
     input.keyboard.keymaps = [
       {
@@ -192,7 +199,7 @@ in
     shell_options = {
       # A tinted-theming scheme. Its light or dark reaches pages and apps.
       # `domicile send-shell theme pick` tries others until the shell restarts.
-      theme = "catppuccin-mocha";
+      theme = "catppuccin-${flavor}";
       suggest = "https://kagi.com/api/autosuggest?q=%s";
       # The file browser (Meta+E) trashes, renames, copies and moves with it.
       gio = lib.getExe' pkgs.glib "gio";
