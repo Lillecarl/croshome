@@ -42,6 +42,10 @@ in
     ];
   };
 
+  # Carl copies music into the library by hand; the mount admits owner and
+  # group only.
+  users.users.lillecarl.extraGroups = [ cfg.group ];
+
   systemd.services.navidrome = {
     requires = [ "crypt-mount-music.service" ];
     after = [ "crypt-mount-music.service" ];
