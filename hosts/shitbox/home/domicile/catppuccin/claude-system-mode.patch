@@ -1,0 +1,17 @@
+--- a/styles/claude/catppuccin.user.less	2026-12-03 00:20:35.115762198 +0100
++++ b/styles/claude/catppuccin.user.less	2026-12-03 00:20:40.119761779 +0100
+@@ -25,6 +25,14 @@
+     &[data-mode="light"] {
+       #catppuccin(@lightFlavor);
+     }
++    &[data-mode="system"] {
++      @media (prefers-color-scheme: dark) {
++        #catppuccin(@darkFlavor);
++      }
++      @media (prefers-color-scheme: light) {
++        #catppuccin(@lightFlavor);
++      }
++    }
+   }
+ 
+   #catppuccin(@flavor) {

@@ -2,6 +2,7 @@
 # styles in the browser profile, where each would be imported by hand.
 {
   lib,
+  applyPatches,
   fetchFromGitHub,
   fetchurl,
   lessc,
@@ -10,11 +11,17 @@
   runCommand,
 }:
 let
-  userstyles = fetchFromGitHub {
-    owner = "catppuccin";
-    repo = "userstyles";
-    rev = "1675770ba72e34ae31fdfbebbfac8a9b888414c2";
-    hash = "sha256-BJQ2/73rJQV1UQw//LBEZEdTXC5ve4VzH0s4z3sPBpE=";
+  userstyles = applyPatches {
+    name = "catppuccin-userstyles-source";
+    src = fetchFromGitHub {
+      owner = "catppuccin";
+      repo = "userstyles";
+      rev = "1675770ba72e34ae31fdfbebbfac8a9b888414c2";
+      hash = "sha256-BJQ2/73rJQV1UQw//LBEZEdTXC5ve4VzH0s4z3sPBpE=";
+    };
+    # claude.ai's root says data-mode="system" when it follows the system's
+    # light or dark, which the style does not know.
+    patches = [ ./claude-system-mode.patch ];
   };
 
   # What the styles import. The builder fails on one missing here. Light
