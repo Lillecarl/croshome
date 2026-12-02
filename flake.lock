@@ -378,11 +378,11 @@
     "mailfs": {
       "flake": false,
       "locked": {
-        "lastModified": 1796235494,
-        "narHash": "sha256-zSFSfcyh7XrS08f4/7EKADhV4k3CKKXr/i2yzhW0Shg=",
+        "lastModified": 1796240011,
+        "narHash": "sha256-l7UO/DpIrsOluowNmeGjV/1W+iaCUVJ8A70luLt2yrA=",
         "owner": "Lillecarl",
         "repo": "mailfs",
-        "rev": "09863221b007dcea87be95c9364b3bc9b9b01269",
+        "rev": "a822f7cec123bc4f2b89cedaebff03bf0a653bd0",
         "type": "github"
       },
       "original": {

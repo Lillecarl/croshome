@@ -83,6 +83,7 @@
       # 587 with STARTTLS, mailfs's default; Hetzner blocks 465 outbound.
       smtp.host = "smtp.migadu.com";
       passwordFile = "${config.home.homeDirectory}/.config/mailfs-secrets/postspace";
+      sieve.enable = true;
     };
   };
 
