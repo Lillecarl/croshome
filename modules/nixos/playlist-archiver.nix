@@ -122,7 +122,8 @@ in
         Group = cfg.group;
         StateDirectory = "playlist-archiver";
         CacheDirectory = "playlist-archiver";
-        ReadWritePaths = lib.mapAttrsToList (_: p: p.outputDir) cfg.playlists;
+        # systemd splits this setting at spaces; quotes keep "Drumcode Radio" one path.
+        ReadWritePaths = lib.mapAttrsToList (_: p: ''"${p.outputDir}"'') cfg.playlists;
         UMask = "0007";
         NoNewPrivileges = true;
         PrivateTmp = true;
