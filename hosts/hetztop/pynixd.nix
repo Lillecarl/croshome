@@ -102,6 +102,23 @@ in
         probe = false;
       };
 
+      # The same listener again, as a substituter: pynixd asks only stores
+      # with `no_schedule` for a path, so the builder above alone answered
+      # "no substituter" for a system dynhetz had just built.
+      stores.dynhetz-cache = {
+        inherit (config.services.pynixd.settings.stores.dynhetz)
+          type
+          host
+          port
+          username
+          known_hosts
+          client_keys
+          ;
+        no_schedule = true;
+        monitor = false;
+        probe = false;
+      };
+
       stores.cache-nixos-org = httpCache "https://cache.nixos.org";
       stores.lillecarl-cachix = httpCache "https://lillecarl.cachix.org";
     };
