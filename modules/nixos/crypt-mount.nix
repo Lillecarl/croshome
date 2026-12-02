@@ -124,7 +124,13 @@ in
             "salt:${m.saltFile}"
           ];
           CacheDirectory = "crypt-mount/${name}";
-          ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${m.mountPoint}";
+          # rclone refuses a non-empty mount point. Empty directories left
+          # there (a tmpfiles rule for a path inside the mount, say) go; a
+          # file stops the mount rather than being hidden under it.
+          ExecStartPre = [
+            "${pkgs.coreutils}/bin/mkdir -p ${m.mountPoint}"
+            "${pkgs.findutils}/bin/find ${m.mountPoint} -mindepth 1 -depth -type d -empty -delete"
+          ];
           ExecStop = "${pkgs.fuse3}/bin/fusermount3 -uz ${m.mountPoint}";
           ExecStartPost = lib.mkIf (m.directories != [ ]) (
             "${pkgs.coreutils}/bin/mkdir -p " + lib.concatMapStringsSep " " (d: "${m.mountPoint}/${d}") m.directories
