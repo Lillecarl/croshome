@@ -230,6 +230,10 @@ in
           # need the daemon socket, and without this the scheduler refuses
           # them with "no compatible store".
           "recursive-nix"
+          # A floating CA output asks for ca-derivations even unnamed
+          # (pynixd/system_features.py), so a store without it is refused.
+          "ca-derivations"
+          "dynamic-derivations"
         ];
         # Dead and unreferenced for a day may be collected. A week planned
         # nothing on a three-day-old tracker, which is the safe direction

@@ -177,6 +177,7 @@
         experimental-features = [
           "auto-allocate-uids"
           "cgroups"
+          "impure-derivations"
         ];
         # `uid-range`: a build gets 65536 ids and a cgroup of its own, which
         # systemd as PID 1 in a container needs. user-mode-nixos' sandboxed
@@ -200,6 +201,8 @@
           "kvm"
           "uid-range"
           "recursive-nix"
+          "ca-derivations"
+          "dynamic-derivations"
         ];
         trusted-public-keys = [
           "hydra.nixos.org-1:CNHJZBh9K4tP3EKF6FkkgeVYsS3ohTl+oS0Qa8bezVs="
