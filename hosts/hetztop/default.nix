@@ -16,6 +16,7 @@
     ./postgres.nix
     ./remote-builder.nix
     ./secrets.nix
+    ./stash.nix
     ./wireguard.nix
   ];
   config = {

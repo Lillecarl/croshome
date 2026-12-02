@@ -253,6 +253,20 @@ in
                   reach the app without the gate, so the group holds the gate.
                 '';
               };
+
+              exclusivePort = lib.mkOption {
+                type = lib.types.nullOr lib.types.port;
+                default = null;
+                description = ''
+                  The upstream's loopback TCP port, reachable from this gate
+                  alone. The gate then runs as the fixed user `gate-<name>`,
+                  and an OUTPUT rule rejects a connection to 127.0.0.1 or ::1
+                  on this port from any other user, root included. For an app
+                  with no login of its own, where loopback would otherwise be
+                  a way around the gate.
+                '';
+                example = 9999;
+              };
             };
           }
         )
@@ -388,7 +402,11 @@ in
         ];
         wants = [ "dex.service" ];
         serviceConfig = {
-          DynamicUser = true;
+          # The OUTPUT rule of `exclusivePort` matches a uid, which a dynamic
+          # user does not have until the unit starts.
+          DynamicUser = app.exclusivePort == null;
+          User = lib.mkIf (app.exclusivePort != null) "gate-${name}";
+          Group = lib.mkIf (app.exclusivePort != null) "gate-${name}";
           SupplementaryGroups = app.groups;
           Restart = "on-failure";
           RestartSec = 2;
@@ -456,5 +474,52 @@ in
         };
       }
     ) cfg.apps;
+
+    users =
+      let
+        locked = lib.filterAttrs (_: app: app.exclusivePort != null) cfg.apps;
+      in
+      {
+        users = lib.mapAttrs' (
+          name: _:
+          lib.nameValuePair "gate-${name}" {
+            isSystemUser = true;
+            group = "gate-${name}";
+          }
+        ) locked;
+        groups = lib.mapAttrs' (name: _: lib.nameValuePair "gate-${name}" { }) locked;
+      };
+
+    # A chain of its own, so a firewall reload replaces these rules rather
+    # than stacking a copy of them on OUTPUT each time.
+    networking.firewall =
+      let
+        locked = lib.filterAttrs (_: app: app.exclusivePort != null) cfg.apps;
+        rules =
+          cmd: addr:
+          lib.concatStrings (
+            lib.mapAttrsToList (name: app: ''
+              ${cmd} -w -A gate-exclusive -o lo -d ${addr} -p tcp --dport ${toString app.exclusivePort} \
+                -m owner ! --uid-owner gate-${name} -j REJECT --reject-with tcp-reset
+            '') locked
+          );
+        setup = cmd: addr: ''
+          ${cmd} -w -D OUTPUT -j gate-exclusive 2>/dev/null || true
+          ${cmd} -w -F gate-exclusive 2>/dev/null || true
+          ${cmd} -w -X gate-exclusive 2>/dev/null || true
+          ${cmd} -w -N gate-exclusive
+          ${rules cmd addr}
+          ${cmd} -w -I OUTPUT -j gate-exclusive
+        '';
+        teardown = cmd: ''
+          ${cmd} -w -D OUTPUT -j gate-exclusive 2>/dev/null || true
+          ${cmd} -w -F gate-exclusive 2>/dev/null || true
+          ${cmd} -w -X gate-exclusive 2>/dev/null || true
+        '';
+      in
+      lib.mkIf (locked != { }) {
+        extraCommands = setup "iptables" "127.0.0.1" + setup "ip6tables" "::1";
+        extraStopCommands = teardown "iptables" + teardown "ip6tables";
+      };
   };
 }

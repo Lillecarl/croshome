@@ -9,12 +9,15 @@
     ./initrd-wifi.nix
     ./initrd-wireguard.nix
     ./btrfs.nix
+    ./crypt-mount.nix
     ./gate.nix
     ./installscript.nix
     ./nix-gc-sudo.nix
     ./nvidia-compute.nix
     ./pyfan.nix
     ./pynixd.nix
+    ./stash.nix
     ../secrets.nix
   ];
+  disabledModules = [ "services/web-apps/stash.nix" ];
 }
