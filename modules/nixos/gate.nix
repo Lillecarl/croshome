@@ -71,6 +71,17 @@ let
   '';
 in
 {
+  # Every virtual host on the machine redirects with 307, not nixpkgs' 301:
+  # a browser caches a permanent redirect with no expiry, so a wrong one
+  # outlives its fix. 307 also keeps the method, so a POST stays a POST.
+  options.services.nginx.virtualHosts = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule {
+        config.redirectCode = lib.mkIf cfg.enable (lib.mkDefault 307);
+      }
+    );
+  };
+
   options.services.gate = {
     enable = lib.mkEnableOption "the identity-provider gate in front of hosted apps";
 
