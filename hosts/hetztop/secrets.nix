@@ -13,4 +13,9 @@
 
   # The key every gate on this host encrypts its session cookie with.
   sops.secrets.gate-cookie-secret = { };
+
+  # Cloudflare API token for the ACME DNS-01 challenge: DNS Edit and Zone
+  # Read on lillecarl.com, usable only from 65.108.150.98. Minted from the
+  # Global API Key in admin.yaml; lego reads it as root.
+  sops.secrets.CLOUDFLARE_DNS_API_TOKEN = { };
 }

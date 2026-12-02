@@ -13,10 +13,10 @@
 #
 # The app is therefore expected to listen on loopback, and nothing else. What
 # makes it unreachable is that it has no public address, not that it is polite
-# enough to check a header. Caddy is in the way only because it gets and
-# renews the certificates by itself:
+# enough to check a header. nginx terminates TLS with one wildcard certificate,
+# which security.acme gets over DNS-01:
 #
-#   internet :443 -> Caddy (TLS, ACME) -> 127.0.0.1:<gate> -> oauth2-proxy
+#   internet :443 -> nginx (TLS) -> 127.0.0.1:<gate> -> oauth2-proxy
 #     -> 127.0.0.1:<app> (or a static file, or dex)
 #
 # Everything the gates need from dex arrives through `idp`, and dex is this
@@ -50,6 +50,25 @@ let
   # config keeps this string and a script replaces it under /run before dex
   # starts, so the store copy holds no secret -- see the dex service below.
   passwordHashPlaceholder = "@@password-hash@@";
+
+  # proxy_set_header in a location replaces every inherited one, so this is
+  # the whole set. X-Forwarded-For is the connecting address alone: whatever
+  # the client sent is dropped, not appended to.
+  gateProxyHeaders = ''
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $gate_connection_upgrade;
+    # Video streams and long downloads pass straight through.
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_read_timeout 1h;
+    client_max_body_size 64m;
+  '';
 in
 {
   options.services.gate = {
@@ -72,10 +91,25 @@ in
       type = lib.types.str;
       description = ''
         The address Let's Encrypt records for the account it issues the
-        certificates under, and where it writes about an expiring one. Caddy
-        asks for the certificate of each name separately, over HTTP-01, so
-        port 80 has to stay reachable from outside.
+        certificates under, and where it writes about an expiring one.
       '';
+    };
+
+    acme = {
+      dnsProvider = lib.mkOption {
+        type = lib.types.str;
+        default = "cloudflare";
+        description = "lego DNS provider for the DNS-01 challenge of every certificate.";
+      };
+      credentialFiles = lib.mkOption {
+        type = lib.types.attrsOf lib.types.path;
+        description = ''
+          lego credential files for `dnsProvider`, as `security.acme`'s
+          `credentialFiles` takes them. For Cloudflare, a token with DNS Edit
+          and Zone Read on the zone: `CLOUDFLARE_DNS_API_TOKEN_FILE`.
+        '';
+        example = lib.literalExpression ''{ CLOUDFLARE_DNS_API_TOKEN_FILE = "/run/secrets/cf-token"; }'';
+      };
     };
 
     cookieSecretFile = lib.mkOption {
@@ -133,7 +167,7 @@ in
         default = 5556;
         description = ''
           Port dex listens on, on loopback. Its public address is
-          `https://dex.<baseDomain>` whatever this is; Caddy forwards here.
+          `https://dex.<baseDomain>` whatever this is; nginx forwards here.
         '';
       };
 
@@ -280,48 +314,82 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    services.caddy = {
-      enable = true;
-      email = cfg.acmeEmail;
-      # 80 and 443. 80 is not optional: it is where the ACME challenge is
-      # answered, and where a plain http:// request gets told to use https.
-      openFirewall = true;
-      # dex has one password per person and no lockout of its own, so Caddy
-      # limits sign-in attempts per address. Stock Caddy has no rate limit.
-      package = pkgs.caddy.withPlugins {
-        plugins = [ "github.com/mholt/caddy-ratelimit@v0.1.1-0.20260612195517-5625512f24f6" ];
-        hash = "sha256-mfY+ldXq435FoilK6fdnwk7IXWvfNi74VRAs0FtCoAE=";
+    # Every certificate over DNS-01, so no name needs port 80 reachable, and
+    # one wildcard covers dex and every app under baseDomain. A host's other
+    # virtual hosts get theirs with `enableACME`, from these same defaults.
+    security.acme = {
+      acceptTerms = true;
+      defaults = {
+        email = cfg.acmeEmail;
+        inherit (cfg.acme) dnsProvider credentialFiles;
+        # lego waits for the TXT record through this resolver. Hetzner's kept
+        # the challenge name as missing for the zone's negative TTL, and the
+        # first order on dynhetz timed out after 2 minutes.
+        dnsResolver = "1.1.1.1:53";
+        reloadServices = [ "nginx.service" ];
       };
-      globalConfig = "order rate_limit before reverse_proxy";
+      certs.${cfg.baseDomain} = {
+        domain = "*.${cfg.baseDomain}";
+        inherit (config.services.nginx) group;
+      };
+    };
+
+    services.nginx = {
+      enable = true;
+      recommendedTlsSettings = true;
+      recommendedOptimisation = true;
+      recommendedGzipSettings = true;
+      # Not recommendedProxySettings: it sends `$proxy_add_x_forwarded_for`,
+      # which appends to the header the client sent, and an app that reads
+      # the first entry (stash does) would then trust a forged address. Each
+      # location sets gateProxyHeaders instead.
+      commonHttpConfig = ''
+        # dex has one password per person and no lockout of its own, so its
+        # sign-in form takes 10 attempts a minute per address. A GET has an
+        # empty key, which nginx does not count.
+        map $request_method $gate_login_key {
+          POST $binary_remote_addr;
+          default "";
+        }
+        limit_req_zone $gate_login_key zone=gate_login:10m rate=10r/m;
+        limit_req_status 429;
+
+        map $http_upgrade $gate_connection_upgrade {
+          default upgrade;
+          "" close;
+        }
+      '';
       virtualHosts = {
-        "dex.${cfg.baseDomain}".extraConfig = ''
-          rate_limit {
-            zone dex_login_minute {
-              match {
-                method POST
-                path /auth/*
-              }
-              key {remote_host}
-              events 10
-              window 1m
-            }
-            zone dex_login_day {
-              match {
-                method POST
-                path /auth/*
-              }
-              key {remote_host}
-              events 100
-              window 24h
-            }
-          }
-          reverse_proxy 127.0.0.1:${toString cfg.idp.port}
-        '';
+        # A name this host does not serve gets no certificate and no answer.
+        "_" = {
+          default = true;
+          rejectSSL = true;
+          locations."/".return = "444";
+        };
+        "dex.${cfg.baseDomain}" = {
+          useACMEHost = cfg.baseDomain;
+          forceSSL = true;
+          locations."/" = {
+            proxyPass = "http://127.0.0.1:${toString cfg.idp.port}";
+            extraConfig = gateProxyHeaders;
+          };
+          locations."/auth/" = {
+            proxyPass = "http://127.0.0.1:${toString cfg.idp.port}";
+            extraConfig = gateProxyHeaders + ''
+              limit_req zone=gate_login burst=5 nodelay;
+            '';
+          };
+        };
       }
       // lib.mapAttrs' (
         name: app:
         lib.nameValuePair app.host {
-          extraConfig = "reverse_proxy 127.0.0.1:${toString (gatePort name)}";
+          useACMEHost = cfg.baseDomain;
+          forceSSL = true;
+          locations."/" = {
+            proxyPass = "http://127.0.0.1:${toString (gatePort name)}";
+            extraConfig = gateProxyHeaders;
+          };
         }
       ) cfg.apps;
     };
@@ -432,9 +500,10 @@ in
               "--http-address=127.0.0.1:${toString (gatePort name)}"
               "--upstream=${app.upstream}"
               "--redirect-url=https://${app.host}/oauth2/callback"
-              # Caddy is in front, so the scheme and client address arrive in
-              # X-Forwarded-* headers and are worth trusting: nothing but Caddy
-              # can open this port. Naming the proxy explicitly matters --
+              # nginx is in front, so the scheme and client address arrive in
+              # X-Forwarded-* headers and are worth trusting: nginx sets them
+              # from the connection, and a gate listens on loopback only.
+              # Naming the proxy explicitly matters --
               # `--reverse-proxy` alone trusts every connecting address to set
               # those headers, which undoes the point of setting them.
               "--reverse-proxy=true"
@@ -517,9 +586,18 @@ in
           ${cmd} -w -X gate-exclusive 2>/dev/null || true
         '';
       in
-      lib.mkIf (locked != { }) {
-        extraCommands = setup "iptables" "127.0.0.1" + setup "ip6tables" "::1";
-        extraStopCommands = teardown "iptables" + teardown "ip6tables";
-      };
+      lib.mkMerge [
+        # 80 only redirects to https.
+        {
+          allowedTCPPorts = [
+            80
+            443
+          ];
+        }
+        (lib.mkIf (locked != { }) {
+          extraCommands = setup "iptables" "127.0.0.1" + setup "ip6tables" "::1";
+          extraStopCommands = teardown "iptables" + teardown "ip6tables";
+        })
+      ];
   };
 }

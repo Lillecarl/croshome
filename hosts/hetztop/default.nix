@@ -47,9 +47,10 @@
     # oauth2-proxy in front of each app. ../../modules/nixos/gate.nix has the
     # shape, and why it is that shape.
     #
-    # Caddy gets the certificates over HTTP-01, so these names have to resolve
-    # to this machine before the first switch. They are Cloudflare records for
-    # lillecarl.com, and nothing here creates them:
+    # Certificates come over DNS-01 with a Cloudflare token scoped to
+    # lillecarl.com and to this host's address (CLOUDFLARE_DNS_API_TOKEN in
+    # hetztop.yaml). Browsers still need these records, which are Cloudflare
+    # records for lillecarl.com that nothing here creates:
     #
     #   dex.snurr.lillecarl.com   A 65.108.150.98
     #   *.snurr.lillecarl.com     A 65.108.150.98
@@ -60,6 +61,7 @@
       enable = true;
       baseDomain = "snurr.lillecarl.com";
       acmeEmail = "git@lillecarl.com";
+      acme.credentialFiles.CLOUDFLARE_DNS_API_TOKEN_FILE = config.sops.secrets.CLOUDFLARE_DNS_API_TOKEN.path;
       cookieSecretFile = config.sops.secrets.gate-cookie-secret.path;
       idp = {
         # The login dex checks, not a mailbox: nothing is ever sent to it.

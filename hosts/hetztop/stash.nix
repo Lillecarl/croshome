@@ -50,7 +50,7 @@ in
 
   # No stash login: stash has no OIDC, so the gate's Dex login is the only
   # one, and only Carl's address passes it. Stash takes the client address
-  # from the first X-Forwarded-For entry, which Caddy sets and a client cannot
+  # from the first X-Forwarded-For entry, which nginx sets and a client cannot
   # forge, so it sees a public address with no login and would answer 403;
   # `public_whitelist` lets every address through. That is safe only because
   # `exclusivePort` lets nothing but the gate open 127.0.0.1:9999.

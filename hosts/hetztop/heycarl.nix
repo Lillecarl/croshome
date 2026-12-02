@@ -1,8 +1,9 @@
 # Hey Carl at https://hey.lillecarl.com. It signs people in itself, against
 # the gate's dex, and checks every request; no gate stands in front.
 #
-# Needs an A record hey.lillecarl.com -> 65.108.150.98: Caddy gets the
-# certificate over HTTP-01, and the *.snurr wildcard does not cover this name.
+# Needs an A record hey.lillecarl.com -> 65.108.150.98. The *.snurr wildcard
+# does not cover this name, so it gets its own certificate, over DNS-01 like
+# the gate's.
 { config, inputs, ... }:
 let
   gate = config.services.gate;
@@ -24,7 +25,7 @@ in
       tokenKeyFile = config.sops.secrets.heycarl-google-token-key.path;
     };
     allowedEmails = [ gate.idp.email ];
-    caddy.enable = true;
+    nginx.enable = true;
   };
 
   sops.secrets = {
@@ -32,6 +33,9 @@ in
     heycarl-google-client = { };
     heycarl-google-token-key = { };
   };
+
+  # null: the gate's DNS-01 defaults, not nginx's HTTP-01 webroot.
+  services.nginx.virtualHosts."hey.lillecarl.com".acmeRoot = null;
 
   services.gate.idp.clients.hey = {
     redirectURIs = [ "https://hey.lillecarl.com/auth/callback" ];
