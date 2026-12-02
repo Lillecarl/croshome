@@ -35,6 +35,40 @@ let
       '';
 in
 {
+  # ajhmfdgkijocedmfjonnpjfojldioehi. Privacy Pass tokens instead of
+  # Cloudflare's challenges. Built from source: its releases carry no zip, and
+  # the store's 4.0.2 has no tag. The repository's manifest key is a
+  # development one, so the store's goes in instead.
+  privacy-pass =
+    let
+      built = pkgs.buildNpmPackage {
+        pname = "silk-privacy-pass-client";
+        version = "4.0.2-unstable-2026-04-24";
+        src = pkgs.fetchFromGitHub {
+          owner = "cloudflare";
+          repo = "pp-browser-extension";
+          rev = "e7f036ecf8da72b007953e5e500f5d2ea02d9b17";
+          hash = "sha256-c8s0ZPjwDVBI8iJMXLuiUxjvv1OH2kcABRKeMvqC9EA=";
+        };
+        npmDepsHash = "sha256-vV/etNbXz0DdDjWCi9+zGObHV2j2k1pmBxS/enw9ZwA=";
+        npmBuildScript = "build:mv3-chromium";
+        installPhase = ''
+          runHook preInstall
+          cp -r dist/mv3/chromium $out
+          runHook postInstall
+        '';
+      };
+    in
+    pkgs.runCommand "silk-privacy-pass-client-chromium"
+      {
+        nativeBuildInputs = [ pkgs.jq ];
+        key = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs+4jtcLKojQjUGnB5w1pxu/NGbFaqeyjaMVSR0zgKEov2FkjMIKRsASpcGIgJV9SpJk4mAkFV1g0RwexL/c96amK+TMduH0BDe/oVC+kVD7f5JbVRZQwAC9LnElDBRW32ujY+t/BvO3K6FHgKKzevkBA+0kPKRhBb3IYVluHdqSZtT5g1EmPGfXXuddICHpi8BlnBFIYFoCneNSYL2LtrDySlhrWkTkNaBvrM32wWG7JOnJATyz4XvkapdFihfYG2GJLiE+0uY6fnWoLQIKy5qXPaXBHhIS8bx6Ge3EpX56TEWVXGc5dVqEb4GspHYUPfrqm3nrBFKNNWfH6ZjwtOQIDAQAB";
+      }
+      ''
+        cp -r ${built} $out
+        chmod -R u+w $out
+        jq --arg key "$key" '.key = $key' ${built}/manifest.json > $out/manifest.json
+      '';
   # nngceckbapebfimnlniiiahkandclblb
   bitwarden = unpacked rec {
     pname = "bitwarden-chromium";

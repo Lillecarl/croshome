@@ -152,6 +152,7 @@ in
       "${extensionDir}/bitwarden"
       "${extensionDir}/catppuccin"
       "${extensionDir}/ghostery"
+      "${extensionDir}/privacy-pass"
       # Vim scrolling and link hints, from its checkout.
       "~/Code/domicile-svelte/extensions/pagekeys"
     ];
