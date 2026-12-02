@@ -10,6 +10,7 @@
   imports = [
     ../../home
     (inputs.aid.outPath + "/nix/home-manager.nix")
+    (inputs.mailfs.outPath + "/nix/hm-module.nix")
     ./aid-web.nix
     ./runix-agent.nix
     ./touchgate.nix
@@ -68,6 +69,23 @@
   # every pane inherits: a Claude Code that finds ANTHROPIC_API_KEY bills the
   # API instead of the subscription.
   programs.pymux.plugins = [ (import inputs.pyterm { inherit pkgs; }).pymux-ai ];
+  # mailfs on a throwaway Migadu demo account, for trying it in practice.
+  # Not at its default ~/mail: that is the maildir ../../home/mail.nix syncs,
+  # and a mount there would hide the real mail. The password file is outside
+  # the store on purpose (mailfs types it as a string); for a demo account
+  # it is not in sops.
+  services.mailfs = {
+    enable = true;
+    mountPoint = "${config.home.homeDirectory}/mailfs";
+    accounts.postspace = {
+      user = "john.doe@postspace.net";
+      imap.host = "imap.migadu.com";
+      # 587 with STARTTLS, mailfs's default; Hetzner blocks 465 outbound.
+      smtp.host = "smtp.migadu.com";
+      passwordFile = "${config.home.homeDirectory}/.config/mailfs-secrets/postspace";
+    };
+  };
+
   croshome.userSecrets = {
     aid-env.file = ../../secrets/sops/hosts/dynhetz.yaml;
     litellm-env.file = ../../secrets/sops/hosts/dynhetz.yaml;

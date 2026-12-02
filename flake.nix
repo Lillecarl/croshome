@@ -189,6 +189,14 @@
       flake = false;
     };
 
+    # mailfs, a pyfuse3 filesystem over IMAP. It has no remote yet, so this is
+    # the local checkout on dynhetz, the only host that reads it
+    # (./hosts/dynhetz/home.nix).
+    mailfs = {
+      url = "git+file:///home/lillecarl/Code/mailfs";
+      flake = false;
+    };
+
     # The AI daemon: persistent ACP and native agents. A source tree like
     # pyedit; its default.nix also exports the home-manager module that
     # ./hosts/dynhetz/home.nix imports.

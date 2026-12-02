@@ -375,6 +375,21 @@
         "type": "github"
       }
     },
+    "mailfs": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796228808,
+        "narHash": "sha256-6LokpXYyBTwEV+3U8cYEWeaNnnIQ2XDk029mL9cIYMg=",
+        "rev": "83cf5a159086a4bfa9972e4f838711d2a1fe0a35",
+        "revCount": 21,
+        "type": "git",
+        "url": "file:///home/lillecarl/Code/mailfs"
+      },
+      "original": {
+        "type": "git",
+        "url": "file:///home/lillecarl/Code/mailfs"
+      }
+    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -555,6 +570,7 @@
         "home-manager": "home-manager",
         "lanzaboote": "lanzaboote",
         "llm-agents": "llm-agents",
+        "mailfs": "mailfs",
         "nix-darwin": "nix-darwin",
         "nixidae": "nixidae",
         "nixpkgs": "nixpkgs",
