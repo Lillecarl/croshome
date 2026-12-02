@@ -22,6 +22,7 @@
     ../modules/home/devprofiles.nix
     ./agent-python.nix
     ./ai-keys.nix
+    ./hcloud.nix
     ./agents.nix
     ./ask.nix
     ../modules/home/claude-code.nix
