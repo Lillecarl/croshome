@@ -45,9 +45,17 @@ in
               default = "%(title)s [%(id)s].%(ext)s";
               description = "yt-dlp output template.";
             };
+            user = lib.mkOption {
+              type = lib.types.str;
+              description = ''
+                User the run is, the owner of `outputDir`. Not a dynamic user
+                in the owner's group: yt-dlp moves a finished file across file
+                systems and then sets its mode, which a mount that checks
+                modes (crypt-mount) allows only the owner.
+              '';
+            };
             group = lib.mkOption {
               type = lib.types.str;
-              description = "Group that may write `outputDir`; the service joins it.";
             };
             format = lib.mkOption {
               type = lib.types.str;
@@ -102,8 +110,8 @@ in
           path = [ pkgs.ffmpeg-headless ];
           serviceConfig = {
             Type = "oneshot";
-            DynamicUser = true;
-            SupplementaryGroups = [ a.group ];
+            User = a.user;
+            Group = a.group;
             StateDirectory = "ytdlp-archive/${name}";
             CacheDirectory = "ytdlp-archive/${name}";
             ReadWritePaths = [ a.outputDir ];
@@ -127,7 +135,10 @@ in
             LockPersonality = true;
             SystemCallArchitectures = "native";
           };
+          # A file that failed to reach outputDir stays in the cache, and on a
+          # small disk those add up; nothing in it outlives a run.
           script = ''
+            ${pkgs.findutils}/bin/find "$CACHE_DIRECTORY" -mindepth 1 -delete
             exec ${lib.getExe pkgs.yt-dlp} \
               --download-archive "$STATE_DIRECTORY/archive.txt" \
               --max-downloads ${toString a.maxDownloads} \

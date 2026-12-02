@@ -80,7 +80,7 @@ in
     let
       show = dir: {
         outputDir = "${box}/library/${dir}";
-        inherit (cfg) group;
+        inherit (cfg) user group;
         after = [ "crypt-mount-music.service" ];
         format = "hls_aac_160k/bestaudio";
         maxDownloads = 25;
