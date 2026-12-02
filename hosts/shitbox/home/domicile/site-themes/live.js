@@ -83,6 +83,10 @@ module.exports = {
       toCSS() {
         return this.variable;
       }
+      // A custom property's value prints through genCSS.
+      genCSS(context, output) {
+        output.add(this.variable);
+      }
     }
     // Arithmetic with a channel, either side: calc() of its variable.
     const operate = Dimension.prototype.operate;

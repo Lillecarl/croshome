@@ -13,6 +13,7 @@ sets from the desk's theme.
 
 from __future__ import annotations
 
+import colorsys
 import concurrent.futures
 import hashlib
 import json
@@ -36,7 +37,7 @@ HEADER = re.compile(r"/\* ==UserStyle==.*?==/UserStyle== \*/", re.DOTALL)
 VAR = re.compile(r'^@var\s+(\w+)\s+([\w-]+)\s+"[^"]*"\s+(.*)$', re.MULTILINE)
 LIBRARY = re.compile(r'@import\s+"https://userstyles\.catppuccin\.com/lib/([^"]+)"\s*;')
 REMOTE = re.compile(r'@import\s+(?:\(css\)\s*)?url\("([^"]+)"\)([^;]*);')
-KEPT = re.compile(r"/\*!remote (\S+) (.*?)\*/")
+KEPT = re.compile(r"/\*!remote(-accent)? (\S+) (.*?)\*/")
 RULE = re.compile(r'(domain|url-prefix|url|regexp)\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
 DOCUMENT = "@-moz-document"
 COMPLETE_HOST = re.compile(
@@ -166,7 +167,9 @@ def compiled(
 
     def kept(found: re.Match[str]) -> str:
         url = re.sub(r"@\{([\w-]+)\}", lambda name: urls[name[1]], found[1])
-        return f"/*!remote {url} {found[2].strip()}*/"
+        # A sheet fetched by accent wears it as its primary colour.
+        marker = "remote-accent" if "@{accentColor}" in found[1] else "remote"
+        return f"/*!{marker} {url} {found[2].strip()}*/"
 
     source = REMOTE.sub(kept, local(source, library))
     prelude = "".join(f"@{name}: {value};\n" for name, value in values.items())
@@ -194,32 +197,176 @@ def compiled(
 
 
 HEX = re.compile(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?\b")
+RGB = re.compile(
+    r"rgba?\(\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})\s*(?:,\s*([\d.]+%?)\s*)?\)"
+)
 
 
-def live_hex(css: str, palettes: dict[str, Palette]) -> str:
-    """Turn the palettes' colours in `css` into the variables live.js prints."""
+def live_hex(css: str, palettes: dict[str, Palette], *, accent: bool = False) -> str:
+    """
+    Turn the palettes' colours in `css`, as hex or rgb(), into the variables
+    live.js prints. With `accent`, REMOTE_ACCENT's colour is the accent.
+    """
     names: dict[str, str] = {}
     for palette in palettes.values():
         for name, color in palette.items():
             if name != "accent" and names.setdefault(color[1:], name) != name:
                 raise ValueError(f"{color} is both {names[color[1:]]} and {name}")
+    if accent:
+        names = {
+            color: "accent" if name == REMOTE_ACCENT else name
+            for color, name in names.items()
+        }
 
-    def variable(found: re.Match[str]) -> str:
+    def live(name: str, alpha: str | None) -> str:
+        if alpha is None:
+            return f"var(--ctp-live-{name})"
+        return f"rgb(from var(--ctp-live-{name}) r g b / {alpha})"
+
+    def from_hex(found: re.Match[str]) -> str:
         name = names.get(found[1].lower())
         if name is None:
             return found[0]
-        if found[2] is None:
-            return f"var(--ctp-live-{name})"
-        return f"rgb(from var(--ctp-live-{name}) r g b / {int(found[2], 16) / 255:.3g})"
+        alpha = None if found[2] is None else f"{int(found[2], 16) / 255:.3g}"
+        return live(name, alpha)
 
-    return HEX.sub(variable, css)
+    def from_rgb(found: re.Match[str]) -> str:
+        channels = [int(found[each]) for each in (1, 2, 3)]
+        name = names.get("".join(f"{each:02x}" for each in channels))
+        return found[0] if name is None else live(name, found[4])
+
+    return RGB.sub(from_rgb, HEX.sub(from_hex, css))
+
+
+ANY_RGB = re.compile(
+    r"rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*(?:,\s*([\d.]+%?)\s*)?\)"
+)
+# How far, per channel out of 255, a shade may sit from the mix that explains it.
+MIX_TOLERANCE: Final = 1.0
+# Degrees of hue and points of saturation an hsl() literal may differ by.
+HUE_TOLERANCE: Final = 0.5
+HSL = re.compile(r"hsl\(\s*([\d.]+),\s*([\d.]+)%,\s*(-?[\d.]+)%\s*\)")
+type Rgb = tuple[float, float, float]
+
+
+def rgb_of(color: str) -> Rgb:
+    return (int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16))
+
+
+def as_mix(shade: Rgb, palette: Palette, accent: bool) -> str | None:
+    """
+    `shade` as color-mix() of two of `palette`'s colours, or one and black or
+    white, which a remote sheet's build derived it as; None for no such mix.
+    """
+    named = {
+        ("accent" if accent and name == REMOTE_ACCENT else name): rgb_of(color)
+        for name, color in palette.items()
+        if name != "accent"
+    }
+    toward = {**named, "white": (255.0, 255.0, 255.0), "black": (0.0, 0.0, 0.0)}
+    best: tuple[float, str, str, float] | None = None
+    for start, a in named.items():
+        for end, b in toward.items():
+            step = [b[i] - a[i] for i in range(3)]
+            length = sum(each * each for each in step)
+            if start == end or length == 0:
+                continue
+            weight = sum((shade[i] - a[i]) * step[i] for i in range(3)) / length
+            if not 0 <= weight <= 1:
+                continue
+            error = max(abs(a[i] + weight * step[i] - shade[i]) for i in range(3))
+            if error <= MIX_TOLERANCE and (best is None or error < best[0]):
+                best = (error, start, end, weight)
+    if best is None:
+        return None
+    _, start, end, weight = best
+
+    def css(name: str) -> str:
+        return name if name in {"white", "black"} else f"var(--ctp-live-{name})"
+
+    return f"color-mix(in srgb, {css(start)} {100 * (1 - weight):.4g}%, {css(end)})"
+
+
+def as_hsl_step(shade: Rgb, palette: Palette, accent: bool) -> str | None:
+    """
+    `shade` as one of `palette`'s colours with its saturation and lightness
+    moved, which Sass's darken(), lighten() and scale-color() make; None for
+    no colour with its hue.
+    """
+    _, shade_light, shade_sat = colorsys.rgb_to_hls(*(each / 255 for each in shade))
+    best: tuple[float, str, float, float] | None = None
+    for name, color in palette.items():
+        if name == "accent":
+            continue
+        hue, light, sat = colorsys.rgb_to_hls(*(each / 255 for each in rgb_of(color)))
+        moved = colorsys.hls_to_rgb(hue, shade_light, shade_sat)
+        error = max(abs(moved[i] * 255 - shade[i]) for i in range(3))
+        if error > MIX_TOLERANCE:
+            continue
+        cost = abs(shade_light - light) + abs(shade_sat - sat)
+        if best is None or cost < best[0]:
+            live = "accent" if accent and name == REMOTE_ACCENT else name
+            best = (cost, live, (shade_sat - sat) * 100, (shade_light - light) * 100)
+    if best is None:
+        return None
+    _, name, saturation, lightness = best
+    return (
+        f"hsl(from var(--ctp-live-{name}) h clamp(0, s + {saturation:.4g}, 100)"
+        f" clamp(0, l + {lightness:.4g}, 100))"
+    )
+
+
+def live_shades(sheet: str, palette: Palette, accent: bool) -> str:
+    """A Catppuccin sheet's derived shades, as mixes or steps of the live palette."""
+
+    def as_live(shade: Rgb) -> str | None:
+        return as_mix(shade, palette, accent) or as_hsl_step(shade, palette, accent)
+
+    def with_alpha(mix: str, alpha: str | None) -> str:
+        return mix if alpha is None else f"rgb(from {mix} r g b / {alpha})"
+
+    def from_rgb(found: re.Match[str]) -> str:
+        shade = (float(found[1]), float(found[2]), float(found[3]))
+        mix = as_live(shade)
+        return found[0] if mix is None else with_alpha(mix, found[4])
+
+    def from_hex(found: re.Match[str]) -> str:
+        mix = as_live(rgb_of(f"#{found[1]}"))
+        if mix is None:
+            return found[0]
+        alpha = None if found[2] is None else f"{int(found[2], 16) / 255:.3g}"
+        return with_alpha(mix, alpha)
+
+    def from_hsl(found: re.Match[str]) -> str:
+        # Sass lightens past 100% and darkens past 0%; CSS clamps. A palette
+        # colour of the same hue and saturation is the one stepped.
+        hue, sat, light = (float(found[each]) for each in (1, 2, 3))
+        for name, color in palette.items():
+            if name == "accent":
+                continue
+            ph, pl, ps = colorsys.rgb_to_hls(*(each / 255 for each in rgb_of(color)))
+            if (
+                abs(ph * 360 - hue) <= HUE_TOLERANCE
+                and abs(ps * 100 - sat) <= HUE_TOLERANCE
+            ):
+                live = "accent" if accent and name == REMOTE_ACCENT else name
+                return f"hsl(from var(--ctp-live-{live}) h s calc(l + {light - pl * 100:.4g}))"
+        return found[0]
+
+    sheet = HSL.sub(from_hsl, sheet)
+    return HEX.sub(from_hex, ANY_RGB.sub(from_rgb, sheet))
 
 
 def inlined(css: str, remote: Path, palettes: dict[str, Palette]) -> str:
     def content(found: re.Match[str]) -> str:
-        sheet = (remote / hashlib.sha256(found[1].encode()).hexdigest()).read_text()
-        sheet = live_hex(sheet, palettes)
-        media = found[2].strip()
+        sheet = (remote / hashlib.sha256(found[2].encode()).hexdigest()).read_text()
+        accent = found[1] is not None
+        sheet = live_hex(sheet, palettes, accent=accent)
+        # A flavour's own sheet derives its other colours from its palette.
+        flavor = next((each for each in palettes if each in found[2]), None)
+        if flavor is not None:
+            sheet = live_shades(sheet, palettes[flavor], accent)
+        media = found[3].strip()
         return f"@media {media} {{\n{sheet}\n}}" if media else sheet
 
     return KEPT.sub(content, css)
@@ -312,7 +459,7 @@ def scripts(name: str, style: list[Section]) -> Iterator[dict[str, object]]:
         {f"*{each}*" for rule in every if hosts(rule) is None for each in words(rule)}
     )
     common = {
-        "js": ["palette.js", "flavors.js", "apply.js", f"styles/{name}.js"],
+        "js": ["palette.js", "apply.js", f"styles/{name}.js"],
         "run_at": "document_start",
         "all_frames": True,
     }
@@ -342,7 +489,9 @@ def build(
         raise ValueError(f"{style} has no header")
     done = compiled(source[header.end() :], variables(header[0]), library, plugin)
     return Built(
-        list(sections(inlined(done.css, remote, palettes))), done.statics, done.derived
+        list(sections(inlined(live_hex(done.css, palettes), remote, palettes))),
+        done.statics,
+        done.derived,
     )
 
 
@@ -355,9 +504,9 @@ KEY: Final = (
     "0qKN2b+nDPtZl8umoQXCXMNnksqd9FDLBimmgdpDc1wF9vZtBDLZqC3p+fNbkQIDAQAB"
 )
 
-# Mocha's mauve and overlay0: the shitbox theme's accent, not read from it.
-ACCENT: Final = (0xCB, 0xA6, 0xF7)
-MUTED: Final = (0x6C, 0x70, 0x86)
+# Grey: these files show only until the background script has the desk's
+# theme, and draws the icons in its accent from then on.
+GREY: Final = (0x80, 0x80, 0x80)
 ICON_SIZES: Final = (16, 32)
 type IconState = Literal["on", "off", "none"]
 
@@ -394,7 +543,7 @@ def dot(size: int, state: IconState) -> bytes:
     line = size / 8
     outer = size / 2 - line / 2
     inner = 0.0 if state == "on" else outer - (line if state == "off" else line / 2)
-    red, green, blue = MUTED if state == "none" else ACCENT
+    red, green, blue = GREY
     samples = 4
     pixels = bytearray()
     for y in range(size):
@@ -420,9 +569,6 @@ def main() -> None:
     for each in ("apply.js", "background.js", "palette.js"):
         shutil.copy(here / each, out / each)
     palettes = flavors((userstyles / "lib" / "std" / "v1.less").read_text())
-    (out / "flavors.js").write_text(
-        f"globalThis.ctpFlavors = {json.dumps(palettes, indent=2)};\n"
-    )
     # Files, not drawn by background.js: a service worker that throws while
     # it starts registers no listeners at all.
     (out / "icons").mkdir()
