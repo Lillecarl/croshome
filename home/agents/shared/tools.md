@@ -5,6 +5,20 @@ heredoc), load the **python** skill. No exception for size. Its Scope section
 decides whether the house rules apply; loading it is not optional either way.
 Harness without skills: read `home/claude/skills/python/SKILL.md` instead.
 
+## No production shell scripts
+
+Shell is for commands typed once. Code that runs more than once is Python:
+a systemd unit or timer, a CLI, a helper other code calls, a check with logic.
+
+- Default: a Python package that follows the python skill's house rules.
+- Allowed exception: a small single-file Python script (`agent-python`,
+  `writers.writePython3Bin`) may skip house rules such as async or a
+  `pyproject.toml`. It stays Python.
+- Not a script: one program run with fixed arguments, such as an `ExecStart`
+  line or a wrapper that only sets the environment.
+- Existing shell that needs new logic (a branch, a loop, error handling, state):
+  rewrite it in Python. Do not extend it.
+
 ## Editing and iterating
 
 Edit files with the file-editing tools. Never rewrite a source file by piping a
