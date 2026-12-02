@@ -137,7 +137,8 @@ in
           ];
           ExecStop = "${pkgs.fuse3}/bin/fusermount3 -uz ${m.mountPoint}";
           ExecStartPost = lib.mkIf (m.directories != [ ]) (
-            "${pkgs.coreutils}/bin/mkdir -p " + lib.concatMapStringsSep " " (d: "${m.mountPoint}/${d}") m.directories
+            "${pkgs.coreutils}/bin/mkdir -p "
+            + lib.concatMapStringsSep " " (d: lib.escapeShellArg "${m.mountPoint}/${d}") m.directories
           );
           Restart = "on-failure";
           RestartSec = 10;
