@@ -76,7 +76,7 @@ in
 
     baseDomain = lib.mkOption {
       type = lib.types.str;
-      example = "snurr.example.com";
+      example = "example.com";
       description = ''
         The base every public name is built from: an app called `app` is served
         at `app.<baseDomain>` and the identity provider at `dex.<baseDomain>`.

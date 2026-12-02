@@ -49,17 +49,18 @@
     #
     # Certificates come over DNS-01 with a Cloudflare token scoped to
     # lillecarl.com and to this host's address (CLOUDFLARE_DNS_API_TOKEN in
-    # hetztop.yaml). Browsers still need these records, which are Cloudflare
-    # records for lillecarl.com that nothing here creates:
+    # hetztop.yaml), one wildcard for *.lillecarl.com. Browsers still need a
+    # record per name, made by hand in Cloudflare for now; no wildcard record,
+    # so another machine can take any other name:
     #
-    #   dex.snurr.lillecarl.com   A 65.108.150.98
-    #   *.snurr.lillecarl.com     A 65.108.150.98
+    #   dex.lillecarl.com, stash.lillecarl.com, app.lillecarl.com,
+    #   hey.lillecarl.com   A 65.108.150.98
     #
     # A record and no AAAA: this host's only global address is 65.108.150.98/32
     # on enp1s0.
     services.gate = {
       enable = true;
-      baseDomain = "snurr.lillecarl.com";
+      baseDomain = "lillecarl.com";
       acmeEmail = "git@lillecarl.com";
       acme.credentialFiles.CLOUDFLARE_DNS_API_TOKEN_FILE = config.sops.secrets.CLOUDFLARE_DNS_API_TOKEN.path;
       cookieSecretFile = config.sops.secrets.gate-cookie-secret.path;

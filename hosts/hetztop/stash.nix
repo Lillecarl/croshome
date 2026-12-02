@@ -1,4 +1,4 @@
-# Stash at stash.snurr.lillecarl.com, behind the gate (./default.nix), whose
+# Stash at stash.lillecarl.com, behind the gate (./default.nix), whose
 # Dex login is the one HeyCarl uses.
 #
 # Stash reads its library from local paths only. The library lives on the
