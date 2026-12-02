@@ -17,7 +17,7 @@
     ./pyfan.nix
     ./pynixd.nix
     ./stash.nix
-    ./ytdlp-archive.nix
+    ./playlist-archiver.nix
     ../secrets.nix
   ];
   disabledModules = [ "services/web-apps/stash.nix" ];
