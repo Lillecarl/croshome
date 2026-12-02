@@ -378,16 +378,17 @@
     "mailfs": {
       "flake": false,
       "locked": {
-        "lastModified": 1796228808,
-        "narHash": "sha256-6LokpXYyBTwEV+3U8cYEWeaNnnIQ2XDk029mL9cIYMg=",
-        "rev": "83cf5a159086a4bfa9972e4f838711d2a1fe0a35",
-        "revCount": 21,
-        "type": "git",
-        "url": "file:///home/lillecarl/Code/mailfs"
+        "lastModified": 1796230339,
+        "narHash": "sha256-mClYleLGdkF+9S5dTlsLu3ANYsYU+sCaDm596xTNAEM=",
+        "owner": "Lillecarl",
+        "repo": "mailfs",
+        "rev": "630c1dcb3d5b7ee6c474b2351d14802fc468e1a2",
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "file:///home/lillecarl/Code/mailfs"
+        "owner": "Lillecarl",
+        "repo": "mailfs",
+        "type": "github"
       }
     },
     "nix-darwin": {

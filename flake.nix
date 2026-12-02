@@ -189,11 +189,11 @@
       flake = false;
     };
 
-    # mailfs, a pyfuse3 filesystem over IMAP. It has no remote yet, so this is
-    # the local checkout on dynhetz, the only host that reads it
+    # mailfs, a pyfuse3 filesystem over IMAP. A source tree: its home-manager
+    # module builds the package from its own src. Only dynhetz reads it
     # (./hosts/dynhetz/home.nix).
     mailfs = {
-      url = "git+file:///home/lillecarl/Code/mailfs";
+      url = "github:Lillecarl/mailfs";
       flake = false;
     };
 

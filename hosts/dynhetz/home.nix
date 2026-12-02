@@ -75,7 +75,10 @@
   # the store on purpose (mailfs types it as a string); for a demo account
   # it is not in sops.
   services.mailfs = {
-    enable = true;
+    # Off until mailfs 630c1dcb's test_smtp::test_hang_up_after_accept_is_success
+    # passes against this nixpkgs (anyio 4.15.1); with it on, every dynhetz
+    # rebuild fails on the package.
+    enable = false;
     mountPoint = "${config.home.homeDirectory}/mailfs";
     accounts.postspace = {
       user = "john.doe@postspace.net";
