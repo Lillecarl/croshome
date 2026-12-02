@@ -373,7 +373,10 @@ in
             proxyPass = "http://127.0.0.1:${toString cfg.idp.port}";
             extraConfig = gateProxyHeaders;
           };
-          locations."/auth/" = {
+          # Not "/auth/": nginx answers a location with a trailing slash and
+          # proxy_pass by redirecting /auth to /auth/, and dex has no page
+          # there (404). The sign-in form posts to /auth/<connector>.
+          locations."/auth" = {
             proxyPass = "http://127.0.0.1:${toString cfg.idp.port}";
             extraConfig = gateProxyHeaders + ''
               limit_req zone=gate_login burst=5 nodelay;
