@@ -11,6 +11,7 @@
     (modulesPath + "/profiles/qemu-guest.nix")
     ./disko.nix
     ./heycarl.nix
+    ./music.nix
     ./pynixd.nix
     ./nix-gc.nix
     ./postgres.nix
