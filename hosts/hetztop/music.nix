@@ -38,6 +38,7 @@ in
     directories = [
       "library"
       "library/Claptone/Clapcast"
+      "library/Drumcode/Drumcode Radio"
     ];
   };
 
@@ -67,29 +68,54 @@ in
     };
   };
 
-  # Claptone's Clapcast, from SoundCloud: AAC at 160 kbps as published, not
-  # re-encoded, about 72 MB an episode. Every 6 hours, 25 at most a run, so
-  # the first backfill of ~355 takes a few days.
-  services.ytdlpArchive.clapcast = {
-    url = "https://soundcloud.com/claptone/sets/clapcast";
-    outputDir = "${box}/library/Claptone/Clapcast";
-    inherit (cfg) group;
-    after = [ "crypt-mount-music.service" ];
-    format = "hls_aac_160k/bestaudio";
-    maxDownloads = 25;
-    schedule = "00/6:00";
-    extraArgs = [
-      # "CLAPCAST #587" -> track 587. The album tag is the playlist's name,
-      # CLAPCAST, so Navidrome lists every episode under one album.
-      "--parse-metadata"
-      "title:(?i)^clapcast #(?P<track_number>\\d+)"
+  # DJ radio shows from SoundCloud, AAC at 160 kbps as published, not
+  # re-encoded, about 72 MB an episode. Every 6 hours, one show after the
+  # other, 25 episodes at most each, so the first backfill (~355 + ~700)
+  # takes a couple of weeks.
+  services.ytdlpArchive =
+    let
+      show = dir: {
+        outputDir = "${box}/library/${dir}";
+        inherit (cfg) group;
+        after = [ "crypt-mount-music.service" ];
+        format = "hls_aac_160k/bestaudio";
+        maxDownloads = 25;
+      };
       # The date tag as 2026-10-28; yt-dlp's default is 20261028.
-      "--parse-metadata"
-      "%(upload_date>%Y-%m-%d)s:%(meta_date)s"
-      "--postprocessor-args"
-      "FFmpegMetadata:-metadata album_artist=Claptone"
-    ];
-  };
+      isoDate = [
+        "--parse-metadata"
+        "%(upload_date>%Y-%m-%d)s:%(meta_date)s"
+      ];
+    in
+    {
+      schedule = "00/6:00";
+      playlists.clapcast = show "Claptone/Clapcast" // {
+        url = "https://soundcloud.com/claptone/sets/clapcast";
+        extraArgs = isoDate ++ [
+          # "CLAPCAST #587" -> track 587. The album tag is the playlist's
+          # name, CLAPCAST, so Navidrome lists every episode as one album.
+          "--parse-metadata"
+          "title:(?i)^clapcast #(?P<track_number>\\d+)"
+          "--postprocessor-args"
+          "FFmpegMetadata:-metadata album_artist=Claptone"
+        ];
+      };
+      # The profile also lists reposts and a whole set of other tracks; only
+      # the episodes, titled "DCR801 - ...", are kept.
+      playlists.drumcode-radio = show "Drumcode/Drumcode Radio" // {
+        url = "https://soundcloud.com/drumcoderadio";
+        extraArgs = isoDate ++ [
+          "--match-filters"
+          "title~='(?i)^DCR\\d+'"
+          "--parse-metadata"
+          "title:(?i)^DCR(?P<track_number>\\d+)"
+          "--parse-metadata"
+          "Drumcode Radio:%(meta_album)s"
+          "--parse-metadata"
+          "Drumcode Radio:%(meta_album_artist)s"
+        ];
+      };
+    };
 
   services.gate.apps.music = {
     upstream = "http://127.0.0.1:${toString cfg.settings.Port}";
