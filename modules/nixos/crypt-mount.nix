@@ -82,7 +82,7 @@ in
           };
           cacheMaxSize = lib.mkOption {
             type = lib.types.str;
-            default = "5G";
+            default = "1G";
             description = ''
               Upper bound of the local VFS cache, which holds what was read
               and what waits for upload. Writes beyond it still wait here, so
