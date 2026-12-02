@@ -46,6 +46,6 @@ chrome.runtime.onMessage.addListener(({ styled }, { tab, frameId }) => {
   void chrome.action.setIcon({ tabId, path: { 16: `icons/${state}-16.png`, 32: `icons/${state}-32.png` } });
   void chrome.action.setTitle({
     tabId,
-    title: styled ? "Catppuccin is on here: click to turn it off" : "Catppuccin is off here: click to turn it on",
+    title: styled ? "Site Themes is on here: click to turn it off" : "Site Themes is off here: click to turn it on",
   });
 });

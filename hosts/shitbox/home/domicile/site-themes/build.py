@@ -467,14 +467,14 @@ def main() -> None:
         json.dumps(
             {
                 "manifest_version": 3,
-                "name": "Catppuccin",
-                "description": "Catppuccin's userstyles in the desk's colours. Click to turn them off on a site.",
+                "name": "Site Themes",
+                "description": "Sites in the desk's colours, from Catppuccin's userstyles. Click to turn them off on a site.",
                 "version": "2.0",
                 # Fixes the id, which the theme host's manifest names.
                 "key": KEY,
                 "permissions": ["storage", "activeTab", "nativeMessaging"],
                 "action": {
-                    "default_title": "Catppuccin has no style for this site",
+                    "default_title": "Site Themes has no style for this site",
                     "default_icon": {
                         str(size): f"icons/none-{size}.png" for size in ICON_SIZES
                     },

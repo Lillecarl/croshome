@@ -1,5 +1,6 @@
-# Catppuccin's userstyles as an extension, instead of Stylus: Stylus keeps its
-# styles in the browser profile, where each would be imported by hand.
+# Site Themes: Catppuccin's userstyles as an extension, in the desk's colours.
+# Not Stylus: Stylus keeps its styles in the browser profile, where each would
+# be imported by hand.
 {
   lib,
   applyPatches,
@@ -56,7 +57,7 @@ let
     }) remote
   );
 in
-runCommand "catppuccin-userstyles"
+runCommand "site-themes"
   {
     nativeBuildInputs = [
       lessc

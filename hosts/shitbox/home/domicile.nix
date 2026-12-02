@@ -8,7 +8,7 @@
 }:
 let
   extensions = import ./domicile/extensions.nix { inherit pkgs; } // {
-    catppuccin = pkgs.callPackage ./domicile/catppuccin { };
+    site-themes = pkgs.callPackage ./domicile/site-themes { };
   };
   # Loaded from writable copies, not the store: Chromium writes an unpacked
   # extension's indexed declarativeNetRequest rules into its own directory,
@@ -22,7 +22,7 @@ let
   inherit (config.catppuccin) flavor accent;
   palette = lib.importJSON "${config.catppuccin.sources.palette}/palette.json";
 
-  # Sends the shell's theme to the catppuccin extension, which paints sites
+  # Sends the shell's theme to the site-themes extension, which paints sites
   # in it. The engine finds a host by a manifest in its profile directory.
   themeHost = pkgs.writers.writePython3Bin "domicile-theme-host" {
     libraries = ps: [
@@ -30,7 +30,7 @@ let
       ps.watchfiles
     ];
     flakeIgnore = [ "E501" ];
-  } (builtins.readFile ./domicile/catppuccin/theme-host.py);
+  } (builtins.readFile ./domicile/site-themes/theme-host.py);
 
   # The id comes from the `key` in its manifest, so it is the Web Store's.
   bitwardenPage = "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html?uilocation=popout";
@@ -178,7 +178,7 @@ in
     # Unpacked, not from the Web Store: see ./domicile/extensions.nix.
     extensions.unpacked = [
       "${extensionDir}/bitwarden"
-      "${extensionDir}/catppuccin"
+      "${extensionDir}/site-themes"
       "${extensionDir}/ghostery"
       "${extensionDir}/privacy-pass"
       # Vim scrolling and link hints, from its checkout.
