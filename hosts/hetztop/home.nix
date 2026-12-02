@@ -1,20 +1,40 @@
-{ osConfig, ... }:
+# hetztop is an app server now; dynhetz is the workstation. So it does not
+# import ../../home, the workstation's home with agents, editors' language
+# servers, browsers and mail, which was 10.9 GB of this system's 19 GB.
+# Like hosts/cros, it adds what a server shell needs by name.
 {
-  imports = [ ../../home ];
+  osConfig,
+  pkgs,
+  inputs,
+  ...
+}:
+{
+  imports = [
+    # ../../home/fish.nix sets catppuccin options.
+    inputs.catppuccin.homeModules.catppuccin
+    ../../modules/home/user-secrets.nix
+    ../../home/fish.nix
+    ../../home/hcloud.nix
+    ../../home/tmux.nix
+    ../../home/vcs.nix
+  ];
 
   # There is a NixOS underneath this one, so take its stateVersion rather than
   # keep a second copy that can drift from it.
   home.stateVersion = osConfig.system.stateVersion;
 
-  # See ../../modules/home/agent-machine.nix -- the machine section every harness
-  # reads. Only the values that differ per machine live here.
-  programs.agentMachine = {
-    hostName = "hetztop";
-    cloneDir = "~/Code";
-    extraRebuildNotes = ''
+  programs.home-manager.enable = true;
 
-      `ai-rebuild-pynixd` builds the same attribute through the pynixd
-      store instead of the daemon. Use it only when I ask for it by name.
-    '';
+  # Plain helix: no language servers on a server.
+  programs.helix = {
+    enable = true;
+    defaultEditor = true;
   };
+
+  home.packages = [
+    pkgs.ripgrep
+    pkgs.fd
+    pkgs.jq
+    pkgs.btop
+  ];
 }
