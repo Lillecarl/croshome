@@ -8,8 +8,6 @@
   linkFarm,
   python3,
   runCommand,
-  flavor,
-  accent,
 }:
 let
   userstyles = fetchFromGitHub {
@@ -19,11 +17,17 @@ let
     hash = "sha256-BJQ2/73rJQV1UQw//LBEZEdTXC5ve4VzH0s4z3sPBpE=";
   };
 
-  # What the styles import. The builder fails on one missing here.
+  # What the styles import. The builder fails on one missing here. Light
+  # halves compile as latte and dark ones as mocha; build.py turns the
+  # sheets' palette colours into the desk's.
   remote = {
-    "https://catppuccin.github.io/gitea/theme-catppuccin-${flavor}-${accent}.css" =
+    "https://catppuccin.github.io/gitea/theme-catppuccin-latte-mauve.css" =
+      "sha256-97GVzy9qjNzFkRFOl81bTz0kPNxxiThRJ5INH0JgVtg=";
+    "https://catppuccin.github.io/gitea/theme-catppuccin-mocha-mauve.css" =
       "sha256-YfEvAyiGXKp7XHTAPycDEu7Pw2inkzlsPKoFjYUUBCE=";
-    "https://chroma.catppuccin.com/${flavor}-chroma-style.css" =
+    "https://chroma.catppuccin.com/latte-chroma-style.css" =
+      "sha256-q2cJL5nSaivlqPd0hs56pH3YTFV5izJOjQXrOXWVNmo=";
+    "https://chroma.catppuccin.com/mocha-chroma-style.css" =
       "sha256-UB3qSqdklEkwpr1OzRnloEkiiuLyGHFqVE8pqUlGDUE=";
     "https://prismjs.catppuccin.com/variables.important.css" =
       "sha256-YuheYDpqJ/FfPOxPdD+XioxyVGqlmkrPip7d6THoUrc=";
@@ -45,7 +49,7 @@ let
     }) remote
   );
 in
-runCommand "catppuccin-userstyles-${flavor}-${accent}"
+runCommand "catppuccin-userstyles"
   {
     nativeBuildInputs = [
       lessc
@@ -53,12 +57,14 @@ runCommand "catppuccin-userstyles-${flavor}-${accent}"
     ];
   }
   ''
-    python3 ${./build.py} ${userstyles} ${sheets} ${flavor} ${accent} ${
+    python3 ${./build.py} ${userstyles} ${sheets} ${
       lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.unions [
           ./apply.js
           ./background.js
+          ./live.js
+          ./palette.js
         ];
       }
     } $out

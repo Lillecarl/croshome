@@ -1,3 +1,27 @@
+importScripts("palette.js");
+
+// The desk's theme, from the native host, which sends the shell's theme.json
+// when it connects and again each time it changes. An open port keeps this
+// worker running.
+const HOST = "org.domicile.theme";
+const RETRY_MS = 5000;
+const connect = () => {
+  const port = chrome.runtime.connectNative(HOST);
+  port.onMessage.addListener(({ slug, variant, properties }) => {
+    try {
+      const palette = globalThis.ctpPalette.fromTheme(properties, variant);
+      void chrome.storage.local.set({ theme: { slug, variant, palette } });
+    } catch (error) {
+      console.error(`${HOST}: ${slug}:`, error);
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    console.warn(`${HOST} disconnected:`, chrome.runtime.lastError?.message);
+    setTimeout(connect, RETRY_MS);
+  });
+};
+connect();
+
 // A click on the button turns the styles off on the site, or on again.
 chrome.action.onClicked.addListener(async ({ url }) => {
   if (url === undefined || !URL.canParse(url)) {

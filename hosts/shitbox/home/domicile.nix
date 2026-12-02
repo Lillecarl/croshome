@@ -8,7 +8,7 @@
 }:
 let
   extensions = import ./domicile/extensions.nix { inherit pkgs; } // {
-    catppuccin = pkgs.callPackage ./domicile/catppuccin { inherit (config.catppuccin) accent flavor; };
+    catppuccin = pkgs.callPackage ./domicile/catppuccin { };
   };
   # Loaded from writable copies, not the store: Chromium writes an unpacked
   # extension's indexed declarativeNetRequest rules into its own directory,
@@ -21,6 +21,16 @@ let
   # accent, which GTK and the shell read, is the module's accent.
   inherit (config.catppuccin) flavor accent;
   palette = lib.importJSON "${config.catppuccin.sources.palette}/palette.json";
+
+  # Sends the shell's theme to the catppuccin extension, which paints sites
+  # in it. The engine finds a host by a manifest in its profile directory.
+  themeHost = pkgs.writers.writePython3Bin "domicile-theme-host" {
+    libraries = ps: [
+      ps.anyio
+      ps.watchfiles
+    ];
+    flakeIgnore = [ "E501" ];
+  } (builtins.readFile ./domicile/catppuccin/theme-host.py);
 
   # The id comes from the `key` in its manifest, so it is the Web Store's.
   bitwardenPage = "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html?uilocation=popout";
@@ -129,6 +139,17 @@ in
   '';
 
   xdg.configFile."domicile/shell.js".source = ./domicile/shell.js;
+
+  # The id is the extension's, from the `key` build.py pins.
+  home.file.".local/state/domicile/profile/NativeMessagingHosts/org.domicile.theme.json".text =
+    builtins.toJSON
+      {
+        name = "org.domicile.theme";
+        description = "The domicile-svelte shell's theme";
+        path = lib.getExe themeHost;
+        type = "stdio";
+        allowed_origins = [ "chrome-extension://febfalagllnkhkmacfgiinmcldnlgkne/" ];
+      };
 
   # Without an icon theme domicile looks icons up in hicolor only, where
   # tray icons named from a full theme do not exist. catppuccin
