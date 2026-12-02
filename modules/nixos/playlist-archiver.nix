@@ -58,6 +58,18 @@ in
       description = "Units that make the outputDirs available, such as mounts; a run requires them.";
     };
 
+    readWritePaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = lib.mapAttrsToList (_: p: p.outputDir) cfg.playlists;
+      defaultText = lib.literalExpression "every playlist's outputDir";
+      description = ''
+        Paths the run may write. On a FUSE mount, name the mount point, not a
+        directory inside it: the kernel drops a bind mount on a FUSE directory
+        when the FUSE server invalidates that directory, and the path is then
+        read-only.
+      '';
+    };
+
     maxAttempts = lib.mkOption {
       type = lib.types.ints.positive;
       default = 3;
@@ -123,7 +135,7 @@ in
         StateDirectory = "playlist-archiver";
         CacheDirectory = "playlist-archiver";
         # systemd splits this setting at spaces; quotes keep "Drumcode Radio" one path.
-        ReadWritePaths = lib.mapAttrsToList (_: p: ''"${p.outputDir}"'') cfg.playlists;
+        ReadWritePaths = map (p: ''"${p}"'') cfg.readWritePaths;
         UMask = "0007";
         NoNewPrivileges = true;
         PrivateTmp = true;

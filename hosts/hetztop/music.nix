@@ -79,6 +79,9 @@ in
   services.playlistArchiver = {
     inherit (cfg) user group;
     after = [ "crypt-mount-music.service" ];
+    # rclone invalidates idle directories, which detaches a bind mount on
+    # one: the Drumcode Radio folder went read-only an hour into a run.
+    readWritePaths = [ box ];
     schedule = "00/6:00";
     playlists.clapcast = {
       url = "https://soundcloud.com/claptone/sets/clapcast";
