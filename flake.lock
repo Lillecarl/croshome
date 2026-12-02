@@ -300,11 +300,11 @@
     "heycarl": {
       "flake": false,
       "locked": {
-        "lastModified": 1796217601,
-        "narHash": "sha256-I+u0AMdPUkwGoNxzwl5C1NqqaeI4AJkcK6gKTHH1RWw=",
+        "lastModified": 1796218895,
+        "narHash": "sha256-smnykWzIwNuUCgKR97nTkzgGgAw+0n6iWxruk867OVY=",
         "owner": "Lillecarl",
         "repo": "heycarl",
-        "rev": "0c423468bd23eeada6a9a06720f65f2a151fa5d7",
+        "rev": "1f2a40423d93fa511141fbfe748611367935ece3",
         "type": "github"
       },
       "original": {
