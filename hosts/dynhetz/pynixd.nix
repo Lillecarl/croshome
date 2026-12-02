@@ -311,6 +311,9 @@ in
         # Its load is the builders', which sg1's pynixd places itself.
         monitor = false;
         probe = false;
+        # pynixd's own asyncssh listener has no MaxSessions; sg1 caps its own
+        # build pods, so this only bounds idle channels (nixidae/nixidae#1808).
+        max_connections = 256;
       };
 
       stores.nix-community-aarch64-linux = nixCommunity {
