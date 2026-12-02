@@ -69,6 +69,8 @@ def ytdlp_params(config: Config, playlist: Playlist) -> Info:
         "format": playlist.format,
         "outtmpl": {"default": playlist.output_template},
         "paths": {"home": str(playlist.output_dir), "temp": str(config.cache_dir / playlist.name)},
+        # yt-dlp caches the SoundCloud client id under $HOME, read-only for a service user.
+        "cachedir": str(config.cache_dir / "yt-dlp"),
         "writethumbnail": True,
         "postprocessors": [
             {"key": "FFmpegMetadata", "add_metadata": True, "add_chapters": False, "add_infojson": None},
