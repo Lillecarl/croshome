@@ -201,6 +201,10 @@ in
         per_core_load = true;
         local_wins_ties = true;
         explore_share = 0.1;
+        # Admission is the pressure build limit's (it reads the build cgroup now); the score only orders stores.
+        # At 0, `per_core_load` counts a running build twice, as lost idle CPU and as a core's share, so local
+        # dropped out at about 8 of 16 cores while its limit stood at 16 (nixidae/nixidae#1808).
+        min_schedule_score = -1000000;
       };
       # A store gets a build scheduled to it only when it has a feature
       # matrix. With none, pynixd probes the daemon with test builds at
