@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   modulesPath,
   inputs,
@@ -80,6 +81,10 @@
         clientSecretFile = config.sops.secrets.dex-client-app.path;
       };
     };
+
+    # base gives every host Ollama; this CPU-only app server has no model
+    # pulled and no use for one.
+    services.ollama.enable = lib.mkForce false;
 
     programs.ai-rebuild = {
       enable = true;
