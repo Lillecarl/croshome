@@ -99,8 +99,11 @@ entry with a local checkout.
   agents' uncommitted work. Read the diff before activating (next section).
 - pynixd comes from `nixidae` too, so a rebuild ships the pynixd that
   `~/Code/nixidae` holds. On dynhetz it is the store daemon itself
-  (daemonless). A change reaches it by handover, and builds in flight
-  complete; a store-settings or schema change restarts it and cancels them.
+  (daemonless). Any change to its package or config restarts it and cancels
+  builds in flight: systemd asks for a reload, but the handover refuses
+  ("pynixd manages the local store's daemon") and falls back to a restart
+  (measured 2026-12-02). Check for running builds first, and ask the
+  session running a pynixd load test before activating.
   The default checkout follows `main`: land pynixd work before a rebuild.
   If pynixd breaks, switch to its fallback with no build:
   `/run/current-system/specialisation/nix-daemon/bin/switch-to-configuration test`.
