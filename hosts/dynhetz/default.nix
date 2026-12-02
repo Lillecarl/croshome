@@ -228,6 +228,10 @@
         "home-manager=/etc/home-manager"
       ];
     };
+    # The setuid fusermount3, so a user can mount a FUSE filesystem
+    # (mailfs, a pyfuse3 filesystem in ~/Code/mailfs).
+    programs.fuse.enable = true;
+
     programs.ai-rebuild = {
       enable = true;
       umbrellaDev = "all";
