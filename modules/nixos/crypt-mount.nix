@@ -66,7 +66,11 @@ in
           };
           owner = lib.mkOption {
             type = lib.types.str;
-            description = "User that owns every file under the mount point.";
+            description = ''
+              User that owns every file under the mount point. Files are mode
+              0770 and the kernel checks it (`--default-permissions`): the
+              owner and `group` get in, nobody else, root aside.
+            '';
           };
           group = lib.mkOption {
             type = lib.types.str;
@@ -145,6 +149,7 @@ in
           export RCLONE_CONFIG_CRYPT_PASSWORD RCLONE_CONFIG_CRYPT_PASSWORD2
           exec ${lib.getExe pkgs.rclone} mount crypt: ${m.mountPoint} \
             --allow-other \
+            --default-permissions \
             --uid "$(id -u ${m.owner})" --gid "$(getent group ${m.group} | cut -d: -f3)" \
             --umask 007 \
             --vfs-cache-mode full \
