@@ -35,7 +35,10 @@ in
     mountPoint = box;
     owner = cfg.user;
     inherit (cfg) group;
-    directories = [ "library" ];
+    directories = [
+      "library"
+      "library/Claptone/Clapcast"
+    ];
   };
 
   systemd.services.navidrome = {
@@ -54,12 +57,38 @@ in
       Port = 4533;
       MusicFolder = "${box}/library";
       EnableInsightsCollector = false;
+      # The file watcher may miss writes on the FUSE mount; a scan finds them.
+      Scanner.Schedule = "@every 1h";
       ExtAuth = {
         # The gate on loopback; `exclusivePort` lets nothing else connect.
         TrustedSources = "127.0.0.1/32";
         UserHeader = "X-Forwarded-Preferred-Username";
       };
     };
+  };
+
+  # Claptone's Clapcast, from SoundCloud: AAC at 160 kbps as published, not
+  # re-encoded, about 72 MB an episode. Every 6 hours, 25 at most a run, so
+  # the first backfill of ~355 takes a few days.
+  services.ytdlpArchive.clapcast = {
+    url = "https://soundcloud.com/claptone/sets/clapcast";
+    outputDir = "${box}/library/Claptone/Clapcast";
+    inherit (cfg) group;
+    after = [ "crypt-mount-music.service" ];
+    format = "hls_aac_160k/bestaudio";
+    maxDownloads = 25;
+    schedule = "00/6:00";
+    extraArgs = [
+      # "CLAPCAST #587" -> track 587. The album tag is the playlist's name,
+      # CLAPCAST, so Navidrome lists every episode under one album.
+      "--parse-metadata"
+      "title:(?i)^clapcast #(?P<track_number>\\d+)"
+      # The date tag as 2026-10-28; yt-dlp's default is 20261028.
+      "--parse-metadata"
+      "%(upload_date>%Y-%m-%d)s:%(meta_date)s"
+      "--postprocessor-args"
+      "FFmpegMetadata:-metadata album_artist=Claptone"
+    ];
   };
 
   services.gate.apps.music = {
