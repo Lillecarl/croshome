@@ -38,6 +38,104 @@ module.exports = {
     }
 
     const isLive = (node) => node instanceof Live;
+
+    // A literal colour in a flavour's scope prints as that flavour's nearest
+    // palette colour, by OKLab distance: a site's own grey or white follows
+    // the theme too. build.py names the palettes in CTP_PALETTES.
+    const palettes = JSON.parse(process.env.CTP_PALETTES ?? "{}");
+    const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const oklab = (rgb) => {
+      const [r, g, b] = rgb.map((c) => linear(c / 255));
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+      const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+      const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+      return [
+        0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+      ];
+    };
+    const labs = Object.fromEntries(
+      Object.entries(palettes).map(([flavor, palette]) => [
+        flavor,
+        Object.entries(palette)
+          .filter(([name]) => name !== "accent")
+          .map(([name, hex]) => [name, oklab([1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)))]),
+      ]),
+    );
+    const flavorOf = (context) => {
+      for (const frame of context?.frames ?? []) {
+        // A mixin's frame holds its evaluated arguments: @flavor is a keyword
+        // there. Anything else is not evaluated yet, and must stay so.
+        const found = frame.variable?.("@flavor");
+        if (found !== undefined) {
+          const value = found.value?.value;
+          return typeof value === "string" ? value : undefined;
+        }
+      }
+      return undefined;
+    };
+    const nearest = (color, context) => {
+      if (color instanceof Live || !(color instanceof Color) || color.alpha === 0) {
+        return color;
+      }
+      // Mixin definitions evaluate outside any flavour too; only a call's
+      // output, inside #catppuccin(@flavor), prints.
+      const flavor = flavorOf(context);
+      if (labs[flavor] === undefined) {
+        return color;
+      }
+      const [live, recipe] = closest(flavor, color.rgb, color.alpha);
+      const mapped = new Live(color.rgb, color.alpha, live, recipe);
+      // A keyword such as `red` also names a palette entry: `@@option`
+      // reads its value.
+      mapped.value = color.value;
+      return mapped;
+    };
+    // The nearest palette colour's CSS and recipe, `alpha` kept.
+    const closest = (flavor, rgb, alpha) => {
+      const lab = oklab(rgb);
+      const [name] = labs[flavor]
+        .map(([each, at]) => [each, (at[0] - lab[0]) ** 2 + (at[1] - lab[1]) ** 2 + (at[2] - lab[2]) ** 2])
+        .reduce((best, each) => (each[1] < best[1] ? each : best));
+      const live = `var(--ctp-live-${name})`;
+      return alpha < 1
+        ? [`rgb(from ${live} r g b / ${alpha})`, ["alpha", ["var", name], "=", alpha]]
+        : [live, ["var", name]];
+    };
+    const colorEval = Color.prototype.eval;
+    Color.prototype.eval = function (context) {
+      return nearest(colorEval.call(this, context), context);
+    };
+    const callEval = less.tree.Call.prototype.eval;
+    less.tree.Call.prototype.eval = function (context) {
+      return nearest(callEval.call(this, context), context);
+    };
+    // A custom property's value stays text, colours in it included.
+    const literal = /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/gi;
+    const anonymousEval = Anonymous.prototype.eval;
+    Anonymous.prototype.eval = function (context) {
+      const result = anonymousEval.call(this, context);
+      const flavor = flavorOf(context);
+      if (labs[flavor] === undefined || typeof result.value !== "string" || !literal.test(result.value)) {
+        return result;
+      }
+      literal.lastIndex = 0;
+      const value = result.value.replace(literal, (text, hex, r, g, b, a) => {
+        let rgb;
+        let alpha = 1;
+        if (hex !== undefined) {
+          const full = hex.length <= 4 ? [...hex].map((c) => c + c).join("") : hex;
+          rgb = [0, 2, 4].map((at) => Number.parseInt(full.slice(at, at + 2), 16));
+          alpha = full.length === 8 ? Number.parseInt(full.slice(6), 16) / 255 : 1;
+        } else {
+          rgb = [r, g, b].map(Number);
+          alpha = a === undefined ? 1 : Number(a);
+        }
+        return alpha === 0 ? text : closest(flavor, rgb, alpha)[0];
+      });
+      return new Anonymous(value, result.index, result.currentFileInfo, result.mapLines, result.rulesetLike, result.visibilityInfo);
+    };
     const css = (node) => node.toCSS({});
     const recipeOf = (node) =>
       isLive(node) ? node.recipe : ["color", node.rgb.map(Math.round), node.alpha];
@@ -192,7 +290,8 @@ module.exports = {
       const original = builtin[name];
       add(name, function (...args) {
         const result = original.apply(this, args);
-        const [a, b, weight] = operands(...args);
+        // tint() and shade()'s white and black are literals too.
+        const [a, b, weight] = operands(...args).map((each) => nearest(each, this.context));
         if (!isLive(a) && !isLive(b)) {
           return result;
         }

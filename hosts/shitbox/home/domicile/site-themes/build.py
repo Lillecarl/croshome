@@ -160,7 +160,11 @@ class Compiled:
 
 
 def compiled(
-    source: str, values: dict[str, str], library: Path, plugin: Path
+    source: str,
+    values: dict[str, str],
+    library: Path,
+    plugin: Path,
+    palettes: dict[str, Palette],
 ) -> Compiled:
     """Compile Less to CSS, remote imports kept in place for `inlined`."""
     urls = {**values, "accentColor": REMOTE_ACCENT}
@@ -179,6 +183,8 @@ def compiled(
         capture_output=True,
         text=True,
         check=False,
+        # live.js maps literal colours to these palettes' nearest.
+        env={**os.environ, "CTP_PALETTES": json.dumps(palettes)},
     )
     if done.returncode != 0:
         raise RuntimeError(done.stderr)
@@ -316,11 +322,48 @@ def as_hsl_step(shade: Rgb, palette: Palette, accent: bool) -> str | None:
     )
 
 
+def oklab(rgb: Rgb) -> Rgb:
+    def linear(channel: float) -> float:
+        channel /= 255
+        return (
+            channel / 12.92
+            if channel <= 0.04045
+            else ((channel + 0.055) / 1.055) ** 2.4
+        )
+
+    r, g, b = (linear(each) for each in rgb)
+    l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * l_ + 0.793617785 * m_ - 0.0040720468 * s_,
+        1.9779984951 * l_ - 2.428592205 * m_ + 0.4505937099 * s_,
+        0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_,
+    )
+
+
+def nearest(shade: Rgb, palette: Palette, accent: bool) -> str:
+    """`palette`'s colour nearest `shade` by OKLab distance, as live.js maps a literal."""
+    at = oklab(shade)
+
+    def distance(name: str) -> float:
+        return sum(
+            (x - y) ** 2 for x, y in zip(oklab(rgb_of(palette[name])), at, strict=True)
+        )
+
+    name = min((each for each in palette if each != "accent"), key=distance)
+    return f"var(--ctp-live-{'accent' if accent and name == REMOTE_ACCENT else name})"
+
+
 def live_shades(sheet: str, palette: Palette, accent: bool) -> str:
     """A Catppuccin sheet's derived shades, as mixes or steps of the live palette."""
 
-    def as_live(shade: Rgb) -> str | None:
-        return as_mix(shade, palette, accent) or as_hsl_step(shade, palette, accent)
+    def as_live(shade: Rgb) -> str:
+        return (
+            as_mix(shade, palette, accent)
+            or as_hsl_step(shade, palette, accent)
+            or nearest(shade, palette, accent)
+        )
 
     def with_alpha(mix: str, alpha: str | None) -> str:
         return mix if alpha is None else f"rgb(from {mix} r g b / {alpha})"
@@ -487,7 +530,9 @@ def build(
     header = HEADER.search(source)
     if header is None:
         raise ValueError(f"{style} has no header")
-    done = compiled(source[header.end() :], variables(header[0]), library, plugin)
+    done = compiled(
+        source[header.end() :], variables(header[0]), library, plugin, palettes
+    )
     return Built(
         list(sections(inlined(live_hex(done.css, palettes), remote, palettes))),
         done.statics,
