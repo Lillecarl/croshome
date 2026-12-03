@@ -16,7 +16,8 @@
   # A fish login shell, for the environment a console login gets. The
   # Svelte shell from its checkout while it is developed there (`bun run
   # build` in ~/Code/domicile-svelte); this repository's bootstrap shell when
-  # it is not built.
+  # it is not built. A middle click on a page scrolls it by the pointer, as
+  # on Windows: Chromium leaves that off on Linux.
   services.domicile-greeter = {
     enable = true;
     username = "lillecarl";
@@ -28,6 +29,7 @@
           #!${config.programs.fish.package}/bin/fish --login
           set -l shell ~/Code/domicile-svelte/shell/dist/shell.js
           test -f $shell; or set shell ~/.config/domicile/shell.js
+          set -gx DOMICILE_ENGINE_ARGS --enable-blink-features=MiddleClickAutoscroll
           exec domicile $shell
         '';
       }}"
