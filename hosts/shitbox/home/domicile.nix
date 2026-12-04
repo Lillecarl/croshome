@@ -192,6 +192,7 @@ in
               (-324)
             ];
             scale = 0.87;
+            refresh = 144;
             transform = "rotate-90";
           }
         ];
