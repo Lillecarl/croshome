@@ -78,6 +78,10 @@
   services.teamclaude = {
     enable = true;
     host = "127.0.0.1";
+    # Upstream sets WorkingDirectory to a folder its ExecStartPre creates, but
+    # systemd enters it before ExecStartPre runs: 200/CHDIR on a fresh home.
+    # The "-" lets the first start run in $HOME instead.
+    serviceConfig.WorkingDirectory = "-${config.xdg.stateHome}/teamclaude";
   };
   # mailfs on a throwaway Migadu demo account, for trying it in practice.
   # Not at its default ~/mail: that is the maildir ../../home/mail.nix syncs,
