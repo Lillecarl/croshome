@@ -122,8 +122,6 @@
   # talks to lives here.
   home.packages = [
     # pkgs.t3code
-    pkgs.kubecove.desktop
-    pkgs.kubecove.server
     pkgs.awscli2
   ];
 
