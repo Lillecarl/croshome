@@ -197,6 +197,14 @@
       flake = false;
     };
 
+    # TeamClaude, a local proxy that rotates Claude Code across several of
+    # Carl's own subscriptions on quota. A source tree: its home-manager module
+    # builds the package from its own src. Only dynhetz reads it.
+    teamclaude = {
+      url = "github:KarpelesLab/teamclaude";
+      flake = false;
+    };
+
     # The AI daemon: persistent ACP and native agents. A source tree like
     # pyedit; its default.nix also exports the home-manager module that
     # ./hosts/dynhetz/home.nix imports.

@@ -584,6 +584,7 @@
         "pyterm": "pyterm",
         "runix-agent": "runix-agent",
         "sops-nix": "sops-nix",
+        "teamclaude": "teamclaude",
         "touchgate": "touchgate"
       }
     },
@@ -661,6 +662,22 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "teamclaude": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796356965,
+        "narHash": "sha256-Fh3GENkJ9dYJHZ9u2gGboGguIUGC1d7GqPho8X6TkIU=",
+        "owner": "KarpelesLab",
+        "repo": "teamclaude",
+        "rev": "dc592429e80b808dbaf15d21bd45a28c0f475bbd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "KarpelesLab",
+        "repo": "teamclaude",
         "type": "github"
       }
     },
