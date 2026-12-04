@@ -552,11 +552,3 @@ in
   # ../hosts/dynhetz/home.nix runs it headless.
   t3code = final.callPackage ./t3code.nix { inherit pydd; };
 }
-# Timeboxed shell-command tokens for AI agents. Same shape as pyedit:
-# default.nix takes `pkgs`, so no second nixpkgs. Staged until
-# github:Lillecarl/aiscalate exists as a flake input. The guard is needed:
-# laziness does not cover enumeration (`pynix search`), and tryEval cannot
-# catch a missing attribute.
-// prev.lib.optionalAttrs (inputs ? aiscalate) {
-  aiscalate = (import inputs.aiscalate.outPath { pkgs = final; }).aiscalate;
-}

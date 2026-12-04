@@ -37,7 +37,6 @@
     ./dc1.nix
     ./sg1-uplink.nix
     ./scan-access.nix
-    ./aiscalate.nix
     ./pynixd.nix
     ./nix-gc.nix
     ./pipewire.nix
