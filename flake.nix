@@ -185,7 +185,7 @@
     # SSH, because the repository is private on Dynamist's GitLab: locking or
     # updating this input needs a key that GitLab accepts.
     runix-agent = {
-      url = "git+ssh://git@gitlab.dynamist.cloud/lia26/runix-agent";
+      url = "git+ssh://git@gitlab.dynamist.cloud/dynamist/runix-agent";
       flake = false;
     };
 

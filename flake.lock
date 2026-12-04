@@ -591,17 +591,17 @@
     "runix-agent": {
       "flake": false,
       "locked": {
-        "lastModified": 1795181622,
-        "narHash": "sha256-RZsdjI9586jpzNMk6+pgmZsUVTN4h4bveQGKw4KFLOE=",
+        "lastModified": 1796382775,
+        "narHash": "sha256-eTQVxSWS3Y4t9wj0rvcth1MAZ2Rb9tD0OO2RZKnP7Bk=",
         "ref": "refs/heads/main",
-        "rev": "1c44f2bd727ef47484954551f241bc40e98648f1",
-        "revCount": 62,
+        "rev": "d3cc5f6180847212f8b97e74f5a92813b5c84dee",
+        "revCount": 66,
         "type": "git",
-        "url": "ssh://git@gitlab.dynamist.cloud/lia26/runix-agent"
+        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/runix-agent"
       },
       "original": {
         "type": "git",
-        "url": "ssh://git@gitlab.dynamist.cloud/lia26/runix-agent"
+        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/runix-agent"
       }
     },
     "sops-nix": {
