@@ -25,6 +25,7 @@
     users.users.lillecarl.extraGroups = [
       "wheel"
       "podman"
+      "stash"
     ];
     home-manager.users.lillecarl = import ./home.nix;
 
