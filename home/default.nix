@@ -74,7 +74,7 @@
 
   # The agent harness modules in ../modules/home. Each host's home.nix sets
   # only what differs per machine: agentMachine's hostName and cloneDir.
-  programs.wrapty.enable = true;
+  programs.wrapty.enable = lib.mkDefault true;
   programs.agentMachine.enable = true;
   programs.claudeInstructions.enable = true;
   programs.codexInstructions.enable = true;

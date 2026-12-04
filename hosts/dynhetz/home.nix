@@ -17,6 +17,10 @@
     ./touchgate.nix
   ];
 
+  # dynamcp, in the runix-agent `claude` profile, carries wrapty's tools. With
+  # wrapty off PATH, the `claude` fish function runs that profile directly.
+  programs.wrapty.enable = false;
+
   # aid web and the CLI run from a dev profile: `devprofile deploy aid` builds
   # croshome's pkgs.aid against ~/Code/aid and restarts aid-web, with no
   # ai-rebuild. dex is pkgs.dex-oidc and stays pinned. See

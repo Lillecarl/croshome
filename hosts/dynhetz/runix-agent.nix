@@ -44,24 +44,12 @@
         # The overlay's latest release, as before, not runix-agent's pin.
         package = pkgs.claude-code;
         wrap.mode = "flags";
-        # wrapty, until dynamcp takes over its tools: the plugin (MCP server,
-        # Stop and PostToolUse hooks) from this repository, the commands from
-        # programs.wrapty on the user's PATH. The `claude` fish function runs
-        # this wrapper under `wrapty`.
-        plugins.wrapty = ../../home/claude/skills/wrapty;
-        # wrapty's compact tool reads the usage its own status line reports.
-        settings.statusLine = {
-          type = "command";
-          command = "${pkgs.wrapty}/bin/wrapty-statusline";
-        };
       };
       # croshome's ~/.claude/CLAUDE.md (below) replaces the example's copies
       # of those files.
       lillecarl = {
         instructions.enable = false;
         machine.enable = false;
-        statusline.enable = false;
-        compaction.enable = false;
       };
     };
   };
