@@ -31,6 +31,8 @@
           pyedit.src = inputs.pyedit;
           pyjj.src = inputs.pyjj;
           pymux.src = inputs.pyterm;
+          # services.teamclaude in ./home.nix; direct when it is down.
+          teamclaude.enable = true;
         };
       }
     ];
