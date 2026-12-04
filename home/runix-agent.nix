@@ -1,7 +1,8 @@
-# runix-agent profiles. `claude` is the main Claude Code here: flags mode, so
-# login, history, memory and ~/.claude.json stay in ~/.claude. croshome
-# writes only ~/.claude/CLAUDE.md there (below); ./home.nix sets
-# claudeCode.configDirs to [] for the rest.
+# runix-agent profiles, for a host whose main Claude Code is runix-agent's
+# (dynhetz, shitbox): import this from the host's home.nix.
+# `claude` is the main Claude Code: flags mode, so login, history, memory and
+# ~/.claude.json stay in ~/.claude. croshome writes only ~/.claude/CLAUDE.md
+# there (below).
 # `rclaude` is the plain lillecarl example against ~/.rclaude, with its own
 # login. The tools come from this configuration's inputs, and reach Claude
 # Code only through each wrapper's PATH.
@@ -14,6 +15,18 @@
 {
   imports = [ (inputs.runix-agent.outPath + "/nix/home-manager.nix") ];
 
+  # The `claude` profile brings its own claude-code, skills, plugins and
+  # instructions, so croshome's claudeCode modules write nothing here.
+  programs.claudeCode = {
+    configDirs = [ ];
+    installPackage = false;
+  };
+  # dynamcp, in the `claude` profile, carries wrapty's tools. With wrapty off
+  # PATH, the `claude` fish function runs that profile directly.
+  programs.wrapty.enable = false;
+  # ../modules/home/teamclaude.nix; the profile goes direct when it is down.
+  services.teamclaude.enable = true;
+
   # HARVEST_TOKEN and HARVEST_ACCOUNT, as a dotenv file, for pyharvest's MCP server.
   croshome.userSecrets.harvest-env = { };
 
@@ -24,7 +37,7 @@
         lillecarl = {
           enable = true;
           machine = {
-            hostName = "lillecarl@dynhetz";
+            hostName = "${config.home.username}@${config.programs.agentMachine.hostName}";
             configuration = "/home/lillecarl/Code/croshome";
             rebuildCommand = "ai-rebuild";
             builderUser = "lillecarl";
@@ -34,7 +47,6 @@
           pyedit.src = inputs.pyedit;
           pyjj.src = inputs.pyjj;
           pymux.src = inputs.pyterm;
-          # services.teamclaude in ./home.nix; direct when it is down.
           teamclaude.enable = true;
         };
         pyharvest = {

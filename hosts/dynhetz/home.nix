@@ -12,13 +12,9 @@
     (inputs.aid.outPath + "/nix/home-manager.nix")
     (inputs.mailfs.outPath + "/nix/hm-module.nix")
     ./aid-web.nix
-    ./runix-agent.nix
+    ../../home/runix-agent.nix
     ./touchgate.nix
   ];
-
-  # dynamcp, in the runix-agent `claude` profile, carries wrapty's tools. With
-  # wrapty off PATH, the `claude` fish function runs that profile directly.
-  programs.wrapty.enable = false;
 
   # aid web and the CLI run from a dev profile: `devprofile deploy aid` builds
   # croshome's pkgs.aid against ~/Code/aid and restarts aid-web, with no
@@ -73,15 +69,6 @@
   # every pane inherits: a Claude Code that finds ANTHROPIC_API_KEY bills the
   # API instead of the subscription.
   programs.pymux.plugins = [ (import inputs.pyterm { inherit pkgs; }).pymux-ai ];
-  # The main Claude Code is the runix-agent profile `claude` (./runix-agent.nix).
-  # It brings its own claude-code, skills, plugins and instructions, so croshome
-  # writes nothing into ~/.claude here. The modules stay, for the other hosts.
-  programs.claudeCode = {
-    configDirs = [ ];
-    installPackage = false;
-  };
-  # ../../modules/home/teamclaude.nix
-  services.teamclaude.enable = true;
   # mailfs on a throwaway Migadu demo account, for trying it in practice.
   # Not at its default ~/mail: that is the maildir ../../home/mail.nix syncs,
   # and a mount there would hide the real mail. The password file is outside
