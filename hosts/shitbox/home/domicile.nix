@@ -168,6 +168,30 @@ in
         xkb_layout = "se";
       }
     ];
+    # The Huawei comes first, so it is primary. The BenQ stands right of it,
+    # turned a quarter clockwise, so its content turns back: rotate-90.
+    output.profiles = [
+      {
+        name = "desk";
+        displays = [
+          {
+            display = "HWV XWU-CBA";
+            position = [
+              0
+              0
+            ];
+          }
+          {
+            display = "BNQ BenQ XL2430T Y9F00496SL0";
+            position = [
+              2560
+              0
+            ];
+            transform = "rotate-90";
+          }
+        ];
+      }
+    ];
     # A playing video or another inhibitor holds both off.
     idle = {
       lock_after_seconds = 600;
