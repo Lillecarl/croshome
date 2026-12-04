@@ -170,6 +170,10 @@ in
     ];
     # The Huawei comes first, so it is primary. The BenQ stands right of it,
     # turned a quarter clockwise, so its content turns back: rotate-90.
+    # Measured with a ruler page: the Huawei's 1440 px span about 1250 BenQ
+    # px, from BenQ y ≈ 282 (250 read + 32 px bar). Scale 0.87 makes a logical
+    # pixel the same physical size on both, so the pointer crosses level
+    # along the whole edge; 282 / 0.87 ≈ 324 puts the BenQ that far above.
     output.profiles = [
       {
         name = "desk";
@@ -185,8 +189,9 @@ in
             display = "BNQ BenQ XL2430T Y9F00496SL0";
             position = [
               2560
-              0
+              (-324)
             ];
+            scale = 0.87;
             transform = "rotate-90";
           }
         ];
