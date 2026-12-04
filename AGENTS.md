@@ -24,7 +24,7 @@ link adds nothing there. Do not delete it as a duplicate.
 
 ## Layout
 
-Five hosts, one configuration.
+Six hosts, one configuration.
 
 | Path            | What it is                                                     |
 | --------------- | -------------------------------------------------------------- |
@@ -34,6 +34,7 @@ Five hosts, one configuration.
 | `hosts/dynhetz` | NixOS, dedicated server: Ryzen 7700, 64G, 2×1TB NVMe mirror. `ai-rebuild`. |
 | `hosts/shitbox` | NixOS desktop: domicile, VFIO gaming VM. `ai-rebuild`. Disk and session are pinned by `hosts/shitbox/contract.nix`; run `hosts/shitbox/check-contract` before activating. |
 | `hosts/cros`    | home-manager alone on ChromeOS. Deliberately small.             |
+| `hosts/fp4`     | Fairphone 4 on Mobile NixOS (`Lillecarl/mobile-nixos`, branch `fairphone-fp4`). Own evaluator and nixpkgs pin; see `hosts/fp4/flashing.md`. |
 | `home/`         | Shared home-manager config. macbook, hetztop and dynhetz import it. |
 | `home/darwin/`  | macOS only.                                                     |
 | `home/linux/`   | Linux only.                                                     |

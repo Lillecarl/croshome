@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Expose the phone's nix daemon on a local unix socket, so closures can be
+# pushed over adb instead of reflashing the whole system image:
+#
+#   ./nix-forward nix store ping
+#   ./nix-forward nix copy ./result /nix/store/abc-foo
+#
+# With no arguments it verifies the link, prints the NIX_REMOTE export,
+# and holds the forwarding until Ctrl-C.
+#
+# Chain: local nix -> unix socket -> socat -> adb forward (TCP) ->
+#        adbd (as root, so the daemon trusts us) -> daemon socket.
+set -euo pipefail
+set -x
+
+PORT=30250
+SOCK=/tmp/fp4-nix.sock
+DAEMON_SOCK=/nix/var/nix/daemon-socket/socket
+
+SOCAT_PID=""
+cleanup() {
+  adb forward --remove "tcp:$PORT" >/dev/null 2>&1 || true
+  if [ -n "$SOCAT_PID" ]; then kill "$SOCAT_PID" 2>/dev/null || true; fi
+  rm -f "$SOCK"
+}
+trap cleanup EXIT
+
+if command -v socat >/dev/null 2>&1; then
+  SOCAT=(socat)
+else
+  # Fall back to nixpkgs when socat is not installed on the Mac.
+  SOCAT=(nix shell --file /etc/nixpkgs socat --command socat)
+fi
+
+adb forward "tcp:$PORT" "localfilesystem:$DAEMON_SOCK"
+"${SOCAT[@]}" "UNIX-LISTEN:$SOCK,fork" "TCP:127.0.0.1:$PORT" &
+SOCAT_PID=$!
+
+# socat (possibly via `nix shell`) needs a moment to start listening.
+for _ in $(seq 1 60); do
+  [ -S "$SOCK" ] && break
+  sleep 1
+done
+[ -S "$SOCK" ] || { echo "socat never opened $SOCK" >&2; exit 1; }
+
+export NIX_REMOTE="unix://$SOCK"
+# Spoke check: fails fast if either end of the chain is down.
+# 10s cap: a healthy link answers instantly; anything slower is broken.
+timeout 10 nix store info --store "$NIX_REMOTE" | head -n 4
+
+if [ $# -eq 0 ]; then
+  echo "Forwarding live: export NIX_REMOTE=$NIX_REMOTE"
+  echo "Ctrl-C tears it down."
+  sleep infinity
+else
+  exec "$@"
+fi

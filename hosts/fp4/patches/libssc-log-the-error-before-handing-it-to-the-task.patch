@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: libssc-sensor: log the error before handing it to the task
+
+g_task_return_error() takes ownership of the error, and g_clear_object()
+then drops the last task reference, which frees the error. The g_debug()
+after it reads freed memory. When the ADSP restarts, every sensor
+enable and disable request fails, and iio-sensor-proxy crashes in
+strlen() under sensor_close_ready():
+
+  #0 __GI_strlen (libc.so.6)
+  #7 g_log (libglib-2.0.so.0)
+  #8 sensor_close_ready (libssc.so.0)
+
+Log first, then return the error.
+---
+--- a/src/libssc-sensor.c
++++ b/src/libssc-sensor.c
+@@ -104,9 +104,9 @@
+ 	GError *error = NULL;
+ 
+ 	if (!ssc_client_send_finish (self, result, &error)) {
++		g_debug ("Sensor disable request failed: %s", error->message);
+ 		g_task_return_error (task, error);
+ 		g_clear_object (&task);
+-		g_debug ("Sensor disable request failed: %s", error->message);
+ 		return;
+ 	}
+ 
+@@ -166,9 +166,9 @@
+ 	GError *error = NULL;
+ 
+ 	if (!ssc_client_send_finish (self, result, &error)) {
++		g_debug ("Sensor enable request failed: %s", error->message);
+ 		g_task_return_error (task, error);
+ 		g_clear_object (&task);
+-		g_debug ("Sensor enable request failed: %s", error->message);
+ 		return;
+ 	}
+ 

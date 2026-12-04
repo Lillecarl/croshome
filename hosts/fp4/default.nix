@@ -1,0 +1,365 @@
+{ config, lib, pkgs, ... }:
+
+let
+  defaultUserName = "lillecarl";
+in
+{
+  imports = [ ./healthcheck.nix ];
+
+  # Mobile NixOS evaluates this with its own nixpkgs pin, not croshome's
+  # `pkgsFor`: the kernel patches on the fork are tested against that pin.
+  # ../../default.nix prepends the common Mobile NixOS configuration.
+  config = {
+    networking.hostName = lib.mkDefault "fp4";
+
+    system.stateVersion = "26.11";
+
+    # We evaluate and build aarch64-linux closures from a darwin host
+    # (builds happen on a remote builder), so allow packages Nixpkgs
+    # considers unsupported on the build platform. This replaces
+    # exporting NIXPKGS_ALLOW_UNSUPPORTED_SYSTEM=1.
+    nixpkgs.config.allowUnsupportedSystem = true;
+
+    # Unfree firmware and packages (also set by the FP4 device port).
+    nixpkgs.config.allowUnfree = true;
+
+    # libssc mishandles the GError when a sensor request fails, so
+    # iio-sensor-proxy crashed on every ADSP restart. Both bugs are
+    # still in upstream main (v0.4.4) as of 2026-10-11.
+    nixpkgs.overlays = [
+      (final: prev: {
+        libssc = prev.libssc.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [
+            ./patches/libssc-log-the-error-before-handing-it-to-the-task.patch
+            ./patches/libssc-return-the-error-when-open-or-close-fails.patch
+          ];
+        });
+      })
+    ];
+
+    users.users."${defaultUserName}" = {
+      isNormalUser = true;
+      # The lock-screen PIN on a fresh install. This repository is public,
+      # so change it on the phone with `passwd`.
+      initialPassword = "1234";
+      extraGroups = [
+        "dialout"
+        "networkmanager"
+        "video"
+        "wheel"
+      ];
+      openssh.authorizedKeys.keys = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF4AwtWUz3usygb2J6owsUJs4X2yTchIGZyI+VDE76tF"
+      ];
+    };
+
+    mobile.plasma-mobile = {
+      enable = true;
+      user = defaultUserName;
+    };
+
+    # Stage-2 device firmware (modem, wifi, venus, adreno zap shader).
+    # Without the zap blob the GPU fails hw init and kwin has no EGL.
+    # wireless-regdb provides regulatory.db; without it cfg80211 has no
+    # regulatory database and wifi scans find nothing.
+    hardware.firmware = [
+      config.mobile.device.firmware
+      pkgs.wireless-regdb
+    ];
+
+    # Boot menu with auto-boot: show the menu on every boot, booting
+    # the default generation after 15s. Selecting anything stops the
+    # countdown for manual selection.
+    mobile.boot.stage-1.bootMenu.timeout = 15;
+
+    # Iteration over USB: adbd in stage-1 and stage-2, so
+    # `adb reboot bootloader` + `fastboot boot` just works.
+    mobile.adbd.enable = true;
+
+    # Untethered operation: sshd + mDNS so generations go over
+    # wifi and the phone needs no USB. lillecarl has NOPASSWD sudo
+    # (deliberate hack for remote activation).
+    services.openssh = {
+      enable = true;
+      # The PIN above is public and wheel has NOPASSWD sudo.
+      settings.PasswordAuthentication = false;
+      settings.KbdInteractiveAuthentication = false;
+    };
+    networking.firewall.allowedTCPPorts = [ 22 ];
+    services.avahi = {
+      enable = true;
+      nssmdns4 = true;
+      publish = {
+        enable = true;
+        addresses = true;
+      };
+    };
+    security.sudo.wheelNeedsPassword = false;
+
+    # eSIM: the modem only speaks QRTR, and nixpkgs builds lpac without
+    # its QMI-over-QRTR backend. The eUICC sits on UIM slot 2; slot 1 is
+    # the physical SIM tray. Verified: `lpac chip info` reads the EID.
+    environment.variables = {
+      LPAC_APDU = "qmi_qrtr";
+      LPAC_APDU_QMI_UIM_SLOT = "2";
+    };
+
+    # Audio debugging (amixer/aplay/speaker-test).
+    environment.systemPackages = with pkgs; [
+      (lpac.overrideAttrs (old: {
+        cmakeFlags = old.cmakeFlags ++ [ (lib.cmakeBool "LPAC_WITH_APDU_QMI_QRTR" true) ];
+        buildInputs = old.buildInputs ++ [ libqrtr-glib ];
+      }))
+      alsa-utils
+      libgpiod # gpioinfo/gpioget/gpioset: poke himax reset/irq lines
+      v4l-utils # media-ctl, v4l2-ctl: CAMSS topology + capture
+      i2c-tools # i2cget/i2cset/i2ctransfer: poke I2C chips directly
+      neard # nfctool: poll the ST21NFCD over the kernel NFC netlink API
+      mobile-nixos.fdt-forward # rebuild stage-0's kexec DTB for tests
+      kdePackages.koko
+      kdePackages.plasma-camera
+      kdePackages.marble # map viewer; position via geoclue2 <- MM GPS
+      hexagonrpc # hexagonrpcd: ADSP sensorspd server
+      libssc # SSC client lib; iio-sensor-proxy already links it
+    ];
+
+    # The speaker route (QUIN_MI2S_RX <- MultiMedia1) is set only by the
+    # UCM HiFi verb. A PCM opened before it (WirePlumber probing, Pro
+    # Audio) logs "no backend DAIs enabled". Restoring the saved mixer
+    # state when the card appears sets the route before that.
+    hardware.alsa.enablePersistence = true;
+
+    # Without a country, cfg80211 keeps the world domain: passive scan
+    # and 20 dBm on 5 GHz.
+    boot.kernelParams = [
+      "cfg80211.ieee80211_regdom=SE"
+    ];
+
+    # Unattended kexec experiments: a test boot with `fp4.autoreboot` on
+    # its cmdline saves its logs and reboots, so a boot without USB or
+    # display recovers without a power-button press. The flag file arms
+    # one such boot when the cmdline is not ours, e.g. a test stage-0.
+    systemd.services.fp4-autoreboot = {
+      unitConfig = {
+        ConditionKernelCommandLine = "|fp4.autoreboot";
+        ConditionPathExists = "|/nix/var/fp4-autoreboot-once";
+      };
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.Type = "oneshot";
+      path = [ pkgs.util-linux ];
+      script = ''
+        rm -f /nix/var/fp4-autoreboot-once
+        sleep 120
+        d=/nix/var/log/autoreboot/$(date +%s)
+        mkdir -p "$d"
+        dmesg > "$d/dmesg"
+        journalctl -b -o short-monotonic > "$d/journal"
+        cp /sys/firmware/fdt "$d/fdt"
+        sync
+        systemctl reboot
+      '';
+    };
+
+    # Location stack: ModemManager already feeds GPS; geoclue2
+    # exposes it to apps (Marble) over D-Bus.
+    services.geoclue2.enable = true;
+
+    # Waydroid (GAPPS): container service from the NixOS module,
+    # image download + session automated below. No kernel changes
+    # needed: binder/binderfs/PSI already in the FP4 kernel.
+    virtualisation.waydroid.enable = true;
+
+    # One-shot image setup: downloads GAPPS system+vendor images
+    # (~1.5GB over wifi) on first boot, no-ops after. `-f` avoids
+    # the interactive prompt; requires network (wifi/NM online).
+    systemd.user.services.waydroid-session = {
+      description = "Waydroid session for the Plasma Mobile compositor";
+      after = [ "graphical-session.target" ];
+      partOf = [ "graphical-session.target" ];
+      wantedBy = [ "graphical-session.target" ];
+      environment.WAYLAND_DISPLAY = "wayland-0";
+      serviceConfig = {
+        ExecStart = "${pkgs.waydroid}/bin/waydroid session start";
+        Restart = "on-failure";
+        RestartSec = 10;
+      };
+    };
+
+    systemd.services.waydroid-init = {      description = "Download Waydroid GAPPS images on first boot";
+      after = [ "network-online.target" "waydroid-container.service" ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      unitConfig.ConditionPathExists = "!/var/lib/waydroid/waydroid_base.prop";
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        ${pkgs.waydroid}/bin/waydroid init -s GAPPS -f
+      '';
+    };
+
+    # Auto-brightness belongs to KWin (6.7+), which reads the same
+    # SensorProxy lux and knows when the display is off. A loop that
+    # writes the sysfs backlight relights it after PowerDevil blanks
+    # it. KWin's switch is `automaticBrightness` per output
+    # in ~/.config/kwinoutputconfig.json (runtime state, not Nix).
+
+    # Bluetooth factory address: the WCN399x has no valid default
+    # BDADDR, so the kernel leaves hci0 UNCONFIGURED (invisible to
+    # BlueZ, EOPNOTSUPP on power-up) until userspace sets one. The
+    # factory address lives in persist (`t2m_param/bt_macaddr`); mount
+    # it read-only and apply it when hci0 appears.
+    fileSystems."/persist" = {
+      device = "/dev/disk/by-partlabel/persist";
+      fsType = "ext4";
+      options = [ "ro" "nofail" "x-systemd.device-timeout=10s" ];
+    };
+
+    # Sensor stack (Nura recipe: SSC via ADSP, not IIO drivers):
+    # hexagonrpcd serves sensorspd on fastrpc-adsp, libssc +
+    # iio-sensor-proxy expose accel/mag/light/prox over D-Bus.
+    hardware.sensor.iio.enable = true;
+
+    users.users.fastrpc = {
+      isSystemUser = true;
+      group = "fastrpc";
+    };
+    users.groups.fastrpc = { };
+
+    # Accel mount matrix for this device (from Nura
+    # device-fairphone-fp4 `81-libssc-fairphone-fp4.rules`).
+    # ssc-accel/ssc-proximity: upstream only tags light+compass
+    # for fastrpc-adsp, but the SNS publishes accel/prox too
+    # (rotation vector works, which needs accel+gyro fusion).
+    services.udev.extraRules = ''
+      SUBSYSTEM=="misc", KERNEL=="fastrpc-*", ENV{ACCEL_MOUNT_MATRIX}+="-1, 0, 0; 0, -1, 0; 0, 0, -1"
+      SUBSYSTEM=="misc", KERNEL=="fastrpc-*", GROUP="fastrpc", MODE="0660"
+      SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-proximity"
+    '';
+
+    # rmtfs serves DSP files through /rfs symlinks into persist.
+    # Without them the ADSP has no sensor registry and the SNS
+    # never starts (hexagonrpcd gets EPIPE on attach).
+    systemd.services.rfs-links = {
+      description = "Link DSP remote-fs paths into persist";
+      after = [ "persist.mount" ];
+      before = [ "rmtfs.service" "hexagonrpcd-adsp-sensorspd.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        mkdir -p /rfs/msm
+        for d in adsp cdsp mpss slpi; do
+          ln -sfn /persist/rfs/msm/$d /rfs/msm/$d
+        done
+        ln -sfn /persist/rfs/shared /rfs/shared
+      '';
+    };
+
+    # hexagonrpcd serves ADSP file requests (sensor registry, soc
+    # info) from a host directory. Point it at a boot-generated
+    # tree: registry copied from persist, socinfo left absent so
+    # the SNS uses its defaults (explicit MTP guesses changed
+    # nothing; defaults give light+compass+rotv).
+    systemd.services.qcom-serve-root = {
+      description = "Populate hexagonrpcd serve tree from persist";
+      after = [ "persist.mount" ];
+      before = [ "hexagonrpcd-adsp-sensorspd.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        root=/var/lib/qcom-serve
+        mkdir -p $root/sensors/registry $root/sensors/config
+        cp -f /persist/sensors/registry/registry/* $root/sensors/registry/
+        cp -f /persist/sensors/registry/sns_reg_config $root/sensors/sns_reg.conf
+        chmod -R a+rX $root
+      '';
+    };
+
+    systemd.services.hexagonrpcd-adsp-sensorspd = {
+      description = "FastRPC server for Qualcomm ADSP sensorspd";
+      unitConfig = {
+        ConditionPathExists = "/dev/fastrpc-adsp";
+      };
+      after = [
+        "dev-fastrpc\\x2dadsp.device"
+        "rfs-links.service"
+        "qcom-serve-root.service"
+      ];
+      requires = [ "rfs-links.service" "qcom-serve-root.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${pkgs.hexagonrpc}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R /var/lib/qcom-serve";
+        Restart = "always";
+        RestartSec = 3;
+        User = "fastrpc";
+        Group = "fastrpc";
+      };
+    };
+
+    systemd.services.bt-addr = {
+      description = "Set Bluetooth address from factory persist data";
+      bindsTo = [ "sys-subsystem-bluetooth-devices-hci0.device" ];
+      after = [ "bluetooth.service" "persist.mount" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        addr="$(tr -d '[:space:]' < /persist/t2m_param/bt_macaddr)"
+        # hci0.device appears before QCA firmware setup completes, and
+        # mgmt rejects the address until the HCI device registers.
+        # Poll until the set succeeds (firmware takes ~30s).
+        for _ in $(seq 1 90); do
+          if ${pkgs.bluez}/bin/btmgmt public-addr "$addr" 2>/dev/null; then
+            break
+          fi
+          # Already configured (re-switch into a live system): done.
+          if ${pkgs.bluez}/bin/btmgmt info 2>/dev/null | grep -qi "$addr"; then
+            break
+          fi
+          sleep 1
+        done
+        ${pkgs.bluez}/bin/btmgmt power on
+      '';
+    };
+
+    # ath10k finds no factory address and picks a random one. The
+    # bootloader passes the factory address as WifiMac on the cmdline
+    # (forwarded by stage-0); apply it before NetworkManager brings
+    # the interface up, like bt-addr does for Bluetooth.
+    systemd.services.wifi-addr = {
+      description = "Set Wi-Fi address from the bootloader factory value";
+      bindsTo = [ "sys-subsystem-net-devices-wlan0.device" ];
+      before = [ "NetworkManager.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        addr=""
+        for tok in $(cat /proc/cmdline); do
+          case "$tok" in WifiMac=*) addr="''${tok#WifiMac=}";; esac
+        done
+        [ -n "$addr" ] || exit 0
+        for _ in $(seq 1 30); do
+          cur="$(${pkgs.iproute2}/bin/ip -o link show wlan0 2>/dev/null | grep -o 'link/ether [0-9a-f:]*' | cut -d' ' -f2 || true)"
+          if [ "''${cur^^}" = "''${addr^^}" ]; then
+            break
+          fi
+          ${pkgs.iproute2}/bin/ip link set dev wlan0 down 2>/dev/null || true
+          ${pkgs.iproute2}/bin/ip link set dev wlan0 address "$addr" 2>/dev/null || true
+          sleep 1
+        done
+      '';
+    };
+  };
+}

@@ -391,6 +391,23 @@
         "type": "github"
       }
     },
+    "mobile-nixos": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796385919,
+        "narHash": "sha256-6KNDIw3AmlltfmPfZE7yd19nXyv7Gg9bouf3ViNsp04=",
+        "owner": "Lillecarl",
+        "repo": "mobile-nixos",
+        "rev": "992095be75879120460b4d9e725a438767b0c2ec",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Lillecarl",
+        "ref": "fairphone-fp4",
+        "repo": "mobile-nixos",
+        "type": "github"
+      }
+    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -572,6 +589,7 @@
         "lanzaboote": "lanzaboote",
         "llm-agents": "llm-agents",
         "mailfs": "mailfs",
+        "mobile-nixos": "mobile-nixos",
         "nix-darwin": "nix-darwin",
         "nixidae": "nixidae",
         "nixpkgs": "nixpkgs",

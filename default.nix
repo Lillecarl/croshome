@@ -156,6 +156,17 @@ rec {
     ];
   };
 
+  # The Fairphone 4. Not `nixosSystem`: Mobile NixOS evaluates through its own
+  # entry point and nixpkgs pin. hosts/fp4/flashing.md has the build commands.
+  fp4 = import "${inputs.mobile-nixos}/lib/eval-with-configuration.nix" {
+    device = "fairphone-fp4";
+    system = "aarch64-linux";
+    configuration = [
+      (import "${inputs.mobile-nixos}/examples/common-configuration.nix")
+      ./hosts/fp4
+    ];
+  };
+
   # x86_64-linux by default: the host this ISO boots is never the one
   # evaluating it. `installerSystem { system = "aarch64-linux"; }` for ARM.
   installer = (installerSystem { }).config.system.build.isoImage;

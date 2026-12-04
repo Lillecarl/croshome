@@ -92,6 +92,12 @@
       url = "github:Mic92/sops-nix";
       flake = false;
     };
+    # A source tree on the fork's Fairphone 4 branch. ../default.nix calls its
+    # own evaluator for `fp4`, which brings mobile-nixos's own nixpkgs pin.
+    mobile-nixos = {
+      url = "github:Lillecarl/mobile-nixos/fairphone-fp4";
+      flake = false;
+    };
     # A source tree: hosts/shitbox/secureboot.nix imports its module by path
     # and builds lzbt from our pkgs. Its default.nix brings its own crane and
     # rust-overlay pins.
