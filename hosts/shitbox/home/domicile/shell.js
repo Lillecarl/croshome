@@ -1,5 +1,9 @@
 // Bootstrap domicile shell: windows side by side, kitty on Meta+Return.
 // Stands in until the Svelte shell can.
+
+// The SDK's InhibitorAction.Toggle; this file imports nothing.
+const TOGGLE = 2;
+
 export const Shell = (root, domicile) => {
   const main = document.createElement("main");
   main.style.cssText =
@@ -41,6 +45,9 @@ export const Shell = (root, domicile) => {
   const quit = () => domicile.processes.launch(["domicile-quit"]);
   domicile.keyboard.grab("Meta+Return");
   domicile.keyboard.grab("Meta+Shift+E");
+  // Reaches the shell even in a VM viewer that holds the desktop's shortcuts,
+  // and toggles that hold.
+  domicile.keyboard.grab("Meta+Escape", { whileInhibited: true });
   domicile.keyboard.on("shortcut", ({ chord }) => {
     switch (chord) {
       case "Meta+Return":
@@ -48,6 +55,9 @@ export const Shell = (root, domicile) => {
         break;
       case "Meta+Shift+E":
         quit();
+        break;
+      case "Meta+Escape":
+        domicile.keyboard.switchShortcutsInhibitor(TOGGLE);
         break;
     }
   });
