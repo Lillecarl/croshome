@@ -609,11 +609,11 @@
     "runix-agent": {
       "flake": false,
       "locked": {
-        "lastModified": 1796391442,
-        "narHash": "sha256-Hqbd2ZF9yrSX8QARvqjk5Gbb80Ci63vVvvT5ciu47oI=",
+        "lastModified": 1796393243,
+        "narHash": "sha256-rRlECYjivHJU2tvtCOcIl3AdmLes59sn7/0QWfCfYpE=",
         "ref": "refs/heads/main",
-        "rev": "ace4f139232f7a335552ccfb37b548a6c3fa2e4d",
-        "revCount": 88,
+        "rev": "b3bf9c2386e145f5c60c1a44e600432985efa19b",
+        "revCount": 99,
         "type": "git",
         "url": "ssh://git@gitlab.dynamist.cloud/dynamist/runix-agent"
       },
