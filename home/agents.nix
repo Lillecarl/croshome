@@ -334,11 +334,12 @@ in
 
     home.packages = [
       agentHooks
-
-      # The overlay in ../pkgs tracks upstream releases rather than the nixpkgs
-      # pin, and picks the build for the host platform, so this one attribute
-      # works on macOS and Linux alike.
-      pkgs.claude-code
+    ]
+    # The overlay in ../pkgs tracks upstream releases rather than the nixpkgs
+    # pin, and picks the build for the host platform, so this one attribute
+    # works on macOS and Linux alike.
+    ++ lib.optional config.programs.claudeCode.installPackage pkgs.claude-code
+    ++ [
       pkgs.codex # OpenAI
       pkgs.fabric-ai
 

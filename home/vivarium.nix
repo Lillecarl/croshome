@@ -27,7 +27,11 @@ let
   };
   # CLAUDE_CONFIG_DIR unset reads ~/.claude.json; set, <dir>/.claude.json.
   # Every dir in claudeDirs is used both ways (dclaude sets it to ~/.claude).
-  userConfigs = [ ".claude.json" ] ++ map (dir: "${dir}/.claude.json") claudeDirs;
+  # ~/.claude.json only while ~/.claude is managed here: a runix-agent profile
+  # brings vivarium through --mcp-config instead.
+  userConfigs =
+    lib.optional (lib.elem ".claude" claudeDirs) ".claude.json"
+    ++ map (dir: "${dir}/.claude.json") claudeDirs;
 in
 lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   home.packages = [ pkgs.vivarium ];

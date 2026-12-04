@@ -27,14 +27,15 @@ let
   header = ''
     # Global preferences
 
-    Nix generates this file. Do not edit `~/.claude/CLAUDE.md`: it is a
-    read-only store symlink, and the next rebuild replaces it.
+    Nix generates this file into the store, as `~/.claude/CLAUDE.md` or as
+    the runix-agent `claude` wrapper's instructions. Do not edit it: the next
+    rebuild replaces it.
 
     Edit the configuration instead, at `${selfStr}`.
 
-    - The machine section below comes from `home/agent-machine.nix`, and the
-      preamble around it from `home/claude-md.nix`. A change to either needs a
-      rebuild.
+    - The machine section below comes from `modules/home/agent-machine.nix`,
+      and the preamble around it from `modules/home/claude-md.nix`. A change to
+      either needs a rebuild.
     - The sections after the header come from `home/agents/shared/*.md` and
       `home/agents/claude/*.md`. The `@` imports at the end of this file point
       straight into the checkout, so an edit to one of those files reaches the
@@ -106,11 +107,22 @@ in
 {
   options.programs.claudeInstructions = {
     enable = lib.mkEnableOption "the generated ~/.claude/CLAUDE.md";
+
+    /**
+      The generated file's text: the header, the machine section and the `@`
+      imports into the checkout. A runix-agent profile takes it as its
+      `instructions`, so it reads the same live files as ~/.claude/CLAUDE.md.
+    */
+    text = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = header + "\n" + imports' + "\n";
+    };
   };
 
   config = lib.mkIf cfg.enable {
     home.file = lib.genAttrs (map (dir: "${dir}/CLAUDE.md") config.programs.claudeCode.configDirs) (_: {
-      text = header + "\n" + imports' + "\n";
+      inherit (cfg) text;
     });
   };
 }

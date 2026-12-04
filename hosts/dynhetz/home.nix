@@ -70,8 +70,15 @@
   # every pane inherits: a Claude Code that finds ANTHROPIC_API_KEY bills the
   # API instead of the subscription.
   programs.pymux.plugins = [ (import inputs.pyterm { inherit pkgs; }).pymux-ai ];
-  # TeamClaude on loopback :3456. Opt-in per session: `teamclaude run` or
-  # `eval "$(teamclaude env --no-mitm)"`; plain `claude` still goes direct.
+  # The main Claude Code is the runix-agent profile `claude` (./runix-agent.nix).
+  # It brings its own claude-code, skills, plugins and instructions, so croshome
+  # writes nothing into ~/.claude here. The modules stay, for the other hosts.
+  programs.claudeCode = {
+    configDirs = [ ];
+    installPackage = false;
+  };
+  # TeamClaude on loopback :3456. The `claude` fish function sends model
+  # requests through it when it answers, else directly.
   # The accounts live in the mutable ~/.config/teamclaude.json, which the
   # proxy rewrites on every token refresh; `teamclaude import` and `teamclaude
   # login` put them there. Only Claude Code may use the pooled subscriptions.

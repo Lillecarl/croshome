@@ -12,4 +12,13 @@
       ".dclaude"
     ];
   };
+
+  /**
+    Install the Claude Code package itself. Off where a runix-agent profile
+    named `claude` is the main Claude Code: both would provide `bin/claude`.
+  */
+  options.programs.claudeCode.installPackage = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+  };
 }
