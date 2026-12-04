@@ -1,6 +1,7 @@
 # runix-agent profiles. `claude` is the main Claude Code here: flags mode, so
-# login, history, memory and ~/.claude.json stay in ~/.claude, and croshome
-# no longer writes into it (./home.nix sets claudeCode.configDirs to []).
+# login, history, memory and ~/.claude.json stay in ~/.claude. croshome
+# writes only ~/.claude/CLAUDE.md there (below); ./home.nix sets
+# claudeCode.configDirs to [] for the rest.
 # `rclaude` is the plain lillecarl example against ~/.rclaude, with its own
 # login. The tools come from this configuration's inputs, and reach Claude
 # Code only through each wrapper's PATH.
@@ -52,10 +53,8 @@
           command = "${pkgs.wrapty}/bin/wrapty-statusline";
         };
       };
-      # The same text as ~/.claude/CLAUDE.md had: a generated header, then `@`
-      # imports into this checkout, so an edit reaches the next session
-      # without a rebuild. It replaces the example's copies of those files.
-      instructions = config.programs.claudeInstructions.text;
+      # croshome's ~/.claude/CLAUDE.md (below) replaces the example's copies
+      # of those files.
       lillecarl = {
         instructions.enable = false;
         machine.enable = false;
@@ -64,4 +63,11 @@
       };
     };
   };
+
+  # The instructions stay croshome's: a generated header, then `@` imports
+  # into this checkout, so an edit reaches the next session without a
+  # rebuild. Claude Code expands `@` imports in ~/.claude/CLAUDE.md, which flags
+  # mode still reads, but not in a CLAUDE.md under --add-dir (measured with
+  # Claude Code 2.1.336), so it cannot be the profile's `instructions`.
+  home.file.".claude/CLAUDE.md".text = config.programs.claudeInstructions.text;
 }

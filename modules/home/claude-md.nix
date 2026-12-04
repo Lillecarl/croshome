@@ -27,9 +27,8 @@ let
   header = ''
     # Global preferences
 
-    Nix generates this file into the store, as `~/.claude/CLAUDE.md` or as
-    the runix-agent `claude` wrapper's instructions. Do not edit it: the next
-    rebuild replaces it.
+    Nix generates this file. Do not edit `~/.claude/CLAUDE.md`: it is a
+    read-only store symlink, and the next rebuild replaces it.
 
     Edit the configuration instead, at `${selfStr}`.
 
@@ -110,8 +109,8 @@ in
 
     /**
       The generated file's text: the header, the machine section and the `@`
-      imports into the checkout. A runix-agent profile takes it as its
-      `instructions`, so it reads the same live files as ~/.claude/CLAUDE.md.
+      imports into the checkout. For a host that writes ~/.claude/CLAUDE.md
+      itself, with claudeCode.configDirs empty.
     */
     text = lib.mkOption {
       type = lib.types.str;
