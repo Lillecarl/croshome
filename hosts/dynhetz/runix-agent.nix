@@ -14,6 +14,9 @@
 {
   imports = [ (inputs.runix-agent.outPath + "/nix/home-manager.nix") ];
 
+  # HARVEST_TOKEN and HARVEST_ACCOUNT, as a dotenv file, for pyharvest's MCP server.
+  croshome.userSecrets.harvest-env = { };
+
   programs.runix-agent = {
     sharedModules = [
       {
@@ -33,6 +36,10 @@
           pymux.src = inputs.pyterm;
           # services.teamclaude in ./home.nix; direct when it is down.
           teamclaude.enable = true;
+        };
+        pyharvest = {
+          enable = true;
+          envFile = config.croshome.userSecrets.harvest-env.path;
         };
       }
     ];
