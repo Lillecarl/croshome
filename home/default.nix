@@ -40,6 +40,7 @@
     ./mail.nix
     ../modules/home/merged-file.nix
     ../modules/home/remapper.nix
+    ../modules/home/teamclaude.nix
     ../modules/home/user-secrets.nix
     ./domicile-mcp.nix
     ./opencode.nix

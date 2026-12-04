@@ -11,7 +11,6 @@
     ../../home
     (inputs.aid.outPath + "/nix/home-manager.nix")
     (inputs.mailfs.outPath + "/nix/hm-module.nix")
-    (inputs.teamclaude.outPath + "/nix/home-manager-module.nix")
     ./aid-web.nix
     ./runix-agent.nix
     ./touchgate.nix
@@ -81,19 +80,8 @@
     configDirs = [ ];
     installPackage = false;
   };
-  # TeamClaude on loopback :3456. The `claude` fish function sends model
-  # requests through it when it answers, else directly.
-  # The accounts live in the mutable ~/.config/teamclaude.json, which the
-  # proxy rewrites on every token refresh; `teamclaude import` and `teamclaude
-  # login` put them there. Only Claude Code may use the pooled subscriptions.
-  services.teamclaude = {
-    enable = true;
-    host = "127.0.0.1";
-    # Upstream sets WorkingDirectory to a folder its ExecStartPre creates, but
-    # systemd enters it before ExecStartPre runs: 200/CHDIR on a fresh home.
-    # The "-" lets the first start run in $HOME instead.
-    serviceConfig.WorkingDirectory = "-${config.xdg.stateHome}/teamclaude";
-  };
+  # ../../modules/home/teamclaude.nix
+  services.teamclaude.enable = true;
   # mailfs on a throwaway Migadu demo account, for trying it in practice.
   # Not at its default ~/mail: that is the maildir ../../home/mail.nix syncs,
   # and a mount there would hide the real mail. The password file is outside
