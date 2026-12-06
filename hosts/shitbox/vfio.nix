@@ -140,7 +140,7 @@ in
       qga = "org.qemu.guest_agent.0";
       agent = "org.lillecarl.agent";
       agent-user = "org.lillecarl.agent.user";
-      # The GPU's state for domicile (home/vmagent-metrics.nix).
+      # The GPU's state for domicile (home/vmagent.nix).
       metrics = "org.lillecarl.metrics";
     };
     args = [
