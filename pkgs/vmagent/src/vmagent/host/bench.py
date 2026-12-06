@@ -225,14 +225,18 @@ async def matrix(
     host: Host | None = None,
     connect: Connect = _connect,
 ) -> list[Run]:
-    """Each variant `boots` times, the suite once per boot. The VM ends stopped, on its own config."""
+    """Each variant `boots` times, the suite once per boot. The VM ends stopped, on its own config.
+
+    Boots interleave (A B A B, not A A B B), so a drift on the host, such as
+    heat or a background job, spreads over every variant.
+    """
     host = host or Systemd()
     runs: list[Run] = []
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     await out.mkdir(parents=True, exist_ok=True)
     try:
-        for name, config in variants.items():
-            for n in range(boots):
+        for n in range(boots):
+            for name, config in variants.items():
                 here = out / name / f"boot-{n}"
                 await here.mkdir(parents=True, exist_ok=True)
                 log.info("%s boot %d", name, n)

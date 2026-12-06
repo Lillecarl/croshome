@@ -125,6 +125,28 @@ async def test_ends_on_own_config_after_a_failure(
     assert host.steps[-2:] == ["stop", "use None"]
 
 
+async def test_boots_interleave(
+    guest: tuple[bench.Connect, list], tmp_path: Path
+) -> None:
+    connect, _ = guest
+    configs = {}
+    for name in ("a", "b"):
+        configs[name] = str(tmp_path / f"{name}.json")
+        (tmp_path / f"{name}.json").write_text(json.dumps({"qemu": [name]}))
+    host = Host()
+    await bench.matrix(
+        configs,
+        [],
+        anyio.Path(tmp_path / "o"),
+        boots=2,
+        settle=0,
+        host=host,
+        connect=connect,
+    )
+    used = [s.removeprefix("use ") for s in host.steps if s.startswith("use ")]
+    assert used == [configs["a"], configs["b"], configs["a"], configs["b"], "None"]
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
