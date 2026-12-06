@@ -24,7 +24,14 @@ QEMU command line, and `pkgs/qemuvm` runs it in three steps:
   type, UUID, MAC, PCI addresses), so Windows sees the same machine. Network
   is passt (user mode), because the host is on Wi-Fi and has no bridge.
 - Smoke-tested 2026-12-06 without passthrough: all helpers, both QMP
-  sockets, vCPU pinning and a clean exit. Not yet started with the card.
+  sockets, vCPU pinning and a clean exit. First boot with the card the same
+  day: Windows, NVRAM, TPM, numpad routing and shutdown all worked.
+- No network in the guest was Mullvad VPN in Windows, not passt: its device
+  was revoked, so it sat in its blocked state and let only its own API
+  through. Auto-connect is off now (2026-12-06). To debug the guest network,
+  add `--pcap /run/qemuvm-win11/passt.pcap` through `network.passtArgs`.
+- `qga.sock` is qemu-guest-agent (virtio-win guest tools, installed
+  2026-12-06): Linux can run programs in Windows and read their output.
 
 ## The RTX 3060 has two owners
 
