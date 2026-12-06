@@ -40,6 +40,7 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(unlock, "CURTAIN", 0.01)
     monkeypatch.setattr(unlock, "KEY_GAP", 0.0)
     monkeypatch.setattr(unlock, "POLL", 0.01)
+    monkeypatch.setattr(unlock, "ATTEMPT_WAIT", 0.05)
 
 
 async def test_pin_that_submits_itself() -> None:
@@ -52,6 +53,20 @@ async def test_pin_that_needs_enter() -> None:
     guest = Guest(unlocks_after=6)
     assert await unlock.unlock(guest, guest, "2468")  # type: ignore[arg-type]
     assert guest.keys == ["esc", "2", "4", "6", "8", "ret"]
+
+
+async def test_lost_first_typing_types_again() -> None:
+    guest = Guest(unlocks_after=11)
+    assert await unlock.unlock(guest, guest, "2468")  # type: ignore[arg-type]
+    pin = ["esc", "2", "4", "6", "8"]
+    assert guest.keys == [*pin, "ret", *pin]
+
+
+async def test_gives_up_after_attempts() -> None:
+    guest = Guest(unlocks_after=None)
+    with pytest.raises(TimeoutError, match="2 attempts"):
+        await unlock.unlock(guest, guest, "2468", attempts=2)  # type: ignore[arg-type]
+    assert len(guest.keys) == 12
 
 
 async def test_already_unlocked_types_nothing() -> None:

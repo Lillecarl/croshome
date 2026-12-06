@@ -25,6 +25,8 @@ CURTAIN: Final = 2.0
 KEY_GAP: Final = 0.15
 # Windows announces nothing when it unlocks; LogonUI going away is the sign.
 POLL: Final = 0.5
+# After Enter, before typing again.
+ATTEMPT_WAIT: Final = 15.0
 
 
 def qcode(char: str) -> str:
@@ -49,24 +51,41 @@ async def key(vm: Qmp, code: str) -> None:
     await anyio.sleep(KEY_GAP)
 
 
-async def unlock(agent: Client, vm: Qmp, pin: str, limit: float = 60) -> bool:
-    """Whether it was locked. Raises TimeoutError when it stays locked."""
+async def until_unlocked(agent: Client, wait: float) -> bool:
+    """Whether it unlocked within `wait` seconds."""
+    with anyio.move_on_after(wait):
+        while await locked(agent):  # noqa: ASYNC110 — nothing announces an unlock; see POLL
+            await anyio.sleep(POLL)
+        return True
+    return False
+
+
+async def unlock(
+    agent: Client, vm: Qmp, pin: str, limit: float = 150, attempts: int = 4
+) -> bool:
+    """Whether it was locked. Raises TimeoutError when it stays locked.
+
+    The first keys can go nowhere: on 2 of ~8 boots (2026-12-06) LogonUI ran
+    but a single typing left it locked. Each attempt types again, so keep
+    `attempts` well under Windows' PIN lockout.
+    """
     codes = [qcode(c) for c in pin]
     if not await locked(agent):
         return False
     with anyio.fail_after(limit):
-        await key(vm, "esc")
-        await anyio.sleep(CURTAIN)
-        for code in codes:
-            await key(vm, code)
-        # A PIN that does not submit itself on its last digit needs Enter.
-        sent_enter = False
-        waited = 0.0
-        while await locked(agent):
-            await anyio.sleep(POLL)
-            waited += POLL
-            if not sent_enter and waited >= CURTAIN * 2:
-                log.info("still locked; pressing Enter")
-                await key(vm, "ret")
-                sent_enter = True
+        for attempt in range(1, attempts + 1):
+            log.info("typing the PIN, attempt %d", attempt)
+            await key(vm, "esc")
+            await anyio.sleep(CURTAIN)
+            for code in codes:
+                await key(vm, code)
+            if await until_unlocked(agent, CURTAIN * 2):
+                return True
+            # A PIN that does not submit itself on its last digit needs Enter.
+            log.info("still locked; pressing Enter")
+            await key(vm, "ret")
+            if await until_unlocked(agent, ATTEMPT_WAIT):
+                return True
+        msg = f"still locked after {attempts} attempts"
+        raise TimeoutError(msg)
     return True
