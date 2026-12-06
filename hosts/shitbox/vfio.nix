@@ -124,6 +124,10 @@ in
     };
     # The host is on Wi-Fi, which cannot be bridged.
     network.enable = true;
+    # The host has a global IPv6 address (WireGuard) but no IPv6 default
+    # route. passt still gave the guest IPv6, and Windows Update's downloads
+    # over it failed with 0x8024601D (2026-12-06).
+    network.passtArgs = [ "--ipv4-only" ];
     shares.lillecarl = "/home/lillecarl";
     # vmagent: `vmagent unlock` types the PIN at the lock screen.
     qmpClients = [
