@@ -12,6 +12,7 @@
     ./domicile.nix
     ./kitty.nix
     ./remapper.nix
+    ./vmagent-metrics.nix
   ];
 
   # gnome-keyring's agent (gcr-ssh-agent.socket) tells only systemd's user
