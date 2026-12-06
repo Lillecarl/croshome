@@ -407,13 +407,16 @@ let
       restartIfChanged = false;
       # systemctl, for prepare and release.
       path = [ config.systemd.package ];
-      inherit (vm) environment;
+      # `qemuvm variant set` overrides QEMUVM_CONFIG in a /run drop-in.
+      environment = vm.environment // {
+        QEMUVM_CONFIG = file;
+      };
       serviceConfig = {
         User = vm.user;
         # `+`: prepare and release run as root, run as `user`.
-        ExecStartPre = "+${qemuvm} prepare ${file}";
-        ExecStart = "${qemuvm} run ${file}";
-        ExecStopPost = "+${qemuvm} release ${file}";
+        ExecStartPre = "+${qemuvm} prepare \${QEMUVM_CONFIG}";
+        ExecStart = "${qemuvm} run \${QEMUVM_CONFIG}";
+        ExecStopPost = "+${qemuvm} release \${QEMUVM_CONFIG}";
         RuntimeDirectory = "qemuvm-${name}";
         StateDirectory = "qemuvm/${name}";
         StateDirectoryMode = "0700";
@@ -460,5 +463,18 @@ in
     ) cfg.vms;
     services.udev.extraRules = lib.concatMapStrings usbRules (lib.attrValues cfg.vms);
     security.polkit.extraConfig = lib.concatStrings (lib.mapAttrsToList polkitRule cfg.vms);
+    # For benchmark variants. A variant may bind any PCI device, so this is
+    # root for these users.
+    environment.systemPackages = [ cfg.package ];
+    security.sudo.extraRules = [
+      {
+        users = lib.unique (lib.mapAttrsToList (_: vm: vm.user) cfg.vms);
+        commands = map (action: {
+          # sudo matches the PATH-resolved path, not the store path it links to.
+          command = "/run/current-system/sw/bin/qemuvm variant ${action} *";
+          options = [ "NOPASSWD" ];
+        }) [ "set" "clear" ];
+      }
+    ];
   };
 }
