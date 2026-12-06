@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 STARTED: Final = time.monotonic()
+PIPE_GRACE: Final = 2.0
 Session = Literal["agent", "user"]
 
 
@@ -63,10 +64,39 @@ class UserLauncher(Protocol):
 async def run_here(
     argv: Sequence[str], cwd: str | None, limit: float | None
 ) -> Finished:
+    """The program's exit, not its pipes' end: a process it leaves running
+    (Steam, an uninstaller's helper) inherits the pipes and holds them open
+    for as long as it lives. After the exit, output gets PIPE_GRACE more."""
     start = time.monotonic()
+    out = bytearray()
+    err = bytearray()
+    open_pipes = [2]
+    drained = anyio.Event()
+
+    async def drain(
+        stream: anyio.abc.ByteReceiveStream | None, into: bytearray
+    ) -> None:
+        try:
+            if stream is not None:
+                async for chunk in stream:
+                    into.extend(chunk)
+        finally:
+            open_pipes[0] -= 1
+            if open_pipes[0] == 0:
+                drained.set()
+
     with anyio.fail_after(limit):
-        done = await anyio.run_process(list(argv), cwd=cwd, check=False)
-    return Finished(done.returncode, done.stdout, done.stderr, time.monotonic() - start)
+        async with (
+            await anyio.open_process(list(argv), cwd=cwd) as proc,
+            anyio.create_task_group() as tg,
+        ):
+            tg.start_soon(drain, proc.stdout, out)
+            tg.start_soon(drain, proc.stderr, err)
+            code = await proc.wait()
+            with anyio.move_on_after(PIPE_GRACE):
+                await drained.wait()
+            tg.cancel_scope.cancel()
+    return Finished(code, bytes(out), bytes(err), time.monotonic() - start)
 
 
 def _str(params: Json, key: str) -> str:

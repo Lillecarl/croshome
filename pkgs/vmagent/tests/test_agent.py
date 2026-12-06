@@ -66,6 +66,20 @@ async def test_exec_in_both_sessions(agent: client.Client) -> None:
     assert user["stdout"] == "user ran cinebench"
 
 
+async def test_exec_ends_when_the_program_exits(agent: client.Client) -> None:
+    """A child left running holds the pipes, as Steam or an uninstaller does."""
+    code = (
+        "import subprocess, sys; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)']); "
+        "print('parent')"
+    )
+    with anyio.fail_after(10):
+        answer = await agent.call("exec", {"argv": [sys.executable, "-c", code]})
+    assert isinstance(answer, dict)
+    assert answer["exitCode"] == 0
+    assert "parent" in str(answer["stdout"])
+
+
 async def test_exec_timeout_and_bad_params(agent: client.Client) -> None:
     argv = [sys.executable, "-c", "import time; time.sleep(30)"]
     with pytest.raises(RemoteError) as slow:
