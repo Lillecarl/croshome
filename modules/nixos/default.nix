@@ -16,6 +16,7 @@
     ./nvidia-compute.nix
     ./pyfan.nix
     ./pynixd.nix
+    ./qemuvm.nix
     ./stash.nix
     ./playlist-archiver.nix
     ../secrets.nix

@@ -1,82 +1,27 @@
-# The Windows gaming VM: libvirt, and a hook that frees the NVIDIA card,
-# reserves hugepages and pins the host to one core while the VM runs.
+# The Windows gaming VM: qemuvm-win11.service (modules/nixos/qemuvm.nix).
 #
 # The card (09:00.0) is the host's compute card while the VM is off
-# (hardware.nvidiaCompute). Both hostdevs in the domain are managed='yes', so
-# libvirt moves 09:00.0 from nvidia to vfio-pci at start and back after stop.
-# That unbind blocks while anything holds /dev/nvidia*, so `prepare` stops
-# nvidia-compute.target and refuses to start the VM if a holder is left.
-# docs/shitbox-gaming-vm.md has the rest.
+# (hardware.nvidiaCompute). Each start stops nvidia-compute.target, refuses
+# if anything still holds /dev/nvidia*, and moves the card to vfio-pci; each
+# stop moves it back. docs/shitbox-gaming-vm.md has the rest.
 #
-# The domain itself (win11-4) is libvirt state under /var/lib/libvirt, defined
-# once by NixVirt from ~/Code/nixos and kept there; this config does not
-# redefine it. resources/gamingvm.xml.nix in that repository is the source if
-# it ever needs defining again.
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+# The guest hardware below copies what libvirt generated for the domain
+# win11-4 (machine type, UUID, MAC, PCI addresses), so Windows sees the same
+# machine. Its NVRAM and TPM state are seeded from libvirt's files.
+{ pkgs, ... }:
 let
-  vm = "win11-4";
-  memoryMiB = 14336;
-  # 2M pages for the VM, plus 64 (128MiB) for overhead.
-  hugepages = memoryMiB / 2 + 64;
-  compactionDefault = 20;
-
-  systemctl = "${config.systemd.package}/bin/systemctl";
-  virsh = "${pkgs.libvirt}/bin/virsh";
-  sysctl = lib.getExe pkgs.sysctl;
-  fuser = lib.getExe' pkgs.psmisc "fuser";
-  slices = [
-    "init.scope"
-    "system.slice"
-    "user.slice"
+  uuid = "c3d5b031-1166-46c0-b86e-ec9f09bb550b";
+  device = attrs: [
+    "-device"
+    (builtins.toJSON attrs)
   ];
-  pin =
-    cpus:
-    lib.concatMapStringsSep "\n" (
-      s: "${systemctl} set-property --runtime -- ${s} AllowedCPUs=${cpus}"
-    ) slices;
-
-  hook = pkgs.writeShellScript "${vm}-hook" ''
-    # https://libvirt.org/hooks.html#etc-libvirt-hooks-qemu
-    vmname=$1 event=$2
-    [ "$vmname" = ${vm} ] || exit 0
-
-    case $event in
-      prepare)
-        ${systemctl} stop nvidia-compute.target
-        # No /dev/nvidia* at all (driver not loaded) also lands here: free.
-        if ${fuser} -s /dev/nvidia* 2>/dev/null; then
-          echo "${vm}: the NVIDIA card is still in use:" >&2
-          ${fuser} -v /dev/nvidia* >&2
-          exit 1
-        fi
-        ${sysctl} -w vm.compaction_proactiveness=1
-        echo 3 > /proc/sys/vm/drop_caches
-        echo 1 > /proc/sys/vm/compact_memory
-        ${virsh} allocpages 2M ${toString hugepages} || {
-          echo "failed to allocate hugepages for ${vm}" >&2
-          exit 1
-        }
-        ;;
-      started)
-        pgid=$(ps -o pgid= "$(cat /var/run/libvirt/qemu/${vm}.pid)" | tr -d ' ')
-        ${pkgs.util-linux}/bin/renice -1 -g "$pgid"
-        # Linux keeps the 6th physical core; the VM gets the rest.
-        ${pin "5,11"}
-        ;;
-      release)
-        ${virsh} allocpages 2M 0
-        ${pin "0-11"}
-        ${sysctl} -w vm.compaction_proactiveness=${toString compactionDefault}
-        # libvirt has rebound the card to nvidia before `release`.
-        ${systemctl} start --no-block nvidia-compute.target
-        ;;
-    esac
-  '';
+  rootPort = chassis: port: function: {
+    driver = "pcie-root-port";
+    inherit chassis port;
+    id = "pci.${toString chassis}";
+    bus = "pcie.0";
+    addr = "0x1.0x${toString function}";
+  };
 in
 {
   boot.initrd.kernelModules = [ "vfio-pci" ];
@@ -133,16 +78,192 @@ in
     };
   };
 
-  virtualisation.libvirtd = {
-    enable = true;
-    qemu = {
-      swtpm.enable = true;
-      vhostUserPackages = [ pkgs.virtiofsd ];
+  services.qemuvm.vms.win11 = {
+    user = "lillecarl";
+    memoryMiB = 14336;
+    environment.XDG_RUNTIME_DIR = "/run/user/1000";
+    pci = [
+      {
+        address = "0000:09:00.0";
+        hostDriver = "nvidia";
+      }
+      # Stays on vfio-pci: boot.extraModprobeConfig claims it.
+      { address = "0000:09:00.1"; }
+    ];
+    devices = [ "/dev/pool/winthin" ];
+    usb = import ./vm-usb.nix;
+    stopUnits = [ "nvidia-compute.target" ];
+    holders = [ "/dev/nvidia" ];
+    # 5 cores and their SMT siblings to the guest; core 6 (CPUs 5, 11) stays
+    # with Linux and QEMU's other threads.
+    vcpuPins = [
+      0
+      6
+      1
+      7
+      2
+      8
+      3
+      9
+      4
+      10
+    ];
+    emulatorCpus = [
+      5
+      11
+    ];
+    hostCpus = "5,11";
+    allCpus = "0-11";
+    firmware.varsSeed = "/var/lib/libvirt/qemu/nvram/win11-4_VARS.fd";
+    tpm = {
+      enable = true;
+      seed = "/var/lib/libvirt/swtpm/${uuid}/tpm2/tpm2-00.permall";
     };
-    hooks.qemu.${vm} = hook;
+    # The host is on Wi-Fi, which cannot be bridged.
+    network.enable = true;
+    shares.lillecarl = "/home/lillecarl";
+    qmpClients = [ "remapper" ];
+    args = [
+      "-machine"
+      "pc-q35-9.0,usb=off,vmport=off,i8042=off,dump-guest-core=off,hpet=off,acpi=on"
+      "-cpu"
+      "host,migratable=off,topoext=on,svm=on,hv-time=on,hv-passthrough=on,kvm-hint-dedicated=on,kvm-poll-control=on"
+      "-smp"
+      "10,sockets=1,dies=1,clusters=1,cores=5,threads=2"
+      "-uuid"
+      uuid
+      "-rtc"
+      "base=localtime,driftfix=slew"
+      "-global"
+      "kvm-pit.lost_tick_policy=delay"
+      "-global"
+      "ICH9-LPC.disable_s3=1"
+      "-global"
+      "ICH9-LPC.disable_s4=1"
+      "-global"
+      "ICH9-LPC.noreboot=off"
+      "-watchdog-action"
+      "reset"
+      "-boot"
+      "menu=on,strict=on"
+      "-blockdev"
+      (builtins.toJSON {
+        driver = "host_device";
+        filename = "/dev/pool/winthin";
+        aio = "native";
+        node-name = "disk0";
+        discard = "unmap";
+        cache = {
+          direct = true;
+          no-flush = false;
+        };
+      })
+      "-audiodev"
+      (builtins.toJSON {
+        id = "audio1";
+        driver = "pipewire";
+        "in" = {
+          mixing-engine = false;
+          stream-name = "vminput";
+        };
+        out = {
+          mixing-engine = false;
+          stream-name = "vmoutput";
+        };
+      })
+    ]
+    ++ device (rootPort 1 16 0 // { multifunction = true; })
+    ++ device (rootPort 2 17 1)
+    ++ device (rootPort 3 18 2)
+    ++ device (rootPort 4 19 3)
+    ++ device (rootPort 5 20 4)
+    ++ device (rootPort 6 21 5)
+    ++ device (rootPort 7 14 6)
+    ++ device {
+      driver = "vfio-pci";
+      host = "0000:09:00.0";
+      id = "hostdev0";
+      bus = "pci.1";
+      addr = "0x0";
+      rombar = 1;
+    }
+    ++ device {
+      driver = "vfio-pci";
+      host = "0000:09:00.1";
+      id = "hostdev1";
+      bus = "pci.2";
+      addr = "0x0";
+    }
+    ++ device {
+      driver = "vhost-user-fs-pci";
+      id = "fs0";
+      chardev = "fs-lillecarl";
+      tag = "/lillecarl";
+      bus = "pci.3";
+      addr = "0x0";
+    }
+    ++ device {
+      driver = "virtio-net-pci";
+      netdev = "net0";
+      id = "nic0";
+      mac = "02:00:00:12:34:57";
+      bus = "pci.4";
+      addr = "0x0";
+    }
+    ++ device {
+      driver = "qemu-xhci";
+      p2 = 15;
+      p3 = 15;
+      id = "usb";
+      bus = "pci.5";
+      addr = "0x0";
+    }
+    # What the remapper's forwarded keyboard types into. Booted with the VM,
+    # so it is the only keyboard QEMU hands evdev input to.
+    ++ device {
+      driver = "usb-kbd";
+      id = "kbd0";
+      bus = "usb.0";
+    }
+    ++ device {
+      driver = "virtio-blk-pci";
+      bus = "pci.6";
+      addr = "0x0";
+      drive = "disk0";
+      id = "virtio-disk0";
+      bootindex = 1;
+      write-cache = "on";
+    }
+    ++ device {
+      driver = "ide-cd";
+      bus = "ide.1";
+      id = "sata0-0-1";
+    }
+    ++ device {
+      driver = "virtio-balloon-pci";
+      id = "balloon0";
+      bus = "pci.7";
+      addr = "0x0";
+    }
+    ++ device {
+      driver = "tpm-crb";
+      tpmdev = "tpm0";
+      id = "tpm0";
+    }
+    ++ device {
+      driver = "ich9-intel-hda";
+      id = "sound0";
+      bus = "pcie.0";
+      addr = "0x1b";
+    }
+    ++ device {
+      driver = "hda-micro";
+      id = "sound0-codec0";
+      bus = "sound0.0";
+      cad = 0;
+      audiodev = "audio1";
+    };
   };
-  programs.virt-manager.enable = true;
-  users.users.lillecarl.extraGroups = [ "libvirtd" ];
 
   environment.systemPackages = [ pkgs.looking-glass-client ];
 
