@@ -294,7 +294,11 @@ in
     };
   };
 
-  environment.systemPackages = [ pkgs.looking-glass-client ];
+  environment.systemPackages = [
+    pkgs.looking-glass-client
+    # The guest agent's CLI; `vmagent install` puts the agent in Windows.
+    pkgs.vmagent
+  ];
 
   # libinput ignores the device remapper feeds the VM (home/remapper.nix).
   services.udev.packages = [ pkgs.remapper.plugins.qemuvm ];
