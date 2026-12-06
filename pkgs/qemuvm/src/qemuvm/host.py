@@ -165,10 +165,17 @@ async def prepare(config: VmConfig) -> None:
     await seed(anyio.Path(config.state_dir), config.seeds, user.pw_uid, user.pw_gid)
 
     if config.hugepages:
-        await (PROC_VM / "compaction_proactiveness").write_text("1")
         await allocate_hugepages(config.hugepages)
+    await set_proactiveness(0)
     if config.host_cpus:
         await pin_slices(config.slices, config.host_cpus)
+
+
+async def set_proactiveness(value: int, proc_vm: anyio.Path = PROC_VM) -> None:
+    """0 while the VM runs. VFIO pins all guest RAM, so proactive compaction
+    fails nearly every time and retries without end: kcompactd held one of
+    the host's two CPUs at 96% (2026-12-06, 2.8M failures, 120k successes)."""
+    await (proc_vm / "compaction_proactiveness").write_text(str(value))
 
 
 async def rebind(device: PciDevice) -> None:
@@ -195,9 +202,9 @@ async def release(config: VmConfig) -> None:
         )
     if config.hugepages:
         await attempt("free hugepages", partial(HUGEPAGES.write_text, "0"))
-        proactiveness = PROC_VM / "compaction_proactiveness"
-        value = str(config.compaction_proactiveness)
-        await attempt("compaction", partial(proactiveness.write_text, value))
+    await attempt(
+        "compaction", partial(set_proactiveness, config.compaction_proactiveness)
+    )
     for device in config.pci:
         if device.host_driver:
             await attempt(f"rebind {device.address}", partial(rebind, device))

@@ -85,6 +85,13 @@ async def test_lasting_holders_ignores_a_holder_that_closes(tmp_path: Path) -> N
     assert held == {10: ["/dev/nvidia0"]}
 
 
+async def test_set_proactiveness(tmp_path: Path) -> None:
+    knob = tmp_path / "compaction_proactiveness"
+    knob.write_text("20\n")
+    await host.set_proactiveness(0, anyio.Path(tmp_path))
+    assert knob.read_text() == "0"
+
+
 async def test_seed_copies_once(tmp_path: Path) -> None:
     source = tmp_path / "VARS.fd"
     source.write_bytes(b"old")
