@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import itertools
+import secrets
 from typing import TYPE_CHECKING, Final
 
 import anyio
@@ -34,7 +35,10 @@ EXEC_MARGIN: Final = 60.0
 class Client:
     def __init__(self, stream: ByteStream) -> None:
         self.stream = stream
-        self.ids = itertools.count(1)
+        # The port outlives a client: the guest answers a dead client's
+        # request on whichever client connects next. A random start keeps
+        # such a reply from matching one of this client's ids.
+        self.ids = itertools.count(secrets.randbits(48))
         self.pending: dict[int, MemoryObjectSendStream[Reply]] = {}
         self.send_lock = anyio.Lock()
 

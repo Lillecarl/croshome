@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import anyio
 import pytest
+from anyio.streams.buffered import BufferedByteReceiveStream
 from vmagent import protocol
 from vmagent.guest.server import Agent, Finished
 from vmagent.host import client
@@ -116,6 +117,26 @@ async def test_requests_run_concurrently(agent: client.Client) -> None:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+async def test_a_dead_clients_reply_is_ignored(tmp_path: Path) -> None:
+    """The guest answers a killed client's request 1 on the next client."""
+    path = tmp_path / "stale.sock"
+
+    async def stale_then_fresh(stream: anyio.abc.SocketStream) -> None:
+        lines = BufferedByteReceiveStream(stream)
+        request = protocol.decode_request(await lines.receive_until(b"\n", 4096))
+        await stream.send(Reply(1, result="stale").encode())
+        await stream.send(Reply(request.id, result="fresh").encode())
+
+    async with (
+        await anyio.create_unix_listener(path) as listener,
+        anyio.create_task_group() as tg,
+    ):
+        tg.start_soon(listener.serve, stale_then_fresh)
+        async with client.connect(str(path)) as c:
+            assert await c.call("ping", limit=5) == "fresh"
+        tg.cancel_scope.cancel()
 
 
 async def test_silent_guest_times_out(tmp_path: Path) -> None:

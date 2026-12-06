@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import itertools
 import msvcrt
@@ -322,8 +323,10 @@ def run_as_user(argv: Sequence[str], cwd: str | None, limit: float | None) -> Fi
                 kernel32.CloseHandle(pi.hProcess)
         stdout = Path(f"{stem}.out").read_bytes()
         stderr = Path(f"{stem}.err").read_bytes()
-        Path(f"{stem}.out").unlink()
-        Path(f"{stem}.err").unlink()
+        # A child the program left running can still hold them open.
+        for leftover in (f"{stem}.out", f"{stem}.err"):
+            with contextlib.suppress(OSError):
+                Path(leftover).unlink()
     finally:
         if env:
             userenv.DestroyEnvironmentBlock(env)
