@@ -24,6 +24,8 @@ PROC: Final = anyio.Path("/proc")
 PROC_VM: Final = anyio.Path("/proc/sys/vm")
 HUGEPAGES: Final = anyio.Path("/sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages")
 DEV_VFIO: Final = anyio.Path("/dev/vfio")
+HOLDER_TRIES: Final = 10
+HOLDER_INTERVAL: Final = 0.1
 
 
 class StartRefused(Exception):
@@ -117,11 +119,32 @@ async def seed(
         os.chown(path, uid, gid)
 
 
+async def lasting_holders(
+    prefixes: Sequence[str],
+    proc: anyio.Path = PROC,
+    *,
+    tries: int = HOLDER_TRIES,
+    interval: float = HOLDER_INTERVAL,
+) -> dict[int, list[str]]:
+    """Holders still there after `tries` looks.
+
+    pyfan opens NVML for about 18 ms per read; one look can catch that.
+    Nothing announces a close, so this looks again.
+    """
+    held = await holders(prefixes, proc)
+    for _ in range(tries - 1):
+        if not held:
+            break
+        await anyio.sleep(interval)
+        held = await holders(prefixes, proc)
+    return held
+
+
 async def prepare(config: VmConfig) -> None:
     user = pwd.getpwnam(config.user)
     for unit in config.stop_units:
         await systemctl("stop", unit)
-    held = await holders(config.holders)
+    held = await lasting_holders(config.holders)
     if held:
         lines = "\n".join(
             f"  pid {pid}: {', '.join(paths)}" for pid, paths in held.items()

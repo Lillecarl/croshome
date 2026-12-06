@@ -67,6 +67,24 @@ async def test_holders(tmp_path: Path) -> None:
     assert await host.holders([], anyio.Path(tmp_path)) == {}
 
 
+async def test_lasting_holders_ignores_a_holder_that_closes(tmp_path: Path) -> None:
+    fd = tmp_path / "10" / "fd"
+    fd.mkdir(parents=True)
+    (fd / "3").symlink_to("/dev/nvidia0")
+    proc = anyio.Path(tmp_path)
+
+    async def close_soon() -> None:
+        await anyio.sleep(0.05)
+        (fd / "3").unlink()
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(close_soon)
+        assert await host.lasting_holders(["/dev/nvidia"], proc, interval=0.1) == {}
+    (fd / "4").symlink_to("/dev/nvidia0")
+    held = await host.lasting_holders(["/dev/nvidia"], proc, tries=2, interval=0.01)
+    assert held == {10: ["/dev/nvidia0"]}
+
+
 async def test_seed_copies_once(tmp_path: Path) -> None:
     source = tmp_path / "VARS.fd"
     source.write_bytes(b"old")
