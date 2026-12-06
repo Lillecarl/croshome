@@ -1,0 +1,146 @@
+"""vmagent: talk to the Windows guest's agent, and install it there."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Final
+
+import anyio
+
+from vmagent.protocol import RemoteError
+
+from . import client, qga
+
+ROOT: Final = "C:\\ProgramData\\vmagent"
+ZIP: Final = f"{ROOT}\\bundle.zip"
+TASK: Final = "vmagent"
+# Run by qga as SYSTEM. The task restarts the agent when it dies, and starts
+# it at boot before anyone logs in.
+INSTALL: Final = f"""
+$ErrorActionPreference = 'Stop'
+Stop-ScheduledTask -TaskName {TASK} -ErrorAction SilentlyContinue
+Get-Process pythonw -ErrorAction SilentlyContinue |
+  Where-Object {{ $_.Path -like '{ROOT}\\*' }} | Stop-Process -Force
+Remove-Item -Recurse -Force '{ROOT}\\python','{ROOT}\\lib' -ErrorAction SilentlyContinue
+Expand-Archive -Force '{ZIP}' '{ROOT}'
+$action = New-ScheduledTaskAction -Execute '{ROOT}\\python\\pythonw.exe' -Argument '-m vmagent.guest' -WorkingDirectory '{ROOT}'
+$trigger = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
+  -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName {TASK} -Action $action -Trigger $trigger -Settings $settings `
+  -User 'NT AUTHORITY\\SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName {TASK}
+'installed'
+"""
+
+
+def _print(value: object) -> None:
+    json.dump(value, sys.stdout, indent=1)
+    sys.stdout.write("\n")
+
+
+async def _ping(args: argparse.Namespace) -> int:
+    async with client.connect(args.socket) as agent:
+        _print(await agent.call("ping"))
+    return 0
+
+
+async def _exec(args: argparse.Namespace) -> int:
+    params: dict[str, object] = {
+        "argv": args.argv,
+        "session": "user" if args.user else "agent",
+    }
+    if args.timeout is not None:
+        params["timeout"] = args.timeout
+    if args.cwd is not None:
+        params["cwd"] = args.cwd
+    async with client.connect(args.socket) as agent:
+        result = await agent.call("exec", params)
+    if not isinstance(result, dict):
+        _print(result)
+        return 1
+    sys.stdout.write(str(result.get("stdout", "")))
+    sys.stderr.write(str(result.get("stderr", "")))
+    code = result.get("exitCode")
+    return code if isinstance(code, int) and 0 <= code < 256 else 1
+
+
+async def _pull(args: argparse.Namespace) -> int:
+    async with client.connect(args.socket) as agent:
+        size = await agent.pull(args.remote, anyio.Path(args.local))
+    _print({"bytes": size})
+    return 0
+
+
+async def _push(args: argparse.Namespace) -> int:
+    async with client.connect(args.socket) as agent:
+        size = await agent.push(anyio.Path(args.local), args.remote)
+    _print({"bytes": size})
+    return 0
+
+
+async def _install(args: argparse.Namespace) -> int:
+    bundle = await anyio.Path(args.bundle).read_bytes()
+    async with qga.connect(args.qga) as guest:
+        made = await guest.run(["cmd.exe", "/c", "mkdir", ROOT])
+        if made.code not in (0, 1):  # 1: it exists
+            sys.stderr.write(made.stderr.decode("utf-8", "replace"))
+            return 1
+        await guest.write_file(ZIP, bundle)
+        done = await guest.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", INSTALL]
+        )
+    sys.stdout.write(done.stdout.decode("utf-8", "replace"))
+    sys.stderr.write(done.stderr.decode("utf-8", "replace"))
+    return done.code
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(prog="vmagent")
+    p.add_argument(
+        "--socket", default=client.SOCKET, help="the agent's port on the host"
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("ping", help="the agent's version, host name and uptime, as JSON")
+    e = sub.add_parser(
+        "exec", help="run a program in the guest; its output and exit code"
+    )
+    e.add_argument(
+        "--user", action="store_true", help="on the logged-in user's desktop"
+    )
+    e.add_argument("--timeout", type=float)
+    e.add_argument("--cwd")
+    e.add_argument("argv", nargs="+")
+    pl = sub.add_parser("pull", help="copy a guest file here")
+    pl.add_argument("remote")
+    pl.add_argument("local")
+    ps = sub.add_parser("push", help="copy a file into the guest")
+    ps.add_argument("local")
+    ps.add_argument("remote")
+    i = sub.add_parser(
+        "install", help="install or update the agent through qemu-guest-agent"
+    )
+    i.add_argument("--qga", default=qga.SOCKET)
+    i.add_argument(
+        "--bundle",
+        default=os.environ.get("VMAGENT_BUNDLE"),
+        required="VMAGENT_BUNDLE" not in os.environ,
+    )
+    args = p.parse_args()
+    handlers = {
+        "ping": _ping,
+        "exec": _exec,
+        "pull": _pull,
+        "push": _push,
+        "install": _install,
+    }
+    # The client's task group wraps these in a group.
+    try:
+        sys.exit(anyio.run(handlers[args.cmd], args))
+    except* (RemoteError, ConnectionError, OSError, qga.QgaError) as group:
+        for e in group.exceptions:
+            sys.stderr.write(f"vmagent: {e}\n")
+        sys.exit(1)
