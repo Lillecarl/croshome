@@ -157,17 +157,7 @@ in
   xdg.configFile."domicile/domicile.json".text = builtins.toJSON {
     theme.icon_theme = "Papirus-Dark";
     theme.accent_color = palette.${flavor}.colors.${accent}.hex;
-    # Meta+Space in the shell switches to the next.
-    input.keyboard.keymaps = [
-      {
-        name = "EurKEY";
-        xkb_layout = "eu";
-      }
-      {
-        name = "Swedish";
-        xkb_layout = "se";
-      }
-    ];
+    input.keyboard.keymaps = import ../keymaps.nix;
     # The Huawei comes first, so it is primary. The BenQ stands right of it,
     # turned a quarter clockwise, so its content turns back: rotate-90.
     # Measured with a ruler page: the Huawei's 1440 px span about 1250 BenQ

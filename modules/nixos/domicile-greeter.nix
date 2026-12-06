@@ -43,6 +43,21 @@ in
       description = "`NAME=value` pairs added to the session's environment.";
     };
 
+    settings = lib.mkOption {
+      type = lib.types.attrsOf lib.types.anything;
+      default = { };
+      example.input.keyboard.keymaps = [
+        {
+          name = "Swedish";
+          xkb_layout = "se";
+        }
+      ];
+      description = ''
+        The login screen's own domicile config, as `domicile.json` holds it.
+        The greeter user has no home config, so its keymaps come from here.
+      '';
+    };
+
     username = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -57,7 +72,7 @@ in
       enable = true;
       settings.default_session = {
         user = "greeter";
-        command = "${lib.getExe' config.programs.domicile.package "domicile"} ${cfg.shell}";
+        command = "${lib.getExe' config.programs.domicile.package "domicile"} ${cfg.shell} --config /etc/domicile-greeter-desk.json";
       };
     };
 
@@ -75,6 +90,8 @@ in
       }
       // lib.optionalAttrs (cfg.username != null) { inherit (cfg) username; }
     );
+
+    environment.etc."domicile-greeter-desk.json".text = builtins.toJSON cfg.settings;
 
     # The page reaches greetd's socket through socat.
     environment.systemPackages = [ pkgs.socat ];

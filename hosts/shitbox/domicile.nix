@@ -21,6 +21,7 @@
   services.domicile-greeter = {
     enable = true;
     username = "lillecarl";
+    settings.input.keyboard.keymaps = import ./keymaps.nix;
     command = [
       "${pkgs.writeTextFile {
         name = "domicile-session";
