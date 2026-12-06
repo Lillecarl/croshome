@@ -93,7 +93,7 @@ in
   systemd.services.lvm-activate-rest = {
     description = "Activate the LVs the initrd leaves alone (VM thin pools)";
     wantedBy = [ "multi-user.target" ];
-    before = [ "libvirtd.service" ];
+    before = [ "qemuvm-win11.service" ];
     after = [ "local-fs.target" ];
     serviceConfig = {
       Type = "oneshot";
