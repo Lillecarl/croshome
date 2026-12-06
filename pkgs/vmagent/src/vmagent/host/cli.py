@@ -26,8 +26,10 @@ PIN: Final = "~/.config/vmagent/pin"
 INSTALL: Final = f"""
 $ErrorActionPreference = 'Stop'
 'vmagent','vmagent-user' | ForEach-Object {{ Stop-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue }}
-Get-Process pythonw -ErrorAction SilentlyContinue |
-  Where-Object {{ $_.Path -like '{ROOT}\\*' }} | Stop-Process -Force
+# Not Get-Process: its Path is empty for the user instance, in another session.
+$agents = Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{ROOT}\\*' }}
+$agents | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}
+$agents | ForEach-Object {{ Wait-Process -Id $_.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }}
 Remove-Item -Recurse -Force '{ROOT}\\python','{ROOT}\\lib' -ErrorAction SilentlyContinue
 Expand-Archive -Force '{ZIP}' '{ROOT}'
 $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
