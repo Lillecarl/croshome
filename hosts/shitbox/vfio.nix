@@ -97,8 +97,9 @@ in
     usb = import ./vm-usb.nix;
     stopUnits = [ "nvidia-compute.target" ];
     holders = [ "/dev/nvidia" ];
-    # 5 cores and their SMT siblings to the guest; core 6 (CPUs 5, 11) stays
-    # with Linux and QEMU's other threads.
+    # 5 cores and their SMT siblings to the guest; QEMU's other threads on
+    # core 6 (CPUs 5, 11). Linux keeps every CPU: confining its slices to
+    # core 6 made the desktop unusable while the VM ran (2026-12-07).
     vcpuPins = [
       0
       6
@@ -115,8 +116,6 @@ in
       5
       11
     ];
-    hostCpus = "5,11";
-    allCpus = "0-11";
     firmware.varsSeed = "/var/lib/libvirt/qemu/nvram/win11-4_VARS.fd";
     tpm = {
       enable = true;
