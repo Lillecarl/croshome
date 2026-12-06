@@ -9,6 +9,7 @@
 #   -device tpm-crb,tpmdev=tpm0
 #   -device virtio-net-pci,netdev=net0,...
 #   -device vhost-user-fs-pci,chardev=fs-<share>,tag=...,...
+#   -device virtio-serial-pci,id=vserial0,...   when serialPorts is set
 {
   config,
   lib,
@@ -158,6 +159,19 @@ let
           type = types.attrsOf types.str;
           default = { };
           description = "Directories shared through virtiofsd, by name; chardev id fs-<name>.";
+        };
+        serialPorts = mkOption {
+          type = types.attrsOf types.str;
+          default = { };
+          example = {
+            qga = "org.qemu.guest_agent.0";
+          };
+          description = ''
+            virtio-serial ports by id, each the guest-side port name. The host
+            end is the socket /run/qemuvm-<vm>/<id>.sock; Windows opens
+            \\.\Global\<name>. The host's `args` must add the controller,
+            virtio-serial-pci with id vserial0.
+          '';
         };
         qmpClients = mkOption {
           type = types.listOf types.str;
@@ -330,7 +344,22 @@ let
       "-chardev"
       "socket,id=fs-${share},path=${run}/fs-${share}.sock"
     ]) (lib.attrNames vm.shares)
-    ++ vm.args;
+    ++ vm.args
+    # After `args`, and JSON: QEMU makes key=value devices before JSON ones
+    # and each kind in order, and these need the host's vserial0.
+    ++ lib.concatLists (
+      lib.mapAttrsToList (id: port: [
+        "-chardev"
+        "socket,id=ser-${id},path=${run}/${id}.sock,server=on,wait=off"
+        "-device"
+        (toJSON {
+          driver = "virtserialport";
+          bus = "vserial0.0";
+          chardev = "ser-${id}";
+          name = port;
+        })
+      ]) vm.serialPorts
+    );
 
   configFile =
     name: vm:
