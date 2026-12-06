@@ -14,6 +14,8 @@ from anyio.streams.buffered import BufferedByteReceiveStream
 from vmagent import protocol
 from vmagent.protocol import CHUNK, MAX_LINE, Instance, Reply, Request
 
+from . import proxy
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
@@ -22,10 +24,8 @@ if TYPE_CHECKING:
 
     from vmagent.protocol import Json
 
-SOCKETS: Final = {
-    Instance.SYSTEM: "/run/qemuvm-win11/agent.sock",
-    Instance.USER: "/run/qemuvm-win11/agent-user.sock",
-}
+# The proxy's sockets (`vmagent proxy`), which any number of clients share.
+SOCKETS: Final = {instance: proxy.socket_for(instance) for instance in Instance}
 SOCKET: Final = SOCKETS[Instance.SYSTEM]
 CALL_LIMIT: Final = 60.0
 # Past an exec's own timeout, which the guest enforces.

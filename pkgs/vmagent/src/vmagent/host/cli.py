@@ -14,7 +14,7 @@ from qemuvm import qmp
 
 from vmagent.protocol import Instance, RemoteError
 
-from . import bench, client, metrics, qga, screen, unlock
+from . import bench, client, metrics, proxy, qga, screen, unlock
 
 ROOT: Final = "C:\\ProgramData\\vmagent"
 ZIP: Final = f"{ROOT}\\bundle.zip"
@@ -151,6 +151,11 @@ async def _unlock(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _proxy(args: argparse.Namespace) -> int:
+    await proxy.serve({proxy.socket_for(i): path for i, path in proxy.PORTS.items()})
+    return 0
+
+
 async def _metrics(args: argparse.Namespace) -> int:
     out = anyio.Path(args.out) if args.out else metrics.default_out()
     await metrics.follow(args.metrics_socket, out)
@@ -230,6 +235,10 @@ def main() -> None:
         default=os.environ.get("VMAGENT_BUNDLE"),
         required="VMAGENT_BUNDLE" not in os.environ,
     )
+    sub.add_parser(
+        "proxy",
+        help="share the agents' ports among many clients, until killed",
+    )
     m = sub.add_parser(
         "metrics",
         help="publish the guest GPU's state for domicile's dashboard, until killed",
@@ -260,6 +269,7 @@ def main() -> None:
     handlers = {
         "bench": _bench,
         "metrics": _metrics,
+        "proxy": _proxy,
         "ping": _ping,
         "exec": _exec,
         "pull": _pull,
