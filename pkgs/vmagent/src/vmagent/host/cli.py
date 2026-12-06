@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 from typing import Final
@@ -13,7 +14,7 @@ from qemuvm import qmp
 
 from vmagent.protocol import Instance, RemoteError
 
-from . import client, qga, unlock
+from . import bench, client, qga, unlock
 
 ROOT: Final = "C:\\ProgramData\\vmagent"
 ZIP: Final = f"{ROOT}\\bundle.zip"
@@ -118,6 +119,17 @@ async def _unlock(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _bench(args: argparse.Namespace) -> int:
+    variants = bench.VARIANTS.validate_json(await anyio.Path(args.variants).read_text())
+    suite = bench.SUITE.validate_json(await anyio.Path(args.suite).read_text())
+    runs = await bench.matrix(
+        variants, suite, anyio.Path(args.out), boots=args.boots, settle=args.settle
+    )
+    failed = [r for r in runs if r.exit_code != 0]
+    _print({"runs": len(runs), "failed": len(failed), "out": args.out})
+    return 1 if failed else 0
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="vmagent")
     p.add_argument(
@@ -161,9 +173,27 @@ def main() -> None:
         default=os.environ.get("VMAGENT_BUNDLE"),
         required="VMAGENT_BUNDLE" not in os.environ,
     )
+    b = sub.add_parser(
+        "bench", help="boot each QEMU variant and run a benchmark suite in Windows"
+    )
+    b.add_argument(
+        "--variants", required=True, help="JSON: name -> qemuvm config in the store"
+    )
+    b.add_argument("--suite", required=True, help="JSON: a list of benchmarks")
+    b.add_argument("--out", required=True, help="results directory")
+    b.add_argument("--boots", type=int, default=1, help="boots per variant")
+    b.add_argument(
+        "--settle", type=float, default=bench.SETTLE, help="idle seconds after a boot"
+    )
+    p.add_argument("-v", "--verbose", action="store_true", help="progress on stderr")
     args = p.parse_args()
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(name)s: %(message)s",
+    )
     args.socket = args.socket or client.SOCKETS[args.instance]
     handlers = {
+        "bench": _bench,
         "ping": _ping,
         "exec": _exec,
         "pull": _pull,

@@ -12,6 +12,7 @@
   buildPythonPackage,
   hatchling,
   anyio,
+  pydantic,
   qemuvm,
   idna,
   typing-extensions,
@@ -76,6 +77,7 @@ buildPythonPackage {
   # qemuvm on the host only: unlock types on the VM's keyboard over QMP.
   dependencies = [
     anyio
+    pydantic
     qemuvm
   ];
 

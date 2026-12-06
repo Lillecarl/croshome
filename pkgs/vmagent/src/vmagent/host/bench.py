@@ -1,0 +1,261 @@
+"""Benchmark QEMU variants: boot each one, run a suite in Windows, keep everything.
+
+A variant is a qemuvm config in the store (`qemuvm variant set`). A run
+writes, under its output directory:
+
+    <variant>/boot-<n>/meta.json            the config, QEMU's argv, the guest's driver and build
+    <variant>/boot-<n>/<benchmark>.json     exit code, time, stdout, stderr
+    <variant>/boot-<n>/<benchmark>/...      files the benchmark left in the guest
+    results.jsonl                           one line per benchmark run
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime
+import json
+import logging
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import PureWindowsPath
+from typing import TYPE_CHECKING, Final, Protocol
+
+import anyio
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from qemuvm import qmp
+
+from vmagent.protocol import Instance
+
+from . import client, unlock
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable, Sequence
+    from contextlib import AbstractAsyncContextManager
+
+    from .client import Client
+
+    type Connect = Callable[[Instance], AbstractAsyncContextManager[Client]]
+
+log = logging.getLogger(__name__)
+
+UNIT: Final = "qemuvm-win11.service"
+VM: Final = "win11"
+# Neither the boot nor the agent's start announce themselves; a ping that
+# answers is the only sign.
+PING_TRY: Final = 5.0
+PING_GAP: Final = 2.0
+BOOT_LIMIT: Final = 300.0
+SETTLE: Final = 60.0
+GUEST_DIR: Final = "C:\\ProgramData\\vmagent\\bench"
+PIN: Final = "~/.config/vmagent/pin"
+
+
+class Benchmark(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
+    argv: list[str]
+    timeout: float = 1800
+    # Guest files to copy back after the run. `{dir}` in argv and here is a
+    # fresh guest directory for this run.
+    pull: list[str] = Field(default_factory=list)
+    instance: Instance = Instance.USER
+
+
+SUITE: Final = TypeAdapter(list[Benchmark])
+VARIANTS: Final = TypeAdapter(dict[str, str])
+
+
+class Host(Protocol):
+    async def stop(self) -> None: ...
+    async def use(self, config: str | None) -> None: ...
+    async def start(self) -> None: ...
+    async def unlock(self) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Systemd:
+    """The real host: systemctl through polkit, `qemuvm variant` through sudo."""
+
+    unit: str = UNIT
+    vm: str = VM
+
+    async def stop(self) -> None:
+        await anyio.run_process(["systemctl", "stop", self.unit])
+
+    async def use(self, config: str | None) -> None:
+        tail = ["set", config] if config else ["clear", self.vm]
+        await anyio.run_process(
+            [
+                "sudo",
+                "--non-interactive",
+                "/run/current-system/sw/bin/qemuvm",
+                "variant",
+                *tail,
+            ]
+        )
+
+    async def start(self) -> None:
+        await anyio.run_process(["systemctl", "start", self.unit])
+
+    async def unlock(self) -> None:
+        path = await anyio.Path(PIN).expanduser()
+        pin = (await path.read_text()).strip()
+        async with (
+            client.connect(client.SOCKETS[Instance.SYSTEM]) as agent,
+            qmp.connect(unlock.QMP) as vm,
+        ):
+            await unlock.unlock(agent, vm, pin)
+
+
+@dataclass(frozen=True, slots=True)
+class Run:
+    variant: str
+    boot: int
+    benchmark: str
+    exit_code: int | None
+    seconds: float
+    error: str | None = None
+    pulled: list[str] = field(default_factory=list)
+
+
+@contextlib.asynccontextmanager
+async def _connect(instance: Instance) -> AsyncIterator[Client]:
+    async with client.connect(client.SOCKETS[instance]) as agent:
+        yield agent
+
+
+async def until_up(connect: Connect, instance: Instance, limit: float) -> object:
+    """The agent's ping, once it answers."""
+    with anyio.fail_after(limit):
+        while True:
+            with contextlib.suppress(OSError, ConnectionError):
+                async with connect(instance) as agent:
+                    with anyio.move_on_after(PING_TRY):
+                        return await agent.call("ping")
+            await anyio.sleep(PING_GAP)
+
+
+async def _exec(agent: Client, argv: Sequence[str], limit: float) -> dict[str, object]:
+    # The guest enforces it: it kills the program, then answers.
+    answer = await agent.call("exec", {"argv": list(argv), "timeout": limit})
+    if not isinstance(answer, dict):
+        msg = f"exec answered {answer!r}"
+        raise TypeError(msg)
+    return answer
+
+
+async def guest_facts(connect: Connect) -> dict[str, object]:
+    async with connect(Instance.SYSTEM) as agent:
+        gpu = await _exec(
+            agent,
+            ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+            30,
+        )
+        build = await _exec(agent, ["cmd.exe", "/c", "ver"], 30)
+    return {
+        "gpu": str(gpu.get("stdout", "")).strip(),
+        "windows": str(build.get("stdout", "")).strip(),
+    }
+
+
+def expand(text: str, guest_dir: str) -> str:
+    return text.replace("{dir}", guest_dir)
+
+
+async def run_benchmark(
+    connect: Connect,
+    bench: Benchmark,
+    *,
+    variant: str,
+    boot: int,
+    out: anyio.Path,
+    tag: str,
+) -> Run:
+    guest_dir = f"{GUEST_DIR}\\{tag}\\{bench.name}"
+    argv = [expand(a, guest_dir) for a in bench.argv]
+    began = time.monotonic()
+    async with connect(bench.instance) as agent:
+        await _exec(agent, ["cmd.exe", "/c", "mkdir", guest_dir], 30)
+        try:
+            answer = await _exec(agent, argv, bench.timeout)
+        except Exception as e:
+            return Run(
+                variant, boot, bench.name, None, time.monotonic() - began, str(e)
+            )
+        seconds = time.monotonic() - began
+        await (out / f"{bench.name}.json").write_text(json.dumps(answer, indent=1))
+        pulled = []
+        for remote in (expand(p, guest_dir) for p in bench.pull):
+            local = out / bench.name / PureWindowsPath(remote).name
+            await local.parent.mkdir(parents=True, exist_ok=True)
+            await agent.pull(remote, local)
+            pulled.append(str(local))
+    code = answer.get("exitCode")
+    return Run(
+        variant,
+        boot,
+        bench.name,
+        code if isinstance(code, int) else None,
+        seconds,
+        pulled=pulled,
+    )
+
+
+async def boot(host: Host, config: str | None, connect: Connect) -> None:
+    await host.stop()
+    await host.use(config)
+    await host.start()
+    await until_up(connect, Instance.SYSTEM, BOOT_LIMIT)
+    await host.unlock()
+    await until_up(connect, Instance.USER, BOOT_LIMIT)
+
+
+async def matrix(
+    variants: dict[str, str],
+    suite: Sequence[Benchmark],
+    out: anyio.Path,
+    *,
+    boots: int = 1,
+    settle: float = SETTLE,
+    host: Host | None = None,
+    connect: Connect = _connect,
+) -> list[Run]:
+    """Each variant `boots` times, the suite once per boot. The VM ends stopped, on its own config."""
+    host = host or Systemd()
+    runs: list[Run] = []
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
+    await out.mkdir(parents=True, exist_ok=True)
+    try:
+        for name, config in variants.items():
+            for n in range(boots):
+                here = out / name / f"boot-{n}"
+                await here.mkdir(parents=True, exist_ok=True)
+                log.info("%s boot %d", name, n)
+                await boot(host, config, connect)
+                meta = {
+                    "variant": name,
+                    "config": config,
+                    "qemu": json.loads(await anyio.Path(config).read_text())["qemu"],
+                    **await guest_facts(connect),
+                }
+                await (here / "meta.json").write_text(json.dumps(meta, indent=1))
+                await anyio.sleep(settle)
+                for bench in suite:
+                    log.info("%s boot %d: %s", name, n, bench.name)
+                    run = await run_benchmark(
+                        connect,
+                        bench,
+                        variant=name,
+                        boot=n,
+                        out=here,
+                        tag=f"{stamp}-{name}-{n}",
+                    )
+                    runs.append(run)
+                    async with await anyio.open_file(out / "results.jsonl", "a") as f:
+                        await f.write(json.dumps(asdict(run)) + "\n")
+    finally:
+        with anyio.CancelScope(shield=True):
+            await host.stop()
+            await host.use(None)
+    return runs

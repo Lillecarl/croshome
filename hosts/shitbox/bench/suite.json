@@ -1,0 +1,20 @@
+[
+  {
+    "name": "winsat-cpu",
+    "argv": ["winsat.exe", "cpuformal", "-xml", "{dir}\\cpu.xml"],
+    "timeout": 600,
+    "pull": ["{dir}\\cpu.xml"]
+  },
+  {
+    "name": "winsat-mem",
+    "argv": ["winsat.exe", "memformal", "-xml", "{dir}\\mem.xml"],
+    "timeout": 600,
+    "pull": ["{dir}\\mem.xml"]
+  },
+  {
+    "name": "winsat-disk",
+    "argv": ["winsat.exe", "diskformal", "-xml", "{dir}\\disk.xml"],
+    "timeout": 900,
+    "pull": ["{dir}\\disk.xml"]
+  }
+]
