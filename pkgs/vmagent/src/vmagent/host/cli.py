@@ -216,6 +216,13 @@ def main() -> None:
         qga.QgaError,
         qmp.QmpError,
     ) as group:
-        for e in group.exceptions:
-            sys.stderr.write(f"vmagent: {e}\n")
+        # Two clients (unlock's agent and QMP) nest one group in another.
+        for e in leaves(group):
+            sys.stderr.write(f"vmagent: {type(e).__name__}: {e}\n")
         sys.exit(1)
+
+
+def leaves(error: BaseException) -> list[BaseException]:
+    if isinstance(error, BaseExceptionGroup):
+        return [leaf for e in error.exceptions for leaf in leaves(e)]
+    return [error]
