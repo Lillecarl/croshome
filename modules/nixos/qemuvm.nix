@@ -403,6 +403,8 @@ let
     {
       description = "QEMU VM ${name}";
       after = [ "network.target" ];
+      # A switch must not shut Windows down; a changed unit waits for the next start.
+      restartIfChanged = false;
       # systemctl, for prepare and release.
       path = [ config.systemd.package ];
       inherit (vm) environment;
