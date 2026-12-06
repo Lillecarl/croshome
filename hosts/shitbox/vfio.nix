@@ -81,6 +81,9 @@ in
   services.qemuvm.vms.win11 = {
     user = "lillecarl";
     memoryMiB = 14336;
+    # Windows Update holds a shutdown while it installs: an NVIDIA driver
+    # install outlasted 180 s on 2026-12-06, and the kill interrupted it.
+    stopTimeout = 600;
     environment.XDG_RUNTIME_DIR = "/run/user/1000";
     pci = [
       {
