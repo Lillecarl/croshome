@@ -122,12 +122,18 @@ in
     # The host is on Wi-Fi, which cannot be bridged.
     network.enable = true;
     shares.lillecarl = "/home/lillecarl";
-    qmpClients = [ "remapper" ];
-    # qga: qemu-guest-agent from virtio-win's guest tools. agent: the
-    # benchmark agent, which qga bootstraps.
+    # vmagent: `vmagent unlock` types the PIN at the lock screen.
+    qmpClients = [
+      "remapper"
+      "vmagent"
+    ];
+    # qga: qemu-guest-agent from virtio-win's guest tools. agent and
+    # agent-user: pkgs/vmagent as SYSTEM and as the logged-in user; qga
+    # installs them.
     serialPorts = {
       qga = "org.qemu.guest_agent.0";
       agent = "org.lillecarl.agent";
+      agent-user = "org.lillecarl.agent.user";
     };
     args = [
       "-machine"
