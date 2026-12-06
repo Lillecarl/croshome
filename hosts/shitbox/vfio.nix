@@ -123,6 +123,12 @@ in
     network.enable = true;
     shares.lillecarl = "/home/lillecarl";
     qmpClients = [ "remapper" ];
+    # qga: qemu-guest-agent from virtio-win's guest tools. agent: the
+    # benchmark agent, which qga bootstraps.
+    serialPorts = {
+      qga = "org.qemu.guest_agent.0";
+      agent = "org.lillecarl.agent";
+    };
     args = [
       "-machine"
       "pc-q35-9.0,usb=off,vmport=off,i8042=off,dump-guest-core=off,hpet=off,acpi=on"
@@ -158,6 +164,21 @@ in
           no-flush = false;
         };
       })
+      # virtio-win: drivers, guest tools and qemu-ga for Windows.
+      "-blockdev"
+      (builtins.toJSON {
+        driver = "file";
+        filename = "${pkgs.virtio-win.src}";
+        node-name = "cd0-file";
+        read-only = true;
+      })
+      "-blockdev"
+      (builtins.toJSON {
+        driver = "raw";
+        node-name = "cd0";
+        file = "cd0-file";
+        read-only = true;
+      })
       "-audiodev"
       (builtins.toJSON {
         id = "audio1";
@@ -179,6 +200,13 @@ in
     ++ device (rootPort 5 20 4)
     ++ device (rootPort 6 21 5)
     ++ device (rootPort 7 14 6)
+    ++ device (rootPort 8 15 7)
+    ++ device {
+      driver = "virtio-serial-pci";
+      id = "vserial0";
+      bus = "pci.8";
+      addr = "0x0";
+    }
     ++ device {
       driver = "vfio-pci";
       host = "0000:09:00.0";
@@ -238,6 +266,7 @@ in
       driver = "ide-cd";
       bus = "ide.1";
       id = "sata0-0-1";
+      drive = "cd0";
     }
     ++ device {
       driver = "virtio-balloon-pci";
