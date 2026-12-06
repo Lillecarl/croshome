@@ -1,7 +1,30 @@
 # The gaming VM on shitbox
 
 Read this when the work touches `hosts/shitbox/vfio.nix`, the RTX 3060, or the
-Windows guest `win11-4`. The fan side lives in `pkgs/pyfan/README.md`.
+Windows guest `win11`. The fan side lives in `pkgs/pyfan/README.md`.
+
+## No libvirt
+
+The VM is `qemuvm-win11.service`. `modules/nixos/qemuvm.nix` builds the whole
+QEMU command line, and `pkgs/qemuvm` runs it in three steps:
+
+| step | as | does |
+| --- | --- | --- |
+| `prepare` (ExecStartPre) | root | stops `nvidia-compute.target`, refuses while `/dev/nvidia*` is held, moves the PCI devices to vfio-pci, gives the user `/dev/vfio/14` and the disk, seeds state, allocates hugepages, pins the host slices to CPUs 5,11 |
+| `run` (ExecStart) | lillecarl | swtpm, passt, virtiofsd, then QEMU paused; pins each vCPU thread over QMP, then continues. SIGTERM asks Windows to power down |
+| `release` (ExecStopPost) | root | undoes `prepare`; runs even when `prepare` failed |
+
+- `systemctl start/stop qemuvm-win11` works as lillecarl without sudo (polkit).
+- State: `/var/lib/qemuvm/win11` (`OVMF_VARS.fd`, `tpm/`). Seeded once from
+  libvirt's `win11-4` files in `/var/lib/libvirt`, which stay on disk.
+- QMP: `/run/qemuvm-win11/qmp.sock` belongs to the launcher, and
+  `remapper.qmp` to the remapper's qemuvm plugin. QEMU serves one client per
+  socket.
+- The guest hardware copies libvirt's command line for `win11-4` (machine
+  type, UUID, MAC, PCI addresses), so Windows sees the same machine. Network
+  is passt (user mode), because the host is on Wi-Fi and has no bridge.
+- Smoke-tested 2026-12-06 without passthrough: all helpers, both QMP
+  sockets, vCPU pinning and a clean exit. Not yet started with the card.
 
 ## The RTX 3060 has two owners
 
@@ -19,12 +42,12 @@ So the card has no `/dev/dri` node, and domicile cannot put a display on it.
 GBM or Vulkan driver, so no desktop program opens `/dev/nvidia*` by probing
 for GPUs.
 
-The hand-over is libvirt's: both hostdevs are `managed='yes'`, so libvirt
-unbinds `nvidia` and binds `vfio-pci` at VM start, and reverses it after the
-VM stops. The unbind blocks while any process holds `/dev/nvidia*`. The
-`prepare` hook therefore stops `nvidia-compute.target` (every compute service
-is part of it), then refuses to start the VM if anything still holds the
-card, and names the holders. The `release` hook starts the target again.
+`qemuvm prepare` moves 09:00.0 from `nvidia` to `vfio-pci` through
+`driver_override`, and `release` moves it back. The unbind blocks while any
+process holds `/dev/nvidia*`. So `prepare` first stops
+`nvidia-compute.target` (every compute service is part of it), then refuses
+to start the VM if anything still holds the card, and names the holders.
+`release` starts the target again.
 
 ### Measured 2026-11-30
 
