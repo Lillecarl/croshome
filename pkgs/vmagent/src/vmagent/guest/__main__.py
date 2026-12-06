@@ -10,16 +10,21 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+from dataclasses import asdict
 from enum import StrEnum
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import anyio
+import anyio.to_thread
 
-from vmagent.protocol import Instance
+from vmagent.protocol import Instance, RemoteError
 
-from . import windows
+from . import nvml, windows
 from .server import Agent, run_here
+
+if TYPE_CHECKING:
+    from vmagent.protocol import Json
 
 # The port appears when the driver loads, and nothing announces that.
 REOPEN: Final = 2
@@ -30,6 +35,25 @@ log = logging.getLogger("vmagent")
 class Port(StrEnum):
     SYSTEM = "org.lillecarl.agent"
     USER = "org.lillecarl.agent.user"
+    # Its own port: a port takes one host client, and the host's metrics
+    # reader stays connected.
+    METRICS = "org.lillecarl.metrics"
+
+
+class Gpu:
+    """The `gpu` method. NVML opens on the first call, so a VM without the
+    driver fails only that call."""
+
+    def __init__(self) -> None:
+        self.nvml: nvml.Nvml | None = None
+
+    async def sample(self, params: Json) -> object:
+        try:
+            if self.nvml is None:
+                self.nvml = await anyio.to_thread.run_sync(nvml.Nvml)
+            return asdict(await anyio.to_thread.run_sync(self.nvml.sample))
+        except (OSError, nvml.NvmlError) as e:
+            raise RemoteError("Nvml", str(e)) from None
 
 
 def log_file(instance: Instance) -> Path:
@@ -42,17 +66,32 @@ def log_file(instance: Instance) -> Path:
 
 
 async def main(instance: Instance) -> None:
-    port = Port[instance.name]
     # As the user, "the user's session" is this process's own.
     user = run_here if instance is Instance.USER else windows.user_launcher
     agent = Agent(user=user, instance=instance)
+    if instance is Instance.USER:
+        await serve_port(Port.USER, agent)
+        return
+    metrics = Agent(instance=instance)
+    metrics.methods["gpu"] = Gpu().sample
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(serve_port, Port.SYSTEM, agent)
+        tg.start_soon(serve_port, Port.METRICS, metrics)
+
+
+async def serve_port(port: Port, agent: Agent) -> None:
+    # Once per streak: a VM started without this port fails every REOPEN.
+    failing = False
     while True:
         try:
             stream = windows.Port(port)
         except OSError as e:
-            log.warning("%s: %s", port, e)
+            if not failing:
+                log.warning("%s: %s", port, e)
+            failing = True
             await anyio.sleep(REOPEN)
             continue
+        failing = False
         log.info("serving %s", port)
         async with stream:
             # serve's task group wraps the port's errors in a group.

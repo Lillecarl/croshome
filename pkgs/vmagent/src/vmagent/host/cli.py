@@ -14,7 +14,7 @@ from qemuvm import qmp
 
 from vmagent.protocol import Instance, RemoteError
 
-from . import bench, client, qga, unlock
+from . import bench, client, metrics, qga, unlock
 
 ROOT: Final = "C:\\ProgramData\\vmagent"
 ZIP: Final = f"{ROOT}\\bundle.zip"
@@ -122,6 +122,12 @@ async def _unlock(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _metrics(args: argparse.Namespace) -> int:
+    out = anyio.Path(args.out) if args.out else metrics.default_out()
+    await metrics.follow(args.metrics_socket, out)
+    return 0
+
+
 async def _bench(args: argparse.Namespace) -> int:
     variants = bench.VARIANTS.validate_json(await anyio.Path(args.variants).read_text())
     path = anyio.Path(args.suite)
@@ -179,6 +185,14 @@ def main() -> None:
         default=os.environ.get("VMAGENT_BUNDLE"),
         required="VMAGENT_BUNDLE" not in os.environ,
     )
+    m = sub.add_parser(
+        "metrics",
+        help="publish the guest GPU's state for domicile's dashboard, until killed",
+    )
+    m.add_argument(
+        "--out", help="default: $XDG_RUNTIME_DIR/domicile-metrics/vm-rtx3060"
+    )
+    m.add_argument("--metrics-socket", default=metrics.SOCKET)
     b = sub.add_parser(
         "bench", help="boot each QEMU variant and run a benchmark suite in Windows"
     )
@@ -200,6 +214,7 @@ def main() -> None:
     args.socket = args.socket or client.SOCKETS[args.instance]
     handlers = {
         "bench": _bench,
+        "metrics": _metrics,
         "ping": _ping,
         "exec": _exec,
         "pull": _pull,
