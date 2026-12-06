@@ -54,6 +54,10 @@ class Agent:
             return {"stdout": "", "exitCode": 3}
         return {"stdout": "ok", "exitCode": 0}
 
+    async def push(self, local: anyio.Path, remote: str) -> int:
+        self.log.append((self.instance, ["push", str(local), remote]))
+        return 0
+
     async def pull(self, remote: str, local: anyio.Path) -> int:
         await local.write_text(remote)
         return len(remote)
@@ -123,6 +127,31 @@ async def test_ends_on_own_config_after_a_failure(
             connect=connect,
         )
     assert host.steps[-2:] == ["stop", "use None"]
+
+
+async def test_pushes_suite_files_into_the_run_dir(
+    guest: tuple[bench.Connect, list], tmp_path: Path
+) -> None:
+    connect, log = guest
+    config = tmp_path / "cfg.json"
+    config.write_text(json.dumps({"qemu": ["q"]}))
+    text = json.dumps(
+        [{"name": "cs2", "argv": ["x", "{dir}\\cs2.ps1"], "push": ["bench/cs2.ps1"]}]
+    )
+    suite = bench.load_suite(text, anyio.Path("/suite"))
+    assert suite[0].push == ["/suite/bench/cs2.ps1"]
+    await bench.matrix(
+        {"a": str(config)},
+        suite,
+        anyio.Path(tmp_path / "o"),
+        settle=0,
+        host=Host(),
+        connect=connect,
+    )
+    push = next(argv for _, argv in log if argv[0] == "push")
+    run = next(argv for _, argv in log if argv[0] == "x")
+    assert push[1] == "/suite/bench/cs2.ps1"
+    assert push[2] == run[1]
 
 
 async def test_boots_interleave(

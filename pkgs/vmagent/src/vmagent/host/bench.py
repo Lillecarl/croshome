@@ -59,10 +59,23 @@ class Benchmark(BaseModel):
     # Guest files to copy back after the run. `{dir}` in argv and here is a
     # fresh guest directory for this run.
     pull: list[str] = Field(default_factory=list)
+    # Host files copied into `{dir}` before the run, by their own name.
+    # Relative to the suite file.
+    push: list[str] = Field(default_factory=list)
     instance: Instance = Instance.USER
 
 
 SUITE: Final = TypeAdapter(list[Benchmark])
+
+
+def load_suite(text: str, base: anyio.Path) -> list[Benchmark]:
+    """The suite in `text`, its `push` paths made absolute against `base`."""
+    return [
+        b.model_copy(update={"push": [str(base / p) for p in b.push]})
+        for b in SUITE.validate_json(text)
+    ]
+
+
 VARIANTS: Final = TypeAdapter(dict[str, str])
 
 
@@ -181,6 +194,9 @@ async def run_benchmark(
     began = time.monotonic()
     async with connect(bench.instance) as agent:
         await _exec(agent, ["cmd.exe", "/c", "mkdir", guest_dir], 30)
+        for local in bench.push:
+            path = anyio.Path(local)
+            await agent.push(path, f"{guest_dir}\\{path.name}")
         try:
             answer = await _exec(agent, argv, bench.timeout)
         except Exception as e:

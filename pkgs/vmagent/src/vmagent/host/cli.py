@@ -122,7 +122,8 @@ async def _unlock(args: argparse.Namespace) -> int:
 
 async def _bench(args: argparse.Namespace) -> int:
     variants = bench.VARIANTS.validate_json(await anyio.Path(args.variants).read_text())
-    suite = bench.SUITE.validate_json(await anyio.Path(args.suite).read_text())
+    path = anyio.Path(args.suite)
+    suite = bench.load_suite(await path.read_text(), await path.parent.absolute())
     runs = await bench.matrix(
         variants, suite, anyio.Path(args.out), boots=args.boots, settle=args.settle
     )
