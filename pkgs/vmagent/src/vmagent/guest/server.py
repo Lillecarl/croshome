@@ -7,6 +7,7 @@ from outside, so the whole loop runs in tests on Linux.
 from __future__ import annotations
 
 import base64
+import getpass
 import logging
 import os
 import platform
@@ -20,7 +21,7 @@ import anyio
 from anyio.streams.buffered import BufferedByteReceiveStream
 
 from vmagent import protocol
-from vmagent.protocol import CHUNK, MAX_LINE, RemoteError, Reply, Request
+from vmagent.protocol import CHUNK, MAX_LINE, Instance, RemoteError, Reply, Request
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -108,8 +109,11 @@ def _argv(params: Json) -> list[str]:
 
 
 class Agent:
-    def __init__(self, user: UserLauncher | None = None) -> None:
+    def __init__(
+        self, user: UserLauncher | None = None, instance: Instance = Instance.SYSTEM
+    ) -> None:
         self.user = user
+        self.instance = instance
         self.methods: dict[str, Callable[[Json], Awaitable[object]]] = {
             "ping": self.ping,
             "exec": self.exec,
@@ -125,6 +129,8 @@ class Agent:
             "python": sys.version.split()[0],
             "uptime": round(time.monotonic() - STARTED, 1),
             "pid": os.getpid(),
+            "instance": self.instance,
+            "user": getpass.getuser(),
         }
 
     async def exec(self, params: Json) -> object:

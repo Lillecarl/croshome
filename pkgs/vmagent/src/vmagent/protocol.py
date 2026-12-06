@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Final
 
 VERSION: Final = 1
@@ -17,6 +18,13 @@ MAX_LINE: Final = 4 * CHUNK
 
 # JSON with no fixed shape: each method's params and result are its own.
 type Json = dict[str, object]
+
+
+class Instance(StrEnum):
+    """Which agent: SYSTEM from boot, or the logged-in user from logon."""
+
+    SYSTEM = "system"
+    USER = "user"
 
 
 class ProtocolError(Exception):

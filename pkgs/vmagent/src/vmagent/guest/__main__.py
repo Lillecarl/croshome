@@ -1,30 +1,51 @@
-"""The guest agent: serve the virtio-serial port, for as long as Windows runs."""
+"""The guest agent: serve a virtio-serial port, for as long as Windows runs.
+
+Two instances, each on its own port: `system` runs as SYSTEM from boot and
+can start programs on the user's desktop; `user` runs as the logged-in user
+from logon, so everything it starts is that user's.
+"""
 
 from __future__ import annotations
 
 import argparse
 import logging
 import os
+from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
 import anyio
 
-from . import windows
-from .server import Agent
+from vmagent.protocol import Instance
 
-PORT: Final = "org.lillecarl.agent"
+from . import windows
+from .server import Agent, run_here
+
 # The port appears when the driver loads, and nothing announces that.
 REOPEN: Final = 2
-LOG: Final = (
-    Path(os.environ.get("PROGRAMDATA", "C:\\ProgramData")) / "vmagent" / "agent.log"
-)
 
 log = logging.getLogger("vmagent")
 
 
-async def main(port: str) -> None:
-    agent = Agent(user=windows.user_launcher)
+class Port(StrEnum):
+    SYSTEM = "org.lillecarl.agent"
+    USER = "org.lillecarl.agent.user"
+
+
+def log_file(instance: Instance) -> Path:
+    # The user instance cannot write where SYSTEM made the directory.
+    if instance is Instance.USER:
+        base = os.environ.get("LOCALAPPDATA", str(Path.home()))
+    else:
+        base = os.environ.get("PROGRAMDATA", "C:\\ProgramData")
+    return Path(base) / "vmagent" / f"agent-{instance}.log"
+
+
+async def main(instance: Instance) -> None:
+    port = Port[instance.name]
+    # As the user, "the user's session" is this process's own.
+    user = run_here if instance is Instance.USER else windows.user_launcher
+    agent = Agent(user=user, instance=instance)
     while True:
         try:
             stream = windows.Port(port)
@@ -44,17 +65,20 @@ async def main(port: str) -> None:
 
 def run() -> None:
     p = argparse.ArgumentParser(prog="vmagent-guest")
-    p.add_argument("--port", default=PORT)
+    p.add_argument(
+        "--instance", type=Instance, choices=list(Instance), default=Instance.SYSTEM
+    )
     args = p.parse_args()
-    LOG.parent.mkdir(parents=True, exist_ok=True)
+    path = log_file(args.instance)
+    path.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
-        filename=LOG,
+        filename=path,
         level=logging.INFO,
         format="%(asctime)s %(name)s: %(message)s",
     )
     # pythonw has no stderr: a crash is in the log, or nowhere.
     try:
-        anyio.run(main, args.port)
+        anyio.run(main, args.instance)
     except BaseException:
         log.exception("the agent stopped")
         raise

@@ -11,7 +11,7 @@ import anyio
 from anyio.streams.buffered import BufferedByteReceiveStream
 
 from vmagent import protocol
-from vmagent.protocol import CHUNK, MAX_LINE, Reply, Request
+from vmagent.protocol import CHUNK, MAX_LINE, Instance, Reply, Request
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -21,7 +21,11 @@ if TYPE_CHECKING:
 
     from vmagent.protocol import Json
 
-SOCKET: Final = "/run/qemuvm-win11/agent.sock"
+SOCKETS: Final = {
+    Instance.SYSTEM: "/run/qemuvm-win11/agent.sock",
+    Instance.USER: "/run/qemuvm-win11/agent-user.sock",
+}
+SOCKET: Final = SOCKETS[Instance.SYSTEM]
 
 
 class Client:

@@ -12,6 +12,7 @@
   buildPythonPackage,
   hatchling,
   anyio,
+  qemuvm,
   idna,
   typing-extensions,
   python,
@@ -72,7 +73,11 @@ buildPythonPackage {
   pyproject = true;
 
   build-system = [ hatchling ];
-  dependencies = [ anyio ];
+  # qemuvm on the host only: unlock types on the VM's keyboard over QMP.
+  dependencies = [
+    anyio
+    qemuvm
+  ];
 
   makeWrapperArgs = [
     "--set-default"

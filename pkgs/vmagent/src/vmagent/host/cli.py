@@ -9,30 +9,38 @@ import sys
 from typing import Final
 
 import anyio
+from qemuvm import qmp
 
-from vmagent.protocol import RemoteError
+from vmagent.protocol import Instance, RemoteError
 
-from . import client, qga
+from . import client, qga, unlock
 
 ROOT: Final = "C:\\ProgramData\\vmagent"
 ZIP: Final = f"{ROOT}\\bundle.zip"
-TASK: Final = "vmagent"
-# Run by qga as SYSTEM. The task restarts the agent when it dies, and starts
-# it at boot before anyone logs in.
+PYTHONW: Final = f"{ROOT}\\python\\pythonw.exe"
+PIN: Final = "~/.config/vmagent/pin"
+# Run by qga as SYSTEM. Task `vmagent` runs as SYSTEM from boot; task
+# `vmagent-user` runs as each user who logs on, elevated: PresentMon and other
+# ETW tools need an administrator. Both restart when the agent dies.
 INSTALL: Final = f"""
 $ErrorActionPreference = 'Stop'
-Stop-ScheduledTask -TaskName {TASK} -ErrorAction SilentlyContinue
+'vmagent','vmagent-user' | ForEach-Object {{ Stop-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue }}
 Get-Process pythonw -ErrorAction SilentlyContinue |
   Where-Object {{ $_.Path -like '{ROOT}\\*' }} | Stop-Process -Force
 Remove-Item -Recurse -Force '{ROOT}\\python','{ROOT}\\lib' -ErrorAction SilentlyContinue
 Expand-Archive -Force '{ZIP}' '{ROOT}'
-$action = New-ScheduledTaskAction -Execute '{ROOT}\\python\\pythonw.exe' -Argument '-m vmagent.guest' -WorkingDirectory '{ROOT}'
-$trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName {TASK} -Action $action -Trigger $trigger -Settings $settings `
-  -User 'NT AUTHORITY\\SYSTEM' -RunLevel Highest -Force | Out-Null
-Start-ScheduledTask -TaskName {TASK}
+$system = New-ScheduledTaskAction -Execute '{PYTHONW}' -Argument '-m vmagent.guest --instance system' -WorkingDirectory '{ROOT}'
+Register-ScheduledTask -TaskName vmagent -Action $system -Trigger (New-ScheduledTaskTrigger -AtStartup) `
+  -Settings $settings -User 'NT AUTHORITY\\SYSTEM' -RunLevel Highest -Force | Out-Null
+$user = New-ScheduledTaskAction -Execute '{PYTHONW}' -Argument '-m vmagent.guest --instance user' -WorkingDirectory '{ROOT}'
+$users = New-ScheduledTaskPrincipal -GroupId 'BUILTIN\\Users' -RunLevel Highest
+Register-ScheduledTask -TaskName vmagent-user -Action $user -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
+  -Settings $settings -Principal $users -Force | Out-Null
+Start-ScheduledTask -TaskName vmagent
+# Runs for whoever is logged on now; nobody at the logon screen is no error.
+Start-ScheduledTask -TaskName vmagent-user -ErrorAction SilentlyContinue
 'installed'
 """
 
@@ -98,12 +106,36 @@ async def _install(args: argparse.Namespace) -> int:
     return done.code
 
 
+async def _unlock(args: argparse.Namespace) -> int:
+    path = await anyio.Path(args.pin_file).expanduser()
+    pin = (await path.read_text()).strip()
+    async with (
+        client.connect(client.SOCKETS[Instance.SYSTEM]) as agent,
+        qmp.connect(args.qmp) as vm,
+    ):
+        was = await unlock.unlock(agent, vm, pin)
+    _print({"wasLocked": was})
+    return 0
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="vmagent")
     p.add_argument(
-        "--socket", default=client.SOCKET, help="the agent's port on the host"
+        "--instance",
+        type=Instance,
+        choices=list(Instance),
+        default=Instance.SYSTEM,
+        help="system: SYSTEM, from boot; user: the logged-in user, from logon",
+    )
+    p.add_argument(
+        "--socket", help="the agent's port on the host; overrides --instance"
     )
     sub = p.add_subparsers(dest="cmd", required=True)
+    u = sub.add_parser(
+        "unlock", help="type the PIN at Windows' lock screen, if it is up"
+    )
+    u.add_argument("--pin-file", default=PIN)
+    u.add_argument("--qmp", default=unlock.QMP)
     sub.add_parser("ping", help="the agent's version, host name and uptime, as JSON")
     e = sub.add_parser(
         "exec", help="run a program in the guest; its output and exit code"
@@ -130,17 +162,27 @@ def main() -> None:
         required="VMAGENT_BUNDLE" not in os.environ,
     )
     args = p.parse_args()
+    args.socket = args.socket or client.SOCKETS[args.instance]
     handlers = {
         "ping": _ping,
         "exec": _exec,
         "pull": _pull,
         "push": _push,
         "install": _install,
+        "unlock": _unlock,
     }
     # The client's task group wraps these in a group.
     try:
         sys.exit(anyio.run(handlers[args.cmd], args))
-    except* (RemoteError, ConnectionError, OSError, qga.QgaError) as group:
+    except* (
+        RemoteError,
+        ConnectionError,
+        OSError,
+        TimeoutError,
+        ValueError,
+        qga.QgaError,
+        qmp.QmpError,
+    ) as group:
         for e in group.exceptions:
             sys.stderr.write(f"vmagent: {e}\n")
         sys.exit(1)
