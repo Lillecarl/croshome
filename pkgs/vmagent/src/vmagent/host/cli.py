@@ -14,12 +14,14 @@ from qemuvm import qmp
 
 from vmagent.protocol import Instance, RemoteError
 
-from . import bench, client, metrics, qga, unlock
+from . import bench, client, metrics, qga, screen, unlock
 
 ROOT: Final = "C:\\ProgramData\\vmagent"
 ZIP: Final = f"{ROOT}\\bundle.zip"
 PYTHONW: Final = f"{ROOT}\\python\\pythonw.exe"
 PIN: Final = "~/.config/vmagent/pin"
+# 2560x1440 at half size: readable, and small enough to look at.
+SCALE: Final = 2
 # Run by qga as SYSTEM. Task `vmagent` runs as SYSTEM from boot; task
 # `vmagent-user` runs as each user who logs on, elevated: PresentMon and other
 # ETW tools need an administrator. Both restart when the agent dies.
@@ -110,6 +112,33 @@ async def _install(args: argparse.Namespace) -> int:
     return done.code
 
 
+async def _screenshot(args: argparse.Namespace) -> int:
+    async with client.connect(client.SOCKETS[Instance.USER]) as agent:
+        _print(await screen.screenshot(agent, anyio.Path(args.out), args.scale))
+    return 0
+
+
+async def _click(args: argparse.Namespace) -> int:
+    async with client.connect(client.SOCKETS[Instance.USER]) as agent:
+        await agent.call(
+            "click",
+            {"x": args.x, "y": args.y, "scale": args.scale, "right": args.right},
+        )
+    return 0
+
+
+async def _key(args: argparse.Namespace) -> int:
+    async with client.connect(client.SOCKETS[Instance.USER]) as agent:
+        await agent.call("key", {"keys": args.keys})
+    return 0
+
+
+async def _type(args: argparse.Namespace) -> int:
+    async with client.connect(client.SOCKETS[Instance.USER]) as agent:
+        await agent.call("type", {"text": args.text})
+    return 0
+
+
 async def _unlock(args: argparse.Namespace) -> int:
     path = await anyio.Path(args.pin_file).expanduser()
     pin = (await path.read_text()).strip()
@@ -153,6 +182,22 @@ def main() -> None:
         "--socket", help="the agent's port on the host; overrides --instance"
     )
     sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser(
+        "screenshot", help="the user's desktop as a PNG, shrunk by --scale"
+    )
+    s.add_argument("out")
+    s.add_argument("--scale", type=int, default=SCALE)
+    c = sub.add_parser(
+        "click", help="click at a pixel of a screenshot taken at --scale"
+    )
+    c.add_argument("x", type=int)
+    c.add_argument("y", type=int)
+    c.add_argument("--scale", type=int, default=SCALE)
+    c.add_argument("--right", action="store_true")
+    k = sub.add_parser("key", help="press keys together, e.g. `key alt f4`")
+    k.add_argument("keys", nargs="+")
+    t = sub.add_parser("type", help="type text as Unicode characters")
+    t.add_argument("text")
     u = sub.add_parser(
         "unlock", help="type the PIN at Windows' lock screen, if it is up"
     )
@@ -221,6 +266,10 @@ def main() -> None:
         "push": _push,
         "install": _install,
         "unlock": _unlock,
+        "screenshot": _screenshot,
+        "click": _click,
+        "key": _key,
+        "type": _type,
     }
     # The client's task group wraps these in a group.
     try:

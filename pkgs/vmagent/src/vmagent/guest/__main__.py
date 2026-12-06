@@ -20,10 +20,12 @@ import anyio.to_thread
 
 from vmagent.protocol import Instance, RemoteError
 
-from . import nvml, windows
+from . import desktop, nvml, windows
 from .server import Agent, run_here
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from vmagent.protocol import Json
 
 # The port appears when the driver loads, and nothing announces that.
@@ -65,11 +67,58 @@ def log_file(instance: Instance) -> Path:
     return Path(base) / "vmagent" / f"agent-{instance}.log"
 
 
+class Desktop:
+    """screenshot, click, key and type, on the user's desktop."""
+
+    def __init__(self) -> None:
+        base = os.environ.get("LOCALAPPDATA", str(Path.home()))
+        self.shot = Path(base) / "vmagent" / "screen.bmp"
+
+    def methods(self) -> dict[str, Callable[[Json], Awaitable[object]]]:
+        return {
+            "screenshot": self.screenshot,
+            "click": self.click,
+            "key": self.key,
+            "type": self.type,
+        }
+
+    async def screenshot(self, params: Json) -> object:
+        scale = params.get("scale", 2)
+        if not isinstance(scale, int) or scale < 1:
+            raise RemoteError("BadParams", "scale is a whole number from 1")
+        return await anyio.to_thread.run_sync(desktop.capture, self.shot, scale)
+
+    async def click(self, params: Json) -> object:
+        x, y, scale = params.get("x"), params.get("y"), params.get("scale", 1)
+        if not (isinstance(x, int) and isinstance(y, int) and isinstance(scale, int)):
+            raise RemoteError("BadParams", "x, y and scale are whole numbers")
+        right = params.get("right") is True
+        await anyio.to_thread.run_sync(
+            lambda: desktop.click(x, y, scale=scale, right=right)
+        )
+        return {}
+
+    async def key(self, params: Json) -> object:
+        keys = params.get("keys")
+        if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+            raise RemoteError("BadParams", "keys is a list of key names")
+        await anyio.to_thread.run_sync(desktop.press, [str(k) for k in keys])
+        return {}
+
+    async def type(self, params: Json) -> object:
+        text = params.get("text")
+        if not isinstance(text, str):
+            raise RemoteError("BadParams", "text is a string")
+        await anyio.to_thread.run_sync(desktop.type_text, text)
+        return {}
+
+
 async def main(instance: Instance) -> None:
     # As the user, "the user's session" is this process's own.
     user = run_here if instance is Instance.USER else windows.user_launcher
     agent = Agent(user=user, instance=instance)
     if instance is Instance.USER:
+        agent.methods.update(Desktop().methods())
         await serve_port(Port.USER, agent)
         return
     metrics = Agent(instance=instance)

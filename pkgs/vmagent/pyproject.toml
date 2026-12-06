@@ -7,7 +7,7 @@ name = "vmagent"
 version = "0.1.0"
 description = "An agent in a Windows VM and its host-side client, over a virtio-serial port"
 requires-python = ">=3.14"
-dependencies = ["anyio", "pydantic", "qemuvm"]
+dependencies = ["anyio", "pillow", "pydantic", "qemuvm"]
 
 [project.scripts]
 vmagent = "vmagent.host.cli:main"
