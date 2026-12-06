@@ -268,5 +268,5 @@ in
   environment.systemPackages = [ pkgs.looking-glass-client ];
 
   # libinput ignores the device remapper feeds the VM (home/remapper.nix).
-  services.udev.packages = [ pkgs.remapper.plugins.libvirt ];
+  services.udev.packages = [ pkgs.remapper.plugins.qemuvm ];
 }

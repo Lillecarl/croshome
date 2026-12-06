@@ -3,14 +3,15 @@
   buildPythonPackage,
   hatchling,
   remapper,
+  qemuvm,
   anyio,
   evdev,
   pytestCheckHook,
-  libvirt,
+  systemd,
 }:
 
 buildPythonPackage {
-  pname = "remapper-libvirt";
+  pname = "remapper-qemuvm";
   inherit (remapper) version;
   pyproject = true;
 
@@ -27,6 +28,7 @@ buildPythonPackage {
   build-system = [ hatchling ];
   dependencies = [
     remapper
+    qemuvm
     anyio
     evdev
   ];
@@ -37,13 +39,13 @@ buildPythonPackage {
   '';
 
   nativeCheckInputs = [ pytestCheckHook ];
-  pythonImportsCheck = [ "remapper_libvirt" ];
+  pythonImportsCheck = [ "remapper_qemuvm" ];
 
-  # virsh. libvirt here is the top-level package, not the Python bindings.
-  passthru.runtimeTools = [ libvirt ];
+  # systemctl. systemd here is the top-level package, not the Python bindings.
+  passthru.runtimeTools = [ systemd ];
 
   meta = {
-    description = "Remapper plugin for a libvirt VM, its USB passthrough and its input";
+    description = "Remapper plugin for a qemuvm VM, its USB passthrough and its input";
     inherit (remapper.meta) license platforms;
   };
 }

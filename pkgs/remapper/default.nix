@@ -4,7 +4,7 @@
   This is the daemon with no plugins. `withPlugins` picks some:
 
   ```nix
-  remapper.withPlugins (ps: [ ps.libvirt ps.ddc ])
+  remapper.withPlugins (ps: [ ps.qemuvm ps.ddc ])
   ```
 
   A plugin is a Python distribution with an entry point in the group
@@ -18,7 +18,8 @@
   runCommand,
   avizo,
   ddcutil,
-  libvirt,
+  qemuvm,
+  systemd,
   pipewire,
   wireplumber,
 }:
@@ -26,7 +27,7 @@ let
   ps = python3.pkgs;
   core = ps.callPackage ./core { };
   # The arguments are the top-level packages: the Python set has its own
-  # `libvirt`, the bindings.
+  # `systemd`, the bindings.
   plugins = {
     audio = ps.callPackage ./plugins/audio {
       remapper = core;
@@ -36,9 +37,9 @@ let
       remapper = core;
       inherit ddcutil;
     };
-    libvirt = ps.callPackage ./plugins/libvirt {
+    qemuvm = ps.callPackage ./plugins/qemuvm {
       remapper = core;
-      inherit libvirt;
+      inherit qemuvm systemd;
     };
   };
 

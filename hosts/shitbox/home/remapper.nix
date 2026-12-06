@@ -35,40 +35,22 @@ in
         keys = [ (key "KP0") ];
       };
       plugins = {
-        libvirt = {
-          domain = "win11-4";
-          vmUsb = [
-            # 8BitDo: the product id changes with the controller's mode.
-            {
-              vendor = "2dc8";
-              product = "301c";
-            }
-            {
-              vendor = "2dc8";
-              product = "310a";
-            }
-            {
-              vendor = "2dc8";
-              product = "310c";
-            }
-            # Glorious Model D: QEMU's emulated USB mouse is polled every 8 ms,
-            # passthrough keeps its own 1000 Hz.
-            {
-              vendor = "258a";
-              product = "0033";
-            }
-          ];
-          # The K1301FN keyboard reaches the VM through an evdev input and an
-          # emulated USB keyboard (8 ms polling), not USB passthrough: it never
-          # leaves the host, so the desktop gets it back at once. Every node of it.
+        # The VM is qemuvm-win11.service (hosts/shitbox/vfio.nix).
+        qemuvm = {
+          unit = "qemuvm-win11.service";
+          qmp = "/run/qemuvm-win11/remapper.qmp";
+          vmUsb = import ../vm-usb.nix;
+          # The K1301FN keyboard reaches the VM through an evdev input and the
+          # VM's emulated USB keyboard (8 ms polling), not USB passthrough: it
+          # never leaves the host, so the desktop gets it back at once. Every
+          # node of it.
           forward = [
             {
               vendor = "1c4f";
               product = "0083";
             }
           ];
-          usbHid = [ "keyboard" ];
-        capsAsCtrlEsc = true;
+          capsAsCtrlEsc = true;
         };
         ddc.brightness = {
           primary = "BenQ XL2430T";

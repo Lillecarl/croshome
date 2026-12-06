@@ -1,27 +1,27 @@
-"""A libvirt VM: start and stop it, pass USB devices through, route input into it."""
+"""A qemuvm VM: start and stop it, pass USB devices through, route input into it."""
 
 from __future__ import annotations
 
 import contextlib
 import logging
-import os
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Final
+from typing import TYPE_CHECKING, ClassVar, Final, Protocol
 
 import anyio
-from anyio.streams.buffered import BufferedByteReceiveStream
 from evdev import UInput, ecodes
+from qemuvm import qmp
 from remapper.inputs import read, watch
 from remapper.plugin import Plugin
 from remapper.process import run
 
-from .config import Guest, Host, LibvirtSettings, UsbAttach, UsbDetach, VmStart, VmStop
+from .config import Guest, Host, QemuvmSettings, UsbAttach, UsbDetach, VmStart, VmStop
 from .route import GUEST_KEYS, GUEST_NAME, GUEST_RELS, HOST_NAME, Router
-from .vm import hostdev, plan, stopped
+from .vm import INPUT_ID, input_linux, stopped, usb_host, usb_id
 
 if TYPE_CHECKING:
     from anyio.abc import TaskStatus
     from evdev import InputDevice
+    from qemuvm.qmp import Json
     from remapper.config import Action
     from remapper.process import Runner
 
@@ -30,8 +30,12 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 USB_DEVICES: Final = Path("/sys/bus/usb/devices")
-# libvirtd restarted, or the domain is not defined yet.
-EVENTS_RETRY: Final = 5
+# The QMP socket exists only while the VM runs, and nothing announces it.
+CONNECT_RETRY: Final = 1
+
+
+class Vm(Protocol):
+    async def execute(self, command: str, arguments: Json | None = None) -> object: ...
 
 
 def plugged(root: Path = USB_DEVICES) -> set[tuple[str, str]]:
@@ -50,13 +54,13 @@ def plugged(root: Path = USB_DEVICES) -> set[tuple[str, str]]:
     return found
 
 
-class Libvirt(Plugin[LibvirtSettings]):
-    Settings: ClassVar = LibvirtSettings
+class Qemuvm(Plugin[QemuvmSettings]):
+    Settings: ClassVar = QemuvmSettings
     actions: ClassVar = (VmStart, VmStop, UsbAttach, UsbDetach, Guest, Host)
 
     def __init__(
         self,
-        settings: LibvirtSettings,
+        settings: QemuvmSettings,
         run: Runner = run,
         *,
         guest: tuple[Writer, str] | None = None,
@@ -70,15 +74,26 @@ class Libvirt(Plugin[LibvirtSettings]):
         self.usb_root = usb_root
         # None until serve() has the guest device, and when nothing is forwarded.
         self.router: Router | None = None
-        # One libvirt change at a time: an attach racing a detach leaves either.
+        # The running VM; None while it is off.
+        self.vm: Vm | None = None
+        # The evdev path the VM reads, on this connection.
+        self.input: str | None = None
+        # One device change at a time: an attach racing a detach leaves either.
         self.vm_lock = anyio.Lock()
 
     async def serve(
         self, *, task_status: TaskStatus[None] = anyio.TASK_STATUS_IGNORED
     ) -> None:
-        if not self.settings.forward:
+        async with anyio.create_task_group() as tg:
+            if self.follow:
+                tg.start_soon(self.follow_vm)
+            if self.settings.forward:
+                await tg.start(self.route)
             task_status.started()
-            return
+
+    async def route(
+        self, *, task_status: TaskStatus[None] = anyio.TASK_STATUS_IGNORED
+    ) -> None:
         with contextlib.ExitStack() as stack:
             guest = self.guest or new_guest(stack)
             remap = new_host if self.settings.caps_as_ctrl_esc else None
@@ -93,21 +108,17 @@ class Libvirt(Plugin[LibvirtSettings]):
                 finally:
                     router.remove(node)
 
-            async with anyio.create_task_group() as tg:
-                tg.start_soon(watch, self.settings.forward, forwarded)
-                if self.follow:
-                    tg.start_soon(self.follow_vm, router)
-                task_status.started()
+            task_status.started()
+            await watch(self.settings.forward, forwarded)
 
     async def __call__(self, action: Action) -> None:
-        domain = self.settings.domain
+        unit = self.settings.unit
         match action:
             case VmStart():
-                async with self.vm_lock:
-                    await self.virsh("start", domain)
+                await self.run(["systemctl", "start", "--no-block", unit])
             case VmStop():
-                async with self.vm_lock:
-                    await self.virsh("destroy", "--graceful", domain)
+                # The unit's stop asks the guest to power down.
+                await self.run(["systemctl", "stop", "--no-block", unit])
             case UsbAttach():
                 await self.usb(attach=True)
             case UsbDetach():
@@ -124,78 +135,67 @@ class Libvirt(Plugin[LibvirtSettings]):
                     self.router.to_host()
                 await self.usb(attach=False)
 
-    async def virsh(self, *args: str, stdin: bytes | None = None) -> str | None:
-        return await self.run(
-            ["virsh", "--connect", self.settings.libvirt_uri, *args], stdin
-        )
+    async def execute(self, command: str, arguments: Json) -> bool:
+        """Whether the VM did `command`; a failure is logged."""
+        if self.vm is None:
+            log.warning("%s: the VM is not running", command)
+            return False
+        try:
+            await self.vm.execute(command, arguments)
+        except (ConnectionError, qmp.QmpError) as e:
+            log.warning("%s", e)
+            return False
+        return True
 
     async def attach_input(self, path: str) -> bool:
-        """Whether the VM reads `path` now, through our USB keyboard and mouse."""
-        domain = self.settings.domain
-        xml = await self.virsh("dumpxml", domain)
-        if xml is None:
+        """Whether the VM reads `path` now."""
+        if self.vm is not None and self.input == path:
+            return True
+        # A previous run of the daemon may have left one on another path.
+        if self.vm is not None:
+            with contextlib.suppress(ConnectionError, qmp.QmpError):
+                await self.vm.execute("object-del", {"id": INPUT_ID})
+        if not await self.execute("object-add", input_linux(path)):
             return False
-        detach, attach = plan(xml, path, self.settings.usb_hid)
-        for old in detach:
-            await self.virsh("detach-device", domain, "/dev/stdin", "--live", stdin=old)
-        for new in attach:
-            if (
-                await self.virsh(
-                    "attach-device", domain, "/dev/stdin", "--live", stdin=new
-                )
-                is None
-            ):
-                return False
+        self.input = path
         return True
 
     async def usb(self, *, attach: bool) -> None:
-        if not self.settings.vm_usb:
+        if not self.settings.vm_usb or self.vm is None:
             return
-        verb = "attach-device" if attach else "detach-device"
         here = plugged(self.usb_root) if attach else None
         async with self.vm_lock:
             for device in self.settings.vm_usb:
-                # A device the host lacks would only add a libvirt error to the log.
+                # A device the host lacks would only add a QEMU error to the log.
                 if here is not None and (device.vendor, device.product) not in here:
                     log.info("%s: not plugged in", device.label)
                     continue
-                await self.virsh(
-                    verb,
-                    self.settings.domain,
-                    "/dev/stdin",
-                    "--live",
-                    stdin=hostdev(device),
-                )
+                if attach:
+                    await self.execute("device_add", usb_host(device))
+                else:
+                    await self.execute("device_del", {"id": usb_id(device)})
 
-    async def follow_vm(self, router: Router) -> None:
-        """Route input back to the host when the VM stops, so it is never lost there."""
-        argv = [
-            "virsh",
-            "--connect",
-            self.settings.libvirt_uri,
-            "event",
-            "--domain",
-            self.settings.domain,
-            "--event",
-            "lifecycle",
-            "--loop",
-        ]
-        # virsh translates the event names.
-        env = {**os.environ, "LC_ALL": "C"}
+    async def follow_vm(self) -> None:
+        """Hold the VM's QMP socket, and route input back to the host when the VM stops."""
         while True:
             try:
-                async with await anyio.open_process(argv, env=env, stderr=None) as proc:
-                    if proc.stdout is None:
-                        return
-                    lines = BufferedByteReceiveStream(proc.stdout)
-                    while True:
-                        line = (await lines.receive_until(b"\n", 4096)).decode()
-                        if stopped(line):
-                            router.to_host()
-            except (anyio.EndOfStream, anyio.IncompleteRead, OSError) as e:
-                log.warning("virsh event: %s", e or "exited")
-            # Nothing announces that libvirtd is back.
-            await anyio.sleep(EVENTS_RETRY)
+                async with qmp.connect(self.settings.qmp) as vm:
+                    self.vm, self.input = vm, None
+                    log.info("connected to %s", self.settings.unit)
+                    async for event in vm.events:
+                        if stopped(event):
+                            self.to_host()
+            except OSError, anyio.EndOfStream, anyio.IncompleteRead:
+                pass
+            if self.vm is not None:
+                log.info("%s is gone", self.settings.unit)
+                self.vm = None
+                self.to_host()
+            await anyio.sleep(CONNECT_RETRY)
+
+    def to_host(self) -> None:
+        if self.router is not None:
+            self.router.to_host()
 
 
 async def all_up(dev: InputDevice) -> None:

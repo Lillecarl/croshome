@@ -21,10 +21,10 @@ from remapper.testing import (
     tap,
     until_grabbed,
 )
-from remapper_libvirt import Libvirt
+from remapper_qemuvm import Qemuvm
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from qemuvm.qmp import Json
 
 pytestmark = pytest.mark.skipif(
     not os.access("/dev/uinput", os.W_OK), reason="needs a writable /dev/uinput"
@@ -35,8 +35,9 @@ CONFIG = parse(
         {
             "numpad": NUMPAD,
             "plugins": {
-                "libvirt": {
-                    "domain": "test",
+                "qemuvm": {
+                    "unit": "qemuvm-test.service",
+                    "qmp": "/nonexistent/remapper.qmp",
                     "forward": [
                         {"vendor": f"{VENDOR:04x}", "product": f"{PRODUCT + 1:04x}"}
                     ],
@@ -48,20 +49,22 @@ CONFIG = parse(
             ],
         }
     ),
-    {"libvirt": Libvirt},
+    {"qemuvm": Qemuvm},
 )
 
 
-async def virsh(argv: Sequence[str], stdin: bytes | None = None) -> str | None:
-    return "<domain><devices/></domain>" if argv[3] == "dumpxml" else ""
+class AnyVm:
+    async def execute(self, command: str, arguments: Json | None = None) -> object:
+        return {}
 
 
 @pytest.mark.anyio
 async def test_numpad_routes_a_keyboard_to_the_guest_and_back() -> None:
     sink = Sink()
-    plugin = Libvirt(
-        CONFIG.plugins["libvirt"], virsh, guest=(sink, "/dev/input/fake"), follow=False
+    plugin = Qemuvm(
+        CONFIG.plugins["qemuvm"], guest=(sink, "/dev/input/fake"), follow=False
     )
+    plugin.vm = AnyVm()
     # F24 alone: on a live desktop the compositor reads it while it is ungrabbed.
     keyboard = UInput(
         {ecodes.EV_KEY: [ecodes.KEY_F24]},
@@ -71,7 +74,7 @@ async def test_numpad_routes_a_keyboard_to_the_guest_and_back() -> None:
     )
     f24_down = (ecodes.EV_KEY, ecodes.KEY_F24, 1)
     async with anyio.create_task_group() as tg:
-        tg.start_soon(serve, CONFIG, {"libvirt": plugin}, None)
+        tg.start_soon(serve, CONFIG, {"qemuvm": plugin}, None)
         with keyboard, numpad() as pad:
             await until_grabbed(pad)
             assert not grabbed(keyboard)

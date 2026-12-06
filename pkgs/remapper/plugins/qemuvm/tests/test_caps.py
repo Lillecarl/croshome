@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING
 
 from evdev import InputEvent, ecodes
 from remapper.testing import Sink
-from remapper_libvirt.caps import CapsMap
-from remapper_libvirt.route import Router
+from remapper_qemuvm.caps import CapsMap
+from remapper_qemuvm.route import Router
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
