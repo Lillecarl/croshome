@@ -140,7 +140,20 @@ let
             description = "A tpm2-00.permall to start from, such as libvirt's.";
           };
         };
-        network.enable = lib.mkEnableOption "user-mode networking through passt, netdev id net0";
+        network = {
+          enable = lib.mkEnableOption "user-mode networking through passt, netdev id net0";
+          passtArgs = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            example = [
+              "--tcp-ports"
+              "47984-48010"
+              "--pcap"
+              "/run/qemuvm-win11/passt.pcap"
+            ];
+            description = "More passt arguments: port forwards, or a capture to debug the guest's network.";
+          };
+        };
         shares = mkOption {
           type = types.attrsOf types.str;
           default = { };
@@ -197,7 +210,8 @@ let
         "--quiet"
         "--socket"
         "${run}/passt.sock"
-      ];
+      ]
+      ++ vm.network.passtArgs;
     }
     ++ lib.mapAttrsToList (share: dir: {
       name = "virtiofsd-${share}";
