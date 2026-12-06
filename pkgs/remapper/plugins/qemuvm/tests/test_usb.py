@@ -59,18 +59,19 @@ def test_plugged(tmp_path: Path) -> None:
     assert plugged(fake_usb(tmp_path, ("1c4f", "0083"))) == {("1c4f", "0083")}
 
 
-def test_attach_skips_absent_devices_and_detach_takes_all(tmp_path: Path) -> None:
+def test_attach_skips_absent_devices_and_detach_takes_what_it_added(
+    tmp_path: Path,
+) -> None:
     vm = FakeVm()
     plugin = Qemuvm(SETTINGS, usb_root=fake_usb(tmp_path, ("1c4f", "0083")))
     plugin.vm = vm
     anyio.run(plugin, UsbAttach())
+    anyio.run(plugin, UsbAttach())
     assert [c for c, _ in vm.calls] == ["device_add"]
     vm.calls.clear()
     anyio.run(plugin, UsbDetach())
-    assert vm.calls == [
-        ("device_del", {"id": "usb-1c4f-0083"}),
-        ("device_del", {"id": "usb-2dc8-301c"}),
-    ]
+    anyio.run(plugin, UsbDetach())
+    assert vm.calls == [("device_del", {"id": "usb-1c4f-0083"})]
 
 
 def test_vm_start_runs_systemctl() -> None:

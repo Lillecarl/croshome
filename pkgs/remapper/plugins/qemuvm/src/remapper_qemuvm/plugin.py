@@ -78,6 +78,8 @@ class Qemuvm(Plugin[QemuvmSettings]):
         self.vm: Vm | None = None
         # The evdev path the VM reads, on this connection.
         self.input: str | None = None
+        # usb-host ids attached on this connection: KP2 detaches only these.
+        self.attached: set[str] = set()
         # One device change at a time: an attach racing a detach leaves either.
         self.vm_lock = anyio.Lock()
 
@@ -166,14 +168,20 @@ class Qemuvm(Plugin[QemuvmSettings]):
         here = plugged(self.usb_root) if attach else None
         async with self.vm_lock:
             for device in self.settings.vm_usb:
+                name = usb_id(device)
+                if not attach:
+                    if name in self.attached:
+                        self.attached.discard(name)
+                        await self.execute("device_del", {"id": name})
+                    continue
+                if name in self.attached:
+                    continue
                 # A device the host lacks would only add a QEMU error to the log.
                 if here is not None and (device.vendor, device.product) not in here:
                     log.info("%s: not plugged in", device.label)
                     continue
-                if attach:
-                    await self.execute("device_add", usb_host(device))
-                else:
-                    await self.execute("device_del", {"id": usb_id(device)})
+                if await self.execute("device_add", usb_host(device)):
+                    self.attached.add(name)
 
     async def follow_vm(self) -> None:
         """Hold the VM's QMP socket, and route input back to the host when the VM stops."""
@@ -181,6 +189,7 @@ class Qemuvm(Plugin[QemuvmSettings]):
             try:
                 async with qmp.connect(self.settings.qmp) as vm:
                     self.vm, self.input = vm, None
+                    self.attached.clear()
                     log.info("connected to %s", self.settings.unit)
                     async for event in vm.events:
                         if stopped(event):
