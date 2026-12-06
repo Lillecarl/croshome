@@ -41,7 +41,9 @@ class Agent:
         self.instance = instance
         self.log = log
 
-    async def call(self, method: str, params: Json | None = None) -> object:
+    async def call(
+        self, method: str, params: Json | None = None, *, limit: float = 0
+    ) -> object:
         if method == "ping":
             return {"instance": str(self.instance)}
         argv = list((params or {})["argv"])  # type: ignore[arg-type]

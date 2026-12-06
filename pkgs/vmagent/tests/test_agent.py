@@ -102,3 +102,22 @@ async def test_requests_run_concurrently(agent: client.Client) -> None:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+async def test_silent_guest_times_out(tmp_path: Path) -> None:
+    """A guest that reboots mid-call never answers; the call must give up."""
+    path = tmp_path / "mute.sock"
+
+    async def swallow(stream: anyio.abc.SocketStream) -> None:
+        async for _ in stream:
+            pass
+
+    async with (
+        await anyio.create_unix_listener(path) as listener,
+        anyio.create_task_group() as tg,
+    ):
+        tg.start_soon(listener.serve, swallow)
+        async with client.connect(str(path)) as c:
+            with pytest.raises(TimeoutError):
+                await c.call("ping", limit=0.2)
+        tg.cancel_scope.cancel()

@@ -26,6 +26,9 @@ SOCKETS: Final = {
     Instance.USER: "/run/qemuvm-win11/agent-user.sock",
 }
 SOCKET: Final = SOCKETS[Instance.SYSTEM]
+CALL_LIMIT: Final = 60.0
+# Past an exec's own timeout, which the guest enforces.
+EXEC_MARGIN: Final = 60.0
 
 
 class Client:
@@ -53,11 +56,15 @@ class Client:
                 waiter.close()
             self.pending.clear()
 
-    async def call(self, method: str, params: Json | None = None) -> object:
+    async def call(
+        self, method: str, params: Json | None = None, *, limit: float = CALL_LIMIT
+    ) -> object:
+        """`limit`: a guest that reboots mid-call never answers, and nothing says
+        so. A caller left waiting holds the port, which takes one client."""
         request = Request(next(self.ids), method, params or {})
         send, receive = anyio.create_memory_object_stream[Reply](1)
         self.pending[request.id] = send
-        with receive:
+        with receive, anyio.fail_after(limit):
             async with self.send_lock:
                 await self.stream.send(request.encode())
             try:

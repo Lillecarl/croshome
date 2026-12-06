@@ -138,7 +138,11 @@ async def until_up(connect: Connect, instance: Instance, limit: float) -> object
 
 async def _exec(agent: Client, argv: Sequence[str], limit: float) -> dict[str, object]:
     # The guest enforces it: it kills the program, then answers.
-    answer = await agent.call("exec", {"argv": list(argv), "timeout": limit})
+    answer = await agent.call(
+        "exec",
+        {"argv": list(argv), "timeout": limit},
+        limit=limit + client.EXEC_MARGIN,
+    )
     if not isinstance(answer, dict):
         msg = f"exec answered {answer!r}"
         raise TypeError(msg)

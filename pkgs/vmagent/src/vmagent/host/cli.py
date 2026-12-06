@@ -61,13 +61,14 @@ async def _exec(args: argparse.Namespace) -> int:
     params: dict[str, object] = {
         "argv": args.argv,
         "session": "user" if args.user else "agent",
+        "timeout": args.timeout,
     }
-    if args.timeout is not None:
-        params["timeout"] = args.timeout
     if args.cwd is not None:
         params["cwd"] = args.cwd
     async with client.connect(args.socket) as agent:
-        result = await agent.call("exec", params)
+        result = await agent.call(
+            "exec", params, limit=args.timeout + client.EXEC_MARGIN
+        )
     if not isinstance(result, dict):
         _print(result)
         return 1
@@ -155,7 +156,9 @@ def main() -> None:
     e.add_argument(
         "--user", action="store_true", help="on the logged-in user's desktop"
     )
-    e.add_argument("--timeout", type=float)
+    e.add_argument(
+        "--timeout", type=float, default=300, help="seconds; the guest kills it then"
+    )
     e.add_argument("--cwd")
     e.add_argument("argv", nargs="+")
     pl = sub.add_parser("pull", help="copy a guest file here")
