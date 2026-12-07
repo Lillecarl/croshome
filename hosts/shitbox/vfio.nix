@@ -34,7 +34,6 @@ in
     "amd_iommu=on"
     "iommu=pt"
     "kvm.ignore_msrs=1"
-    "vfio_iommu_type1.allow_unsafe_interrupts=1"
   ];
   hardware.nvidiaCompute.enable = true;
 
