@@ -24,9 +24,9 @@ import anyio
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from qemuvm import qmp
 
-from vmagent.protocol import Instance
+from vmagent.protocol import Instance, RemoteError
 
-from . import client, unlock
+from . import client, proxy, unlock
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Sequence
@@ -48,6 +48,8 @@ BOOT_LIMIT: Final = 300.0
 SETTLE: Final = 60.0
 GUEST_DIR: Final = "C:\\ProgramData\\vmagent\\bench"
 PIN: Final = "~/.config/vmagent/pin"
+# What the proxy answers while the guest boots.
+NOT_UP: Final = frozenset({proxy.UNAVAILABLE, proxy.DISCONNECTED})
 
 
 class Benchmark(BaseModel):
@@ -180,10 +182,15 @@ async def until_up(connect: Connect, instance: Instance, limit: float) -> object
     """The agent's ping, once it answers."""
     with anyio.fail_after(limit):
         while True:
-            with contextlib.suppress(OSError, ConnectionError):
+            try:
                 async with connect(instance) as agent:
                     with anyio.move_on_after(PING_TRY):
                         return await agent.call("ping")
+            except OSError, ConnectionError:
+                pass
+            except RemoteError as e:
+                if e.kind not in NOT_UP:
+                    raise
             await anyio.sleep(PING_GAP)
 
 

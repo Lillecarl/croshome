@@ -6,13 +6,14 @@ from typing import TYPE_CHECKING
 
 import anyio
 import pytest
-from vmagent.host import bench
+from vmagent.host import bench, proxy
+from vmagent.protocol import Instance, RemoteError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
-    from vmagent.protocol import Instance, Json
+    from vmagent.protocol import Json
 
 pytestmark = pytest.mark.anyio
 
@@ -123,6 +124,40 @@ async def test_matrix(guest: tuple[bench.Connect, list], tmp_path: Path) -> None
         "delta": {"exits": 10, "pages_2m": 0},
         "after": {"exits": 20, "pages_2m": 7},
     }
+
+
+async def test_until_up_waits_through_proxy_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bench, "PING_GAP", 0)
+    tries: list[int] = []
+
+    class Booting:
+        async def call(self, method: str) -> object:
+            tries.append(1)
+            if len(tries) < 3:
+                raise RemoteError(proxy.UNAVAILABLE, "not connected")
+            return "pong"
+
+    @contextlib.asynccontextmanager
+    async def connect(instance: Instance) -> AsyncIterator[Booting]:
+        yield Booting()
+
+    assert await bench.until_up(connect, Instance.SYSTEM, 5) == "pong"  # type: ignore[arg-type]
+    assert len(tries) == 3
+
+
+async def test_until_up_raises_other_remote_errors() -> None:
+    class Broken:
+        async def call(self, method: str) -> object:
+            raise RemoteError("NoSuchMethod", "ping")
+
+    @contextlib.asynccontextmanager
+    async def connect(instance: Instance) -> AsyncIterator[Broken]:
+        yield Broken()
+
+    with pytest.raises(RemoteError):
+        await bench.until_up(connect, Instance.SYSTEM, 5)  # type: ignore[arg-type]
 
 
 def test_kvm_counters_sum_vcpus_and_skip_histograms() -> None:

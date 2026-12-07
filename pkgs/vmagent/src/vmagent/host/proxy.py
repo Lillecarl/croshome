@@ -35,6 +35,10 @@ PORTS: Final = {
 }
 # QEMU makes the port's socket at the VM's start; nothing announces it.
 RETRY: Final = 2.0
+# RemoteError kinds the proxy itself answers with: the guest's port is not
+# connected (VM down or booting), or it dropped while a call waited.
+UNAVAILABLE: Final = "Unavailable"
+DISCONNECTED: Final = "Disconnected"
 
 
 def socket_for(instance: Instance) -> str:
@@ -71,7 +75,7 @@ class Port:
             await client.send(
                 Reply(
                     request.id,
-                    error=RemoteError("Unavailable", f"{self.path} is not connected"),
+                    error=RemoteError(UNAVAILABLE, f"{self.path} is not connected"),
                 )
             )
             return
@@ -84,9 +88,7 @@ class Port:
                 )
         except (anyio.BrokenResourceError, anyio.ClosedResourceError, OSError) as e:
             self.pending.pop(port_id, None)
-            await client.send(
-                Reply(request.id, error=RemoteError("Unavailable", str(e)))
-            )
+            await client.send(Reply(request.id, error=RemoteError(UNAVAILABLE, str(e))))
 
     def forget(self, client: Client) -> None:
         for port_id in [i for i, (c, _) in self.pending.items() if c is client]:
@@ -102,7 +104,7 @@ class Port:
     async def fail_all(self, why: str) -> None:
         pending, self.pending = self.pending, {}
         for client, client_id in pending.values():
-            await client.send(Reply(client_id, error=RemoteError("Disconnected", why)))
+            await client.send(Reply(client_id, error=RemoteError(DISCONNECTED, why)))
 
     async def run(self) -> None:
         """Forever: hold the port's socket, reconnecting when it drops."""
