@@ -22,11 +22,6 @@ in
     };
   };
 
-  # binfmt still runs aarch64 binaries, but Nix no longer claims the platform:
-  # it built aarch64 under QEMU whenever dynhetz's slots were full, the FP4
-  # kernel among them, hours each.
-  boot.binfmt.addEmulatedSystemsToNixSandbox = false;
-
   nix = {
     distributedBuilds = true;
     buildMachines = [
