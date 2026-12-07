@@ -41,12 +41,14 @@
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # shitbox's desktop, run from tty2. Follows nixpkgs:
+    # shitbox's desktop, and fp4's cross-built session. Our fork's octopus:
+    # upstream main plus our lanes, the local engine build among them.
+    # Follows nixpkgs:
     # the compositor and engine load /run/opengl-driver with domicile's own
     # glibc, and its pinned nixpkgs (Sep 2026) fails its module's driver
     # check against ours. So it builds locally, not from its cache.
     domicile = {
-      url = "github:cprussin/domicile/release";
+      url = "github:Lillecarl/domicile/octopus";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     llm-agents = {

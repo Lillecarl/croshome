@@ -204,16 +204,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1794298771,
-        "narHash": "sha256-6zxKq5pw0M/vMwgxiBJKvncqWJ+ayOAHBhkXsFE+1d0=",
-        "owner": "cprussin",
+        "lastModified": 1796654655,
+        "narHash": "sha256-y1o+oi7Qh8Xch+kwAEiYBK9+UtBWFWcEx5JeU6xs+b4=",
+        "owner": "Lillecarl",
         "repo": "domicile",
-        "rev": "4be0576be9eaf97f55f749f127b96b8b78bd8875",
+        "rev": "a0d4804730565ef6c464021f46a3a4cf2056b3cd",
         "type": "github"
       },
       "original": {
-        "owner": "cprussin",
-        "ref": "release",
+        "owner": "Lillecarl",
+        "ref": "octopus",
         "repo": "domicile",
         "type": "github"
       }
