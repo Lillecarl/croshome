@@ -1,4 +1,4 @@
-# runix-agent profiles, for a host whose main Claude Code is runix-agent's
+# loadout profiles, for a host whose main Claude Code is loadout's
 # (dynhetz, shitbox): import this from the host's home.nix.
 # `claude` is the main Claude Code: flags mode, so login, history, memory and
 # ~/.claude.json stay in ~/.claude. croshome writes only ~/.claude/CLAUDE.md
@@ -13,7 +13,7 @@
   ...
 }:
 {
-  imports = [ (inputs.runix-agent.outPath + "/nix/home-manager.nix") ];
+  imports = [ (inputs.loadout.outPath + "/nix/home-manager.nix") ];
 
   # The `claude` profile brings its own claude-code, skills, plugins and
   # instructions, so croshome's claudeCode modules write nothing here.
@@ -33,7 +33,7 @@
   programs.loadout = {
     sharedModules = [
       {
-        imports = [ (inputs.runix-agent.outPath + "/examples/lillecarl/module.nix") ];
+        imports = [ (inputs.loadout.outPath + "/examples/lillecarl/module.nix") ];
         lillecarl = {
           enable = true;
           machine = {
@@ -57,7 +57,7 @@
 
     profiles.claude = {
       claude = {
-        # The overlay's latest release, as before, not runix-agent's pin.
+        # The overlay's latest release, as before, not loadout's pin.
         package = pkgs.claude-code;
         wrap.mode = "flags";
       };

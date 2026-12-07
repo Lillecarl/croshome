@@ -12,7 +12,7 @@
     (inputs.aid.outPath + "/nix/home-manager.nix")
     (inputs.mailfs.outPath + "/nix/hm-module.nix")
     ./aid-web.nix
-    ../../home/runix-agent.nix
+    ../../home/loadout.nix
     ./touchgate.nix
   ];
 

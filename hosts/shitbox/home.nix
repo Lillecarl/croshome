@@ -2,7 +2,7 @@
 {
   imports = [
     ../../home
-    ../../home/runix-agent.nix
+    ../../home/loadout.nix
     ./home
   ];
 

@@ -27,7 +27,7 @@ let
   };
   # CLAUDE_CONFIG_DIR unset reads ~/.claude.json; set, <dir>/.claude.json.
   # Every dir in claudeDirs is used both ways (dclaude sets it to ~/.claude).
-  # ~/.claude.json only while ~/.claude is managed here: a runix-agent profile
+  # ~/.claude.json only while ~/.claude is managed here: a loadout profile
   # brings vivarium through --mcp-config instead.
   userConfigs =
     lib.optional (lib.elem ".claude" claudeDirs) ".claude.json"

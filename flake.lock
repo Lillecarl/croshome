@@ -375,6 +375,22 @@
         "type": "github"
       }
     },
+    "loadout": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796658257,
+        "narHash": "sha256-jbuAjjNJCcjJXd7yv1zQ5BrCxlB/ZK2kpaMN1yUiWms=",
+        "ref": "refs/heads/main",
+        "rev": "b627514e1d6f98a17d62df4eb6a7f6a720323b5a",
+        "revCount": 121,
+        "type": "git",
+        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/loadout"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/loadout"
+      }
+    },
     "mailfs": {
       "flake": false,
       "locked": {
@@ -588,6 +604,7 @@
         "home-manager": "home-manager",
         "lanzaboote": "lanzaboote",
         "llm-agents": "llm-agents",
+        "loadout": "loadout",
         "mailfs": "mailfs",
         "mobile-nixos": "mobile-nixos",
         "nix-darwin": "nix-darwin",
@@ -600,26 +617,9 @@
         "pyproject-nix": "pyproject-nix",
         "pystemctl": "pystemctl",
         "pyterm": "pyterm",
-        "runix-agent": "runix-agent",
         "sops-nix": "sops-nix",
         "teamclaude": "teamclaude",
         "touchgate": "touchgate"
-      }
-    },
-    "runix-agent": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796657935,
-        "narHash": "sha256-ITGu1iQePGhhMIiXn+WKn0nLgT4o2Fbg2Gx4XxTJ0mY=",
-        "ref": "refs/heads/main",
-        "rev": "5cdb4a830cb753b6acdc0d7f11b97019f4a8476a",
-        "revCount": 119,
-        "type": "git",
-        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/runix-agent"
-      },
-      "original": {
-        "type": "git",
-        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/runix-agent"
       }
     },
     "sops-nix": {
