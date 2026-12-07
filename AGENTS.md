@@ -86,6 +86,38 @@ for kernel-required workloads. `vzrun` runs a command in the builder.
 touch either: it holds measured facts that are easy to get wrong, including the
 deadlock where fixing the guest needs a Linux builder to build the guest.
 
+## The Windows gaming VM on shitbox
+
+`qemuvm-win11.service` (system unit; `modules/nixos/qemuvm.nix`, `pkgs/qemuvm`,
+config `hosts/shitbox/vfio.nix`). Background: `docs/shitbox-gaming-vm.md`.
+
+- Stop/start as the user: `systemctl stop|start qemuvm-win11`. Unit has
+  `restartIfChanged = false`: a switch never touches a running VM; config
+  changes need a restart.
+- Variant config: `sudo -n /run/current-system/sw/bin/qemuvm variant set
+  <store json>` / `variant clear win11`; only while stopped. Variants:
+  `hosts/shitbox/bench/variants.nix` (`pynix build --file
+  ./hosts/shitbox/bench/variants.nix` → JSON of name → config). Base config
+  fails on 2 MiB hugepage fragmentation; start from `no-hugepages`.
+- `vmagent` CLI (`pkgs/vmagent`, `src/vmagent/host/cli.py`) talks to agents
+  in the guest over virtio-serial, through the `vmagent-proxy` user service
+  (`hosts/shitbox/home/vmagent.nix`). `--instance system` (SYSTEM, default) or
+  `user` (desktop of user `micro`):
+  - `ping`, `exec -- ARGV` (`--timeout`), `push LOCAL REMOTE`, `pull REMOTE LOCAL`
+  - `unlock` (PIN from `~/.config/vmagent/pin`, typed over QMP)
+  - user instance: `screenshot OUT.png --scale 2`, `click X Y --scale 2`,
+    `key K…`, `type TEXT`. Fullscreen games don't show in screenshots.
+  - `install`: deploys the agent bundle via qemu-ga; needed after every
+    guest-side change in `src/vmagent/guest/`. Check it with ping's uptime.
+  - `bench`: variant × suite matrix (`host/bench.py`,
+    `hosts/shitbox/bench/suite.json`; `cleanup` argv runs after each entry).
+- GPU state for domicile's dashboard: `vmagent-metrics` user service →
+  `$XDG_RUNTIME_DIR/domicile-metrics/vm-rtx3060/`.
+- User-instance exec runs via CreateProcessAsUser: no App Paths lookup, give
+  full paths (winget: `C:\Users\micro\AppData\Local\Microsoft\WindowsApps\winget.exe`).
+- Never leave a game running after a failed run: kill it via `exec`. A
+  passt `--pcap` once filled /run.
+
 ## Local overrides: `overrides.nix`
 
 Gitignored, machine-local. flake-compatish reads it on impure evaluation
