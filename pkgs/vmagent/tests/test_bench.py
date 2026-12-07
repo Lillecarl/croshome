@@ -126,6 +126,17 @@ async def test_matrix(guest: tuple[bench.Connect, list], tmp_path: Path) -> None
     }
 
 
+def grouped(agent: object) -> bench.Connect:
+    """A connect that, like client.connect, runs the call inside a task group."""
+
+    @contextlib.asynccontextmanager
+    async def connect(instance: Instance) -> AsyncIterator[object]:
+        async with anyio.create_task_group():
+            yield agent
+
+    return connect  # type: ignore[return-value]
+
+
 async def test_until_up_waits_through_proxy_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -139,11 +150,7 @@ async def test_until_up_waits_through_proxy_unavailable(
                 raise RemoteError(proxy.UNAVAILABLE, "not connected")
             return "pong"
 
-    @contextlib.asynccontextmanager
-    async def connect(instance: Instance) -> AsyncIterator[Booting]:
-        yield Booting()
-
-    assert await bench.until_up(connect, Instance.SYSTEM, 5) == "pong"  # type: ignore[arg-type]
+    assert await bench.until_up(grouped(Booting()), Instance.SYSTEM, 5) == "pong"  # type: ignore[arg-type]
     assert len(tries) == 3
 
 
@@ -152,12 +159,8 @@ async def test_until_up_raises_other_remote_errors() -> None:
         async def call(self, method: str) -> object:
             raise RemoteError("NoSuchMethod", "ping")
 
-    @contextlib.asynccontextmanager
-    async def connect(instance: Instance) -> AsyncIterator[Broken]:
-        yield Broken()
-
-    with pytest.raises(RemoteError):
-        await bench.until_up(connect, Instance.SYSTEM, 5)  # type: ignore[arg-type]
+    with pytest.RaisesGroup(RemoteError, flatten_subgroups=True):
+        await bench.until_up(grouped(Broken()), Instance.SYSTEM, 5)  # type: ignore[arg-type]
 
 
 def test_kvm_counters_sum_vcpus_and_skip_histograms() -> None:

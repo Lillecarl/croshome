@@ -178,18 +178,27 @@ async def _connect(instance: Instance) -> AsyncIterator[Client]:
         yield agent
 
 
+def leaves(group: BaseExceptionGroup[RemoteError]) -> list[RemoteError]:
+    return [
+        e
+        for sub in group.exceptions
+        for e in (leaves(sub) if isinstance(sub, BaseExceptionGroup) else [sub])
+    ]
+
+
 async def until_up(connect: Connect, instance: Instance, limit: float) -> object:
     """The agent's ping, once it answers."""
     with anyio.fail_after(limit):
         while True:
+            # except*: client.connect's task group wraps what the call raises.
             try:
                 async with connect(instance) as agent:
                     with anyio.move_on_after(PING_TRY):
                         return await agent.call("ping")
-            except OSError, ConnectionError:
+            except* OSError, ConnectionError:
                 pass
-            except RemoteError as e:
-                if e.kind not in NOT_UP:
+            except* RemoteError as group:
+                if any(e.kind not in NOT_UP for e in leaves(group)):
                     raise
             await anyio.sleep(PING_GAP)
 
