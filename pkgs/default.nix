@@ -165,6 +165,8 @@ in
 
   pyfan = final.python314.pkgs.callPackage ./pyfan { };
 
+  deskmetrics = final.python314.pkgs.callPackage ./deskmetrics { };
+
   playlist-archiver = final.python314.pkgs.callPackage ./playlist-archiver { };
 
   qemuvm = final.python314.pkgs.callPackage ./qemuvm { };
