@@ -4,7 +4,7 @@
 # Two things must not break: the disk (./hardware.nix) and the graphical
 # session (./desktop.nix, ./domicile.nix, ./home). ./check-contract diffs both
 # against a reference before anything is activated.
-{ lib, ... }:
+{ lib, pkgs, ... }:
 {
   imports = [
     ../../profiles/nixos/base.nix
@@ -40,6 +40,9 @@
       ];
     };
     home-manager.users.lillecarl = import ./home.nix;
+
+    # adb and fastboot for the Fairphone (hosts/fp4). systemd grants USB access.
+    environment.systemPackages = [ pkgs.android-tools ];
 
     # A desktop, not a model server.
     services.ollama.enable = lib.mkForce false;
