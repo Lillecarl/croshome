@@ -203,6 +203,8 @@ in
       after = [ "graphical-session.target" ];
       partOf = [ "graphical-session.target" ];
       wantedBy = [ "graphical-session.target" ];
+      # Every user gets the unit; the greeter's desk must not hold Android.
+      unitConfig.ConditionUser = defaultUserName;
       serviceConfig = {
         ExecStart = "${pkgs.waydroid}/bin/waydroid session start";
         Restart = "on-failure";
@@ -221,6 +223,21 @@ in
       };
       script = ''
         ${pkgs.waydroid}/bin/waydroid init -s GAPPS -f
+      '';
+    };
+
+    # The phone shell's Back/Home/Recents bar replaces Android's own:
+    # qemu.hw.mainkeys=1 hides it. Waydroid copies waydroid.cfg's
+    # [properties] into waydroid_base.prop only on init or upgrade.
+    systemd.services.waydroid-properties = {
+      description = "Apply Waydroid's Android properties";
+      before = [ "waydroid-container.service" ];
+      requiredBy = [ "waydroid-container.service" ];
+      unitConfig.ConditionPathExists = "/var/lib/waydroid/waydroid.cfg";
+      serviceConfig.Type = "oneshot";
+      script = ''
+        ${lib.getExe pkgs.crudini} --set /var/lib/waydroid/waydroid.cfg properties qemu.hw.mainkeys 1
+        ${pkgs.waydroid}/bin/waydroid upgrade --offline
       '';
     };
 
