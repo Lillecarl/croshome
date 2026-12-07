@@ -89,7 +89,6 @@ class Land(pyjj.Workflow):
 
 
 def _land_plain(repo: pyjj.Repo, onto: str) -> int:
-    trunk = _quote(onto)
     plan = _plan(repo, onto, "none()")
     if isinstance(plan, int):
         return plan
@@ -98,16 +97,19 @@ def _land_plain(repo: pyjj.Repo, onto: str) -> int:
         print(f"Nothing to land: @ is already on {onto}.")
         return 0
     try:
-        with repo.atomic(f"land onto {onto}") as block:
+        with repo.transaction(f"land onto {onto}") as tx:
             if rewrites:
-                _rebase(block, repo, trunk)
-            head = block.bookmark(onto, "@-") if stack else None
+                _rebase(tx, onto)
+            if stack:
+                tx.bookmarks[onto] = "@-"
     except pyjj.ConflictError as e:
         return _conflict(onto, e)
-    if head is None:
+    if not stack:
         print(f"Nothing to land; @ is now on {onto}.")
     else:
-        print(f"Landed {_count(stack)}; {onto} is now at {_short(head)}.")
+        print(
+            f"Landed {_count(stack)}; {onto} is now at {_short(repo.bookmarks[onto].target)}."
+        )
     return 0
 
 
@@ -115,18 +117,18 @@ def _land_generated(
     repo: pyjj.Repo, onto: str, generated: str, generate: str
 ) -> int | None:
     """One pass. None: trunk moved while the command ran; go again."""
-    trunk = _quote(onto)
+    trunk = pyjj.bookmark(onto)
     plan = _plan(repo, onto, generated)
     if isinstance(plan, int):
         return plan
     _stack, rewrites = plan
-    stale = repo.revset(f"({trunk}..@-) & ({generated})")
+    stale = repo.revs("@-").since(trunk) & generated
     if rewrites or stale:
         try:
-            with repo.atomic(f"land onto {onto}: rebase") as block:
+            with repo.transaction(f"land onto {onto}: rebase") as tx:
                 if stale:
-                    block.abandon(stale)
-                _rebase(block, repo, trunk)
+                    tx.abandon(stale)
+                _rebase(tx, onto)
         except pyjj.ConflictError as e:
             return _conflict(onto, e)
     done = subprocess.run(
@@ -138,17 +140,19 @@ def _land_generated(
             f"onto {onto}, and {onto} has not moved. Fix it and land again."
         )
     repo.reload().snapshot()
-    if not repo.revset("@ & empty()"):
+    if not repo.working_copy.is_empty:
         return _fail(f"`{generate}` left changes in @; commit or drop them, then land.")
-    if repo.revset(f"{trunk} ~ ::@-"):
+    if repo.revs(trunk) - repo.revs("@-").ancestors():
         return None
-    stack = repo.revset(f"{trunk}..@-")
+    stack = repo.revs("@-").since(trunk).list()
     if not stack:
         print(f"Nothing to land; @ is on {onto}.")
         return 0
-    with repo.atomic(f"land onto {onto}") as block:
-        head = block.bookmark(onto, "@-")
-    print(f"Landed {_count(stack)}; {onto} is now at {_short(head)}.")
+    with repo.transaction(f"land onto {onto}") as tx:
+        tx.bookmarks[onto] = "@-"
+    print(
+        f"Landed {_count(stack)}; {onto} is now at {_short(repo.bookmarks[onto].target)}."
+    )
     return 0
 
 
@@ -156,46 +160,45 @@ def _plan(
     repo: pyjj.Repo, onto: str, generated: str
 ) -> tuple[list[pyjj.Commit], bool] | int:
     """The commits to land and whether the stack must move, or an exit code."""
-    trunk = _quote(onto)
+    trunk = pyjj.bookmark(onto)
     repo.snapshot()
-    if not repo.revset(f"bookmarks(exact:{trunk})"):
+    if onto not in repo.bookmarks:
         return _fail(f"No such bookmark: {onto}")
-    if not repo.revset("@ & empty()"):
+    if not repo.working_copy.is_empty:
         return _fail(
             "The working copy has changes. Commit them first "
             "(`pyjj commit -m ...`), then land."
         )
-    if repo.revset(f"{trunk} & conflicts()"):
+    if repo.revs(trunk & "conflicts()"):
         return _fail(f"{onto} itself is conflicted; resolve it first.")
-    stack = repo.revset(f"{trunk}..@-")
-    for commit in repo.revset(f"({trunk}..@-) ~ ({generated})"):
+    work = repo.revs("@-").since(trunk)
+    for commit in work - generated:
         if not commit.description.strip():
             return _fail(
                 f"Commit {_short(commit)} has no description; "
                 "describe it before landing."
             )
-    on_trunk = repo.revset(trunk)[0].id
+    tip = repo.bookmarks[onto].target
     rewrites = any(
-        root.parent_ids != [on_trunk] for root in repo.revset(f"roots({trunk}..@)")
-    ) or bool(repo.revset(f"({trunk}..@-) & ({generated})"))
+        root.parents != (tip,) for root in repo.revs("@").since(trunk).roots()
+    ) or bool(work & generated)
     # A rewrite under another workspace's `@` leaves it stale, and its
     # unsaved edits end up in a divergent orphan.
-    shared = repo.revset(f"({trunk}..@-) & ::(working_copies() ~ @)")
+    shared = work & pyjj.Revset("working_copies() ~ @").ancestors()
     if rewrites and shared:
         return _fail(
-            f"Commit {_short(shared[0])} is under another "
-            "workspace's working copy; rebasing it would leave "
-            "that workspace stale."
+            f"Commit {_short(shared.list()[0])} "
+            "is under another workspace's working copy; rebasing it would "
+            "leave that workspace stale."
         )
-    return stack, rewrites
+    return work.list(), rewrites
 
 
-def _rebase(block: pyjj.Atomic, repo: pyjj.Repo, trunk: str) -> None:
+def _rebase(tx: pyjj.Transaction, onto: str) -> None:
     """`jj rebase -b @ -d trunk`, asked of the block: an abandon earlier
     in it rewrote the roots. Every root moves, so a side branch merged
     into the stack comes along."""
-    roots = block.transaction.revset(repo.settings, f"roots({trunk}..@)")
-    block.rebase([r.hex() for r in roots], destination=trunk, whole_branch=True)
+    tx.rebase(branch="@", onto=pyjj.bookmark(onto))
 
 
 @contextlib.contextmanager
@@ -217,18 +220,12 @@ def _conflict(onto: str, error: pyjj.ConflictError) -> int:
     )
 
 
-def _quote(name: str) -> str:
-    """A bookmark name as a revset string literal."""
-    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def _count(stack: list[pyjj.Commit]) -> str:
     return f"{len(stack)} commit{'' if len(stack) == 1 else 's'}"
 
 
 def _short(commit: pyjj.Commit) -> str:
-    first = commit.description.splitlines()[0] if commit.description else ""
-    return f"{commit.change_id.reverse_hex()[:12]} {first}".rstrip()
+    return f"{commit.change_id.short(12)} {commit.subject}".rstrip()
 
 
 def _fail(message: str) -> int:
