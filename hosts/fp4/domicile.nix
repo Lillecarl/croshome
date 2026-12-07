@@ -43,7 +43,14 @@ in
   services.domicile-greeter = {
     enable = true;
     shell = ./domicile-greeter.js;
-    settings = desk;
+    # The login is a 4-digit PIN: the keyboard opens on the number pad,
+    # and the fourth digit logs in.
+    settings = desk // {
+      shell_options = {
+        pinPad = true;
+        pinLength = 4;
+      };
+    };
     command = [
       (lib.getExe' config.programs.domicile.package "domicile")
       "${./domicile-shell.js}"

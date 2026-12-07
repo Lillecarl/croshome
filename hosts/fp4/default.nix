@@ -190,6 +190,13 @@ in
     # exposes it to apps (Marble) over D-Bus.
     services.geoclue2.enable = true;
 
+    # The shell's icons are Nerd Font glyphs, and the lock and greeter
+    # name Hack Nerd Font; the desktops get both through home-manager.
+    fonts.packages = [
+      pkgs.nerd-fonts.hack
+      pkgs.noto-fonts-color-emoji
+    ];
+
     # Waydroid (GAPPS): container service from the NixOS module,
     # image download + session automated below. No kernel changes
     # needed: binder/binderfs/PSI already in the FP4 kernel.
