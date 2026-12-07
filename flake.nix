@@ -187,7 +187,7 @@
     };
 
     # Agent configuration with the Nix module system. Only
-    # ./hosts/dynhetz/runix-agent.nix reads it, so other hosts never fetch it.
+    # ./home/runix-agent.nix reads it, so hosts that skip it never fetch it.
     # SSH, because the repository is private on Dynamist's GitLab: locking or
     # updating this input needs a key that GitLab accepts.
     runix-agent = {

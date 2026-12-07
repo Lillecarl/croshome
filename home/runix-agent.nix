@@ -48,10 +48,7 @@
           pyjj.src = inputs.pyjj;
           pymux.src = inputs.pyterm;
           teamclaude.enable = true;
-        };
-        pyharvest = {
-          enable = true;
-          envFile = config.croshome.userSecrets.harvest-env.path;
+          pyharvest.envFile = config.croshome.userSecrets.harvest-env.path;
         };
       }
     ];
