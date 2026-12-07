@@ -44,6 +44,7 @@ in
       initialPassword = "1234";
       extraGroups = [
         "dialout"
+        "feedbackd"
         "networkmanager"
         "video"
         "wheel"
@@ -53,10 +54,32 @@ in
       ];
     };
 
-    mobile.plasma-mobile = {
-      enable = true;
-      user = defaultUserName;
+    # Domicile is the desktop (./domicile.nix). This is the phone's
+    # plumbing, which mobile.plasma-mobile set before domicile replaced it.
+    mobile.beautification = {
+      silentBoot = lib.mkDefault true;
+      splash = lib.mkDefault true;
     };
+    hardware.bluetooth.enable = true;
+    networking.networkmanager.enable = true;
+    networking.wireless.enable = lib.mkDefault false;
+    networking.modemmanager.enable = true;
+    services.pipewire.enable = lib.mkDefault true;
+    services.pulseaudio.enable = lib.mkDefault false;
+    powerManagement.enable = true;
+    services.upower.enable = true;
+    services.libinput.enable = true;
+    # Haptics; feedbackd keeps its profile in GSettings, which needs dconf.
+    programs.feedbackd.enable = true;
+    programs.dconf.enable = true;
+    # Call audio routing, D-Bus activated.
+    services.dbus.packages = [ pkgs.callaudiod ];
+    # alsa-lib's compiled-in ucm2 dir is its own store path, so the device
+    # port's Fairphone/fp4 profile is invisible and PipeWire falls back to
+    # Dummy Output without this.
+    environment.sessionVariables.ALSA_CONFIG_UCM2 = "/run/current-system/sw/share/alsa/ucm2";
+    # The UCM profiles live under /share.
+    environment.pathsToLink = [ "/share" ];
 
     # Stage-2 device firmware (modem, wifi, venus, adreno zap shader).
     # Without the zap blob the GPU fails hw init and kwin has no EGL.
@@ -173,7 +196,7 @@ in
     # (~1.5GB over wifi) on first boot, no-ops after. `-f` avoids
     # the interactive prompt; requires network (wifi/NM online).
     systemd.user.services.waydroid-session = {
-      description = "Waydroid session for the Plasma Mobile compositor";
+      description = "Waydroid session";
       after = [ "graphical-session.target" ];
       partOf = [ "graphical-session.target" ];
       wantedBy = [ "graphical-session.target" ];
