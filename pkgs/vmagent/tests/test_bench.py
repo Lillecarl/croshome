@@ -52,6 +52,9 @@ class Agent:
             return {"stdout": "RTX 3060, 560.94\n", "exitCode": 0}
         if argv[0] == "fail":
             return {"stdout": "", "exitCode": 3}
+        if argv[0] == "boom":
+            msg = "guest went away"
+            raise ConnectionError(msg)
         return {"stdout": "ok", "exitCode": 0}
 
     async def push(self, local: anyio.Path, remote: str) -> int:
@@ -152,6 +155,31 @@ async def test_pushes_suite_files_into_the_run_dir(
     run = next(argv for _, argv in log if argv[0] == "x")
     assert push[1] == "/suite/bench/cs2.ps1"
     assert push[2] == run[1]
+
+
+async def test_cleanup_runs_after_every_run(
+    guest: tuple[bench.Connect, list], tmp_path: Path
+) -> None:
+    connect, log = guest
+    config = tmp_path / "cfg.json"
+    config.write_text(json.dumps({"qemu": ["q"]}))
+    suite = [
+        bench.Benchmark(name=name, argv=[name], cleanup=["kill", "{dir}"])
+        for name in ("ok", "boom")
+    ]
+    runs = await bench.matrix(
+        {"a": str(config)},
+        suite,
+        anyio.Path(tmp_path / "o"),
+        settle=0,
+        host=Host(),
+        connect=connect,
+    )
+    assert runs[1].error == "guest went away"
+    ran = [argv[0] for _, argv in log if argv[0] in {"ok", "boom", "kill"}]
+    assert ran == ["ok", "kill", "boom", "kill"]
+    kill = next(argv for _, argv in log if argv[0] == "kill")
+    assert kill[1].endswith("\\ok")
 
 
 async def test_boots_interleave(

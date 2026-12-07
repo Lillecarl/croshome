@@ -63,7 +63,12 @@ class Benchmark(BaseModel):
     # Relative to the suite file.
     push: list[str] = Field(default_factory=list)
     instance: Instance = Instance.USER
+    # Runs after argv however it ended, on the same agent. A killed run
+    # once left cs2.exe at full GPU load (2026-12-07).
+    cleanup: list[str] = Field(default_factory=list)
 
+
+CLEANUP_LIMIT: Final = 60.0
 
 SUITE: Final = TypeAdapter(list[Benchmark])
 
@@ -180,6 +185,18 @@ def expand(text: str, guest_dir: str) -> str:
     return text.replace("{dir}", guest_dir)
 
 
+async def _cleanup(agent: Client, bench: Benchmark, guest_dir: str) -> None:
+    if not bench.cleanup:
+        return
+    with anyio.CancelScope(shield=True):
+        try:
+            await _exec(
+                agent, [expand(a, guest_dir) for a in bench.cleanup], CLEANUP_LIMIT
+            )
+        except Exception:
+            log.exception("%s: cleanup failed", bench.name)
+
+
 async def run_benchmark(
     connect: Connect,
     bench: Benchmark,
@@ -203,6 +220,8 @@ async def run_benchmark(
             return Run(
                 variant, boot, bench.name, None, time.monotonic() - began, str(e)
             )
+        finally:
+            await _cleanup(agent, bench, guest_dir)
         seconds = time.monotonic() - began
         await (out / f"{bench.name}.json").write_text(json.dumps(answer, indent=1))
         pulled = []
