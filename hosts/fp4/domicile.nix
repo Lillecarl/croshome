@@ -16,6 +16,12 @@ let
   # A touchscreen is no pointer input, so the pointer hides a second after
   # the desk starts and stays hidden until a mouse moves.
   desk.theme.cursor_hide_after_ms = 1000;
+  # The login and the lock are a 4-digit PIN: a number pad, and the fourth
+  # digit submits. The greeter and the phone shell read the same options.
+  desk.shell_options = {
+    pinPad = true;
+    pinLength = 4;
+  };
   desk.output.profiles = [
     {
       name = "phone";
@@ -43,14 +49,7 @@ in
   services.domicile-greeter = {
     enable = true;
     shell = ./domicile-greeter.js;
-    # The login is a 4-digit PIN: the keyboard opens on the number pad,
-    # and the fourth digit logs in.
-    settings = desk // {
-      shell_options = {
-        pinPad = true;
-        pinLength = 4;
-      };
-    };
+    settings = desk;
     command = [
       (lib.getExe' config.programs.domicile.package "domicile")
       "${./domicile-shell.js}"
