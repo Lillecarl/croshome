@@ -10,6 +10,24 @@
 # Curried because Mobile NixOS passes no specialArgs; ../../default.nix calls it.
 { domicile }:
 { config, lib, ... }:
+let
+  # The panel is 1080x2340 at about 410 dpi; Android draws it at 2.625. At
+  # 2.5 the desk is 432x936, the size phone UIs are made for.
+  # A touchscreen is no pointer input, so the pointer hides a second after
+  # the desk starts and stays hidden until a mouse moves.
+  desk.theme.cursor_hide_after_ms = 1000;
+  desk.output.profiles = [
+    {
+      name = "phone";
+      displays = [
+        {
+          display = "DSI-1";
+          scale = 2.5;
+        }
+      ];
+    }
+  ];
+in
 {
   imports = [
     domicile.nixosModules.default
@@ -25,11 +43,24 @@
   services.domicile-greeter = {
     enable = true;
     shell = ./domicile-greeter.js;
+    settings = desk;
     command = [
       (lib.getExe' config.programs.domicile.package "domicile")
       "${./domicile-shell.js}"
+      "--config"
+      "/etc/domicile/phone.json"
     ];
     username = "lillecarl";
+  };
+
+  environment.etc."domicile/phone.json".text = builtins.toJSON desk;
+
+  # logind powered the phone off on a press. Domicile does not hear the key
+  # yet (the engine lists the PMIC's key as "other"), so a press locks the
+  # desk through logind, and a long press powers off.
+  services.logind.settings.Login = {
+    HandlePowerKey = "lock";
+    HandlePowerKeyLongPress = "poweroff";
   };
 
   users.users.lillecarl.extraGroups = [ "domicile" ];
