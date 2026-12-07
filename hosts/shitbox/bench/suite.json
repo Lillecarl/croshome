@@ -16,5 +16,13 @@
     "argv": ["winsat.exe", "diskformal", "-xml", "{dir}\\disk.xml"],
     "timeout": 900,
     "pull": ["{dir}\\disk.xml"]
+  },
+  {
+    "name": "cs2-dust2",
+    "argv": ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{dir}\\cs2.ps1", "-Out", "{dir}"],
+    "push": ["cs2.ps1"],
+    "timeout": 900,
+    "pull": ["{dir}\\console.log", "{dir}\\presentmon.csv"],
+    "cleanup": ["taskkill.exe", "/F", "/IM", "cs2.exe", "/IM", "PresentMon.exe"]
   }
 ]
