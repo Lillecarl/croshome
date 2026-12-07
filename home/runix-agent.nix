@@ -30,7 +30,7 @@
   # HARVEST_TOKEN and HARVEST_ACCOUNT, as a dotenv file, for pyharvest's MCP server.
   croshome.userSecrets.harvest-env = { };
 
-  programs.runix-agent = {
+  programs.loadout = {
     sharedModules = [
       {
         imports = [ (inputs.runix-agent.outPath + "/examples/lillecarl/module.nix") ];
