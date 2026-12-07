@@ -4,6 +4,20 @@
 { pkgs, inputs, ... }:
 {
   programs.agentPython.enable = true;
+  # mitmproxy 12.3.1 requires aioquic ==1.2.0, and nixpkgs marks it broken
+  # against its 1.3.0. Drop this once a mitmproxy release takes 1.3.
+  programs.agentPython.python = pkgs.python3.override {
+    packageOverrides = _: super: {
+      aioquic = super.aioquic.overridePythonAttrs rec {
+        version = "1.2.0";
+        src = pkgs.fetchPypi {
+          pname = "aioquic";
+          inherit version;
+          hash = "sha256-+RJjuz9xlIxciRW01Q7jcABPIKQW9n+rPcyQVWx+cZk=";
+        };
+      };
+    };
+  };
   programs.agentPython.packages =
     ps: with ps; [
       anyio
