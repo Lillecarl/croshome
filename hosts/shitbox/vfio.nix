@@ -212,6 +212,8 @@ in
     ++ device (rootPort 4 19 3)
     ++ device (rootPort 5 20 4)
     ++ device (rootPort 6 21 5)
+    # Free: no virtio-balloon. VFIO pins all guest RAM, so a balloon cannot
+    # reclaim any, and Looking Glass's docs report VFIO slowdowns from it.
     ++ device (rootPort 7 14 6)
     ++ device (rootPort 8 15 7)
     ++ device {
@@ -280,12 +282,6 @@ in
       bus = "ide.1";
       id = "sata0-0-1";
       drive = "cd0";
-    }
-    ++ device {
-      driver = "virtio-balloon-pci";
-      id = "balloon0";
-      bus = "pci.7";
-      addr = "0x0";
     }
     ++ device {
       driver = "tpm-crb";
