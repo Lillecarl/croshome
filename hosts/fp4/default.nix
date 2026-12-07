@@ -34,6 +34,9 @@ in
             ./patches/libssc-return-the-error-when-open-or-close-fails.patch
           ];
         });
+        waydroid = prev.waydroid.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./patches/waydroid-hide-the-host-boot-mode.patch ];
+        });
       })
     ];
 
@@ -200,7 +203,6 @@ in
       after = [ "graphical-session.target" ];
       partOf = [ "graphical-session.target" ];
       wantedBy = [ "graphical-session.target" ];
-      environment.WAYLAND_DISPLAY = "wayland-0";
       serviceConfig = {
         ExecStart = "${pkgs.waydroid}/bin/waydroid session start";
         Restart = "on-failure";

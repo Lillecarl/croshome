@@ -1,0 +1,29 @@
+From: Waydroid container on a phone that boots on a charger
+Subject: lxc: hide the host's androidboot.mode from the container
+
+Android's init skips late-init when ro.boot.mode is charger, and the
+container reads the host's /proc/cmdline.
+
+---
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -210,6 +210,19 @@
+         raise OSError("Failed to bind userdata")
+ 
+     lxc_path = tools.config.defaults["lxc"] + "/waydroid"
++
++    # Android's init reads androidboot.* from /proc/cmdline, which the
++    # container shares with the host. A phone that boots on a charger gets
++    # androidboot.mode=charger, and init then skips late-init: no zygote.
++    with open("/proc/cmdline") as f:
++        cmdline = " ".join(word for word in f.read().split()
++                           if not word.startswith("androidboot.mode="))
++    container_cmdline = lxc_path + "/cmdline"
++    with open(container_cmdline, "w") as f:
++        f.write(cmdline + "\n")
++    # Not read-only: first-stage init aborts when its chmod of /proc/cmdline fails.
++    add_node_entry(nodes, container_cmdline, "proc/cmdline", "none", "bind 0 0", check=False)
++
+     config_nodes_tmp_path = args.work + "/config_session"
+     with open(config_nodes_tmp_path, "w") as f:
+         f.writelines(node + "\n" for node in nodes)
