@@ -21,6 +21,7 @@
     ./priority.nix
     ./metrics.nix
     ./dynhetz.nix
+    ./pynixd.nix
   ];
 
   config = {
