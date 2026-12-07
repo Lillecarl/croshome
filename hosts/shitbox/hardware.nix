@@ -6,9 +6,10 @@
 #
 #   USB stick  ESP, partlabel USBEFI2, mounted on /boot
 #   2x SSD     mdraid1 "root" -> LUKS "crypted" -> LVM vg "pool"
-#              pool/nixos  btrfs, subvolumes rootfs /home /nix /var /srv
+#              pool/nixos  btrfs, subvolumes rootfs /home /nix /var
 #              pool/swap   swap
-#              thin pools  VM disks, not mounted here
+#              pool/srv    btrfs, /srv: a thin LV in pool/thin_pool
+#              pool/bigthin  thin pool, the Windows VM's disk
 #
 # The initrd unlocks LUKS, at the console or over SSH on :2222. ./contract.nix pins every value that matters
 # here, checked with ./check-contract before activating a change.
@@ -37,7 +38,13 @@ in
     "/home" = subvol "/home" [ "compress=zstd" ];
     "/nix" = subvol "/nix" [ "compress=zstd" ];
     "/var" = subvol "/var" [ "defaults" ];
-    "/srv" = subvol "/srv" [ "defaults" ];
+    # Build caches (domicile's engine tree, cargo's build directories) on a
+    # volume of their own, so they cannot fill the pool / and /nix share.
+    "/srv" = {
+      device = "/dev/pool/srv";
+      fsType = "btrfs";
+      options = [ "noatime" ];
+    };
     "/boot" = {
       device = "/dev/disk/by-partlabel/USBEFI2";
       fsType = "vfat";

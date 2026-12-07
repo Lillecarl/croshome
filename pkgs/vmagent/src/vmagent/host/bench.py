@@ -89,6 +89,32 @@ class Host(Protocol):
     async def use(self, config: str | None) -> None: ...
     async def start(self) -> None: ...
     async def unlock(self) -> None: ...
+    async def stats(self) -> dict[str, int]: ...
+
+
+def kvm_counters(vm: object, vcpus: object) -> dict[str, int]:
+    """KVM's counters from QMP query-stats: VM-wide ones as they are, per-vCPU ones summed.
+
+    With AVIC active, interrupts skip KVM's injection path, so
+    irq_injections and exits show whether it works.
+    """
+    out: dict[str, int] = {}
+    for provider in [*_providers(vm), *_providers(vcpus)]:
+        for stat in provider.get("stats", []):
+            name, value = stat.get("name"), stat.get("value")
+            if isinstance(name, str) and type(value) is int:
+                out[name] = out.get(name, 0) + value
+    return out
+
+
+def _providers(answer: object) -> list[dict[str, list[dict[str, object]]]]:
+    # query-stats answers [{"provider": "kvm", "stats": [{"name", "value"}]}],
+    # one entry per vCPU for target=vcpu; histograms carry list values.
+    return answer if isinstance(answer, list) else []  # type: ignore[return-value]
+
+
+def delta(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
+    return {k: v - before.get(k, 0) for k, v in after.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +150,13 @@ class Systemd:
             qmp.connect(unlock.QMP) as vm,
         ):
             await unlock.unlock(agent, vm, pin)
+
+    async def stats(self) -> dict[str, int]:
+        async with qmp.connect(unlock.QMP) as vm:
+            return kvm_counters(
+                await vm.execute("query-stats", {"target": "vm"}),
+                await vm.execute("query-stats", {"target": "vcpu"}),
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,6 +319,7 @@ async def matrix(
                 await anyio.sleep(settle)
                 for bench in suite:
                     log.info("%s boot %d: %s", name, n, bench.name)
+                    before = await host.stats()
                     run = await run_benchmark(
                         connect,
                         bench,
@@ -293,6 +327,12 @@ async def matrix(
                         boot=n,
                         out=here,
                         tag=f"{stamp}-{name}-{n}",
+                    )
+                    after = await host.stats()
+                    # pages_* are levels, not counters: keep `after` too.
+                    kvm = {"delta": delta(before, after), "after": after}
+                    await (here / f"{bench.name}.kvm.json").write_text(
+                        json.dumps(kvm, indent=1)
                     )
                     runs.append(run)
                     async with await anyio.open_file(out / "results.jsonl", "a") as f:

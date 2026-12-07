@@ -20,6 +20,7 @@ pytestmark = pytest.mark.anyio
 class Host:
     def __init__(self) -> None:
         self.steps: list[str] = []
+        self.exits = 0
 
     async def stop(self) -> None:
         self.steps.append("stop")
@@ -32,6 +33,10 @@ class Host:
 
     async def unlock(self) -> None:
         self.steps.append("unlock")
+
+    async def stats(self) -> dict[str, int]:
+        self.exits += 10
+        return {"exits": self.exits, "pages_2m": 7}
 
 
 class Agent:
@@ -113,6 +118,27 @@ async def test_matrix(guest: tuple[bench.Connect, list], tmp_path: Path) -> None
     assert pulled.endswith("\\mem\\mem.xml")
     lines = (await (out / "results.jsonl").read_text()).splitlines()
     assert len(lines) == 4
+    kvm = json.loads(await (out / "a" / "boot-0" / "mem.kvm.json").read_text())
+    assert kvm == {
+        "delta": {"exits": 10, "pages_2m": 0},
+        "after": {"exits": 20, "pages_2m": 7},
+    }
+
+
+def test_kvm_counters_sum_vcpus_and_skip_histograms() -> None:
+    vm = [{"provider": "kvm", "stats": [{"name": "pages_2m", "value": 5}]}]
+    vcpus = [
+        {
+            "provider": "kvm",
+            "stats": [
+                {"name": "exits", "value": 3},
+                {"name": "halt_wait_hist", "value": [1, 2]},
+                {"name": "guest_mode", "value": True},
+            ],
+        },
+        {"provider": "kvm", "stats": [{"name": "exits", "value": 4}]},
+    ]
+    assert bench.kvm_counters(vm, vcpus) == {"pages_2m": 5, "exits": 7}
 
 
 async def test_ends_on_own_config_after_a_failure(
