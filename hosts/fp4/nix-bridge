@@ -1,0 +1,116 @@
+#!/usr/bin/env agent-python
+"""The FP4's nix daemon on stdio, over adb, for Nix's ssh-ng stores:
+
+    nix copy --to 'ssh-ng://localhost?remote-program=hosts/fp4/nix-bridge' PATH...
+    nix store info --store 'ssh-ng://localhost?remote-program=hosts/fp4/nix-bridge'
+
+For `localhost`, Nix starts the program itself, no ssh, and speaks the daemon
+protocol on its stdio; it appends `--stdio`, which this ignores. adbd runs as
+root, so the phone's daemon trusts the connection. `ANDROID_SERIAL` picks the
+phone when adb sees more than one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from typing import TYPE_CHECKING, Final
+
+import anyio
+
+if TYPE_CHECKING:
+    from anyio.abc import SocketStream
+
+DAEMON_SOCKET: Final = "/nix/var/nix/daemon-socket/socket"
+CHUNK: Final = 1 << 16
+
+
+class BridgeError(Exception):
+    pass
+
+
+async def _adb(*args: str) -> str:
+    result = await anyio.run_process(["adb", *args], check=False)
+    if result.returncode != 0:
+        detail = result.stderr.decode(errors="replace").strip()
+        raise BridgeError(f"adb {' '.join(args)}: {detail}")
+    return result.stdout.decode().strip()
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
+
+
+async def _stdin_to(stream: SocketStream) -> None:
+    # A blocking read in a thread: stdin is whatever pipe Nix gave, and anyio
+    # has no async reader for an inherited fd. Abandoned on cancel, as the
+    # read only returns when Nix writes or closes.
+    while chunk := await anyio.to_thread.run_sync(
+        os.read, 0, CHUNK, abandon_on_cancel=True
+    ):
+        await stream.send(chunk)
+    await stream.send_eof()
+
+
+async def _to_stdout(stream: SocketStream) -> None:
+    async for chunk in stream:
+        await anyio.to_thread.run_sync(_write_all, 1, chunk)
+
+
+def existing_port(listing: str, serial: str, target: str) -> int | None:
+    """The local port of `adb forward --list` already forwarding to target."""
+    for line in listing.splitlines():
+        match line.split():
+            case [owner, local, remote] if owner == serial and remote == target:
+                return int(local.removeprefix("tcp:"))
+            case _:
+                pass
+    return None
+
+
+async def _port(socket: str) -> int:
+    """One forward per phone, kept between connections: Nix ends this program
+    with a signal, so a forward made per connection would never be removed."""
+    target = f"localfilesystem:{socket}"
+    serial = await _adb("get-serialno")
+    port = existing_port(await _adb("forward", "--list"), serial, target)
+    if port is None:
+        # tcp:0: adb picks a free port.
+        port = int(await _adb("forward", "tcp:0", target))
+    return port
+
+
+async def _bridge(socket: str) -> None:
+    port = await _port(socket)
+    async with (
+        await anyio.connect_tcp("127.0.0.1", port) as stream,
+        anyio.create_task_group() as group,
+    ):
+        group.start_soon(_stdin_to, stream)
+        # The daemon closing ends the session, whatever stdin still does.
+        await _to_stdout(stream)
+        group.cancel_scope.cancel()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--socket", default=DAEMON_SOCKET, help="the daemon socket on the phone"
+    )
+    # Nix appends --stdio to the remote program; anything else is a mistake.
+    parser.add_argument("--stdio", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    try:
+        anyio.run(_bridge, args.socket)
+    except (BridgeError, OSError) as error:
+        print(f"nix-bridge: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

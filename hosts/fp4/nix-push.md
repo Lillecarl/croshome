@@ -5,6 +5,16 @@ socket (adb forward + socat), so small iterations skip the 4-minute
 `system.img` reflash. Kernel/initrd changes still need `fastboot boot`
 (they live outside the system closure).
 
+`./nix-bridge` does the same with nothing left running: Nix starts it per
+connection as an ssh-ng store's `remote-program`, and for `localhost` it
+runs it directly, with no ssh:
+
+```
+store="ssh-ng://localhost?remote-program=$PWD/hosts/fp4/nix-bridge"
+nix store info --store "$store"
+nix copy --no-check-sigs --to "$store" /tmp/fp4-toplevel
+```
+
 ## One-time setup per change
 
 Build the toplevel locally (downloads the closure from cache on first run):
