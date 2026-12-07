@@ -16,6 +16,7 @@
     ./initrd-remote.nix
     ./secureboot.nix
     ./audio.nix
+    ./build-caches.nix
     ./domicile.nix
     ./priority.nix
   ];

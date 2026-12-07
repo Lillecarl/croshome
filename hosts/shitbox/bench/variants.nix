@@ -30,6 +30,40 @@ let
       extra ++ map (arg: if isDisk arg then builtins.toJSON (f (builtins.fromJSON arg)) else arg) baseArgs
     );
   };
+  # `args` with the -cpu value and the PIT policy replaced.
+  withCpu = cpu: pit: {
+    services.qemuvm.vms.win11.args = lib.mkForce (
+      map (
+        arg:
+        if lib.hasPrefix "host," arg then
+          cpu
+        else if lib.hasPrefix "kvm-pit.lost_tick_policy=" arg then
+          "kvm-pit.lost_tick_policy=${pit}"
+        else
+          arg
+      ) baseArgs
+    );
+  };
+  # QEMU's hyperv.rst calls hv-passthrough development-only. This is the
+  # useful set: no hv-reset (QEMU advises against it), nothing nested-only.
+  hv = [
+    "hv-relaxed=on"
+    "hv-spinlocks=0x1fff"
+    "hv-vpindex=on"
+    "hv-runtime=on"
+    "hv-time=on"
+    "hv-synic=on"
+    "hv-stimer=on"
+    "hv-stimer-direct=on"
+    "hv-frequencies=on"
+    "hv-tlbflush=on"
+    "hv-tlbflush-ext=on"
+    "hv-ipi=on"
+    "hv-xmm-input=on"
+    # Safe only because each guest core is pinned to a real SMT pair.
+    "hv-no-nonarch-coresharing=on"
+  ];
+  cpu = flags: lib.concatStringsSep "," ([ "host,migratable=off,topoext=on" ] ++ flags ++ hv);
 in
 pkgs.writeText "qemuvm-win11-variants.json" (
   builtins.toJSON {
@@ -41,6 +75,29 @@ pkgs.writeText "qemuvm-win11-variants.json" (
         "-object"
         "iothread,id=io0"
       ])
+    ];
+    hv-explicit = config [
+      noHugepages
+      (withCpu (cpu [
+        "svm=on"
+        "kvm-hint-dedicated=on"
+        "kvm-poll-control=on"
+        "hv-vapic=on"
+      ]) "delay")
+    ];
+    # Needs kvm_amd loaded with avic=1, which nothing sets yet: reload it
+    # with the VM stopped. Each change here removes an AVIC inhibitor: guest
+    # x2APIC (Zen 3 has no x2AVIC), PIT re-injection, a nested guest, and
+    # AutoEOI (hv-avic replaces hv-vapic, which forces EOI exits).
+    avic = config [
+      noHugepages
+      (withCpu (cpu [
+        "svm=off"
+        "-x2apic"
+        "kvm-hint-dedicated=on"
+        "kvm-poll-control=on"
+        "hv-avic=on"
+      ]) "discard")
     ];
   }
 )

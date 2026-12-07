@@ -9,6 +9,7 @@
 {
   imports = [
     ./cameractrls.nix
+    ./cargo.nix
     ./domicile.nix
     ./kitty.nix
     ./remapper.nix
