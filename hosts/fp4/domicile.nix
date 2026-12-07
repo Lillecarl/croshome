@@ -9,7 +9,7 @@
 #
 # Curried because Mobile NixOS passes no specialArgs; ../../default.nix calls it.
 { domicile }:
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 let
   # The panel is 1080x2340 at about 410 dpi; Android draws it at 2.625. At
   # 2.5 the desk is 432x936, the size phone UIs are made for.
@@ -46,6 +46,12 @@ in
     miracast = false;
   };
 
+  # The cameras give raw Bayer frames that only libcamera turns into
+  # pictures; PipeWire serves them through libcamera, and Chromium reads
+  # PipeWire cameras only with this feature. Without it getUserMedia opens
+  # /dev/video* directly and gets nothing usable.
+  environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera";
+
   services.domicile-greeter = {
     enable = true;
     shell = ./domicile-greeter.js;
@@ -60,6 +66,22 @@ in
   };
 
   environment.etc."domicile/phone.json".text = builtins.toJSON desk;
+
+  # The phone's own apps: app modules built in domicile-svelte's apps/.
+  # Domicile serves every file in a module's directory, so each gets one
+  # of its own, apart from its desktop entry.
+  environment.systemPackages = [
+    (pkgs.runCommand "domicile-camera" { } ''
+      install -Dm644 ${./apps/camera.js} $out/share/domicile-camera/camera.js
+      install -Dm644 /dev/stdin $out/share/applications/domicile-camera.desktop <<EOF
+      [Desktop Entry]
+      Type=Application
+      Name=Camera
+      Icon=camera-photo
+      Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app $out/share/domicile-camera/camera.js
+      EOF
+    '')
+  ];
 
   # logind powered the phone off on a press. Domicile does not hear the key
   # yet (the engine lists the PMIC's key as "other"), so a press locks the
