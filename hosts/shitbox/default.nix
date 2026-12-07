@@ -19,6 +19,7 @@
     ./build-caches.nix
     ./domicile.nix
     ./priority.nix
+    ./metrics.nix
   ];
 
   config = {
