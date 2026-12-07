@@ -20,6 +20,7 @@
     ./domicile.nix
     ./priority.nix
     ./metrics.nix
+    ./dynhetz.nix
   ];
 
   config = {
