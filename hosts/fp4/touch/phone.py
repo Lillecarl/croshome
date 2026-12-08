@@ -1,0 +1,144 @@
+#!/usr/bin/env agent-python
+"""Drive the FP4 desk over adb with real touches. Coordinates are CSS px (panel = CSS x 2.5).
+
+phone.py shot NAME              screenshot to NAME.png
+phone.py tap X Y [NAME]         tap, then screenshot if NAME
+phone.py swipe X1 Y1 X2 Y2 [NAME] [--steps N] [--hold S]
+phone.py press X Y SECONDS [NAME]   long press
+phone.py domicile ARGS...       run the domicile CLI as the desk user
+"""
+
+from __future__ import annotations
+
+import argparse
+import random
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from tap import EV_ABS, EV_SYN, POS_X, POS_Y, event, tap
+
+SCALE = 2.5
+TOUCH = "/dev/input/event3"
+# sdm-skin-thermal: critical (power-off) at 55 °C, and nothing throttles at its
+# 45 °C passive trip. Measured 2026-12-08, after a thermal shutdown.
+SKIN = "/sys/class/thermal/thermal_zone37/temp"
+HOT = 45.0
+DESK = (
+    "su lillecarl -c 'export XDG_RUNTIME_DIR=/run/user/1000 "
+    "DOMICILE_SOCK=$(ls -t /run/user/1000/domicile-ipc.*.sock | head -1); domicile {}'"
+)
+
+
+def adb(command: str) -> str:
+    return subprocess.run(
+        ["adb", "shell", command], check=True, capture_output=True, text=True
+    ).stdout
+
+
+def panel(value: float) -> int:
+    return round(value * SCALE)
+
+
+def play(chunks: list[bytes], delays: list[float]) -> None:
+    """Push each chunk and write them to the touch device with a delay after each."""
+    with tempfile.TemporaryDirectory() as scratch:
+        files = []
+        for n, data in enumerate(chunks):
+            path = Path(scratch) / f"ev{n}.bin"
+            path.write_bytes(data)
+            files.append(str(path))
+        subprocess.run(
+            ["adb", "push", *files, "/tmp/"], check=True, capture_output=True
+        )
+    adb(
+        "; ".join(
+            f"cat /tmp/ev{n}.bin > {TOUCH}; sleep {delays[n]}"
+            for n in range(len(chunks))
+        )
+    )
+
+
+def shot(name: str | None, settle: float = 1.0) -> None:
+    if not name:
+        return
+    time.sleep(settle)
+    adb(DESK.format("screenshot /tmp/s.png"))
+    subprocess.run(
+        ["adb", "pull", "/tmp/s.png", f"{name}.png"], check=True, capture_output=True
+    )
+    print(f"{name}.png")
+
+
+def gesture(
+    x1: float, y1: float, x2: float, y2: float, steps: int, hold: float
+) -> None:
+    down, up = tap(panel(x1), panel(y1), random.randint(1, 60000))
+    chunks = [down]
+    delays = [hold]
+    for i in range(1, steps + 1):
+        x = x1 + (x2 - x1) * i / steps
+        y = y1 + (y2 - y1) * i / steps
+        chunks.append(
+            event(EV_ABS, POS_X, panel(x))
+            + event(EV_ABS, POS_Y, panel(y))
+            + event(EV_SYN, 0, 0)
+        )
+        delays.append(0.016)
+    chunks.append(up)
+    delays.append(0)
+    play(chunks, delays)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("shot")
+    p.add_argument("name")
+    p = sub.add_parser("tap")
+    p.add_argument("x", type=float)
+    p.add_argument("y", type=float)
+    p.add_argument("name", nargs="?")
+    p = sub.add_parser("press")
+    p.add_argument("x", type=float)
+    p.add_argument("y", type=float)
+    p.add_argument("seconds", type=float)
+    p.add_argument("name", nargs="?")
+    p = sub.add_parser("swipe")
+    for coord in ("x1", "y1", "x2", "y2"):
+        p.add_argument(coord, type=float)
+    p.add_argument("name", nargs="?")
+    p.add_argument("--steps", type=int, default=12)
+    p.add_argument("--hold", type=float, default=0.03)
+    p = sub.add_parser("domicile")
+    p.add_argument("args", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+
+    skin = int(adb(f"cat {SKIN}").strip()) / 1000
+    if skin > HOT and args.cmd != "domicile":
+        sys.stderr.write(f"phone.py: skin at {skin:.1f} °C, over {HOT}: let it cool\n")
+        return 2
+
+    match args.cmd:
+        case "shot":
+            shot(args.name, 0)
+        case "tap":
+            down, up = tap(panel(args.x), panel(args.y), random.randint(1, 60000))
+            play([down, up], [0.08, 0])
+            shot(args.name)
+        case "press":
+            down, up = tap(panel(args.x), panel(args.y), random.randint(1, 60000))
+            play([down, up], [args.seconds, 0])
+            shot(args.name)
+        case "swipe":
+            gesture(args.x1, args.y1, args.x2, args.y2, args.steps, args.hold)
+            shot(args.name)
+        case "domicile":
+            sys.stdout.write(adb(DESK.format(" ".join(args.args))))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
