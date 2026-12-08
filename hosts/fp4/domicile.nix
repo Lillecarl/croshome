@@ -53,7 +53,9 @@ in
   # pictures; PipeWire serves them through libcamera, and Chromium reads
   # PipeWire cameras only with this feature. Without it getUserMedia opens
   # /dev/video* directly and gets nothing usable.
-  environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera";
+  # --use-mobile-user-agent: sites see "Mobile" and Sec-CH-UA-Mobile ?1,
+  # and serve their phone pages.
+  environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera --use-mobile-user-agent";
   # The engine reaches a PipeWire camera through the Camera portal; domicile
   # adds itself as the backend once the frontend is on.
   xdg.portal.enable = true;
