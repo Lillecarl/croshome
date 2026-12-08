@@ -36,6 +36,20 @@ let
       ];
     }
   ];
+
+  /** An app module from ./apps/<name>.js, with a desktop entry that opens it. */
+  app =
+    name: label: icon:
+    pkgs.runCommand "domicile-${name}" { } ''
+      install -Dm644 ${./apps + "/${name}.js"} $out/share/domicile-${name}/${name}.js
+      install -Dm644 /dev/stdin $out/share/applications/domicile-${name}.desktop <<EOF
+      [Desktop Entry]
+      Type=Application
+      Name=${label}
+      Icon=${icon}
+      Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app $out/share/domicile-${name}/${name}.js
+      EOF
+    '';
 in
 {
   imports = [
@@ -79,16 +93,9 @@ in
   # Domicile serves every file in a module's directory, so each gets one
   # of its own, apart from its desktop entry.
   environment.systemPackages = [
-    (pkgs.runCommand "domicile-camera" { } ''
-      install -Dm644 ${./apps/camera.js} $out/share/domicile-camera/camera.js
-      install -Dm644 /dev/stdin $out/share/applications/domicile-camera.desktop <<EOF
-      [Desktop Entry]
-      Type=Application
-      Name=Camera
-      Icon=accessories-camera
-      Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app $out/share/domicile-camera/camera.js
-      EOF
-    '')
+    (app "camera" "Camera" "accessories-camera")
+    (app "phone" "Phone" "org.gnome.Calls")
+    (app "messages" "Messages" "sm.puri.Chatty")
     pkgs.papirus-icon-theme
     # gio: the Files app trashes, renames, copies and moves with it.
     pkgs.glib
