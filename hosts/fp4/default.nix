@@ -119,6 +119,11 @@ in
       };
     };
     services.pipewire.enable = lib.mkDefault true;
+    services.pipewire.wireplumber.configPackages = [
+      (pkgs.writeTextDir "share/wireplumber/wireplumber.conf.d/90-media-roles.conf" (
+        builtins.readFile ./wireplumber-media-roles.conf
+      ))
+    ];
     services.pulseaudio.enable = lib.mkDefault false;
     powerManagement.enable = true;
     # The kernel starts on "performance", which holds both clusters at full
