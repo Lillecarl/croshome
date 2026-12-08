@@ -18,4 +18,20 @@
       }
     ];
   };
+
+  # `ssh hetztop` over the tunnel, where no DNS names it. The key is hetztop's
+  # host key, the same one ../dynhetz/pynixd.nix trusts as its client.
+  programs.ssh = {
+    extraConfig = ''
+      Host hetztop
+        HostName 10.44.33.1
+    '';
+    knownHosts.hetztop = {
+      hostNames = [
+        "hetztop"
+        "10.44.33.1"
+      ];
+      publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM84ek07rVn/Bj5dvmrhk96xpzbR+FUVu3ob8rmBV9VX";
+    };
+  };
 }
