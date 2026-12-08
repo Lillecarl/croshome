@@ -131,11 +131,11 @@ in
     '')
   ];
 
-  # logind powered the phone off on a press. Domicile does not hear the key
-  # yet (the engine lists the PMIC's key as "other"), so a press locks the
-  # desk through logind, and a long press powers off.
+  # logind's default powers the phone off on a press. The phone shell owns a
+  # press (lock and darken, or light), so logind ignores it; a long press
+  # still powers off.
   services.logind.settings.Login = {
-    HandlePowerKey = "lock";
+    HandlePowerKey = "ignore";
     HandlePowerKeyLongPress = "poweroff";
   };
 
