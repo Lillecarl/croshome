@@ -43,6 +43,7 @@ in
         "81voltd" = final.callPackage ./pkgs/81voltd.nix {
           qrtr = final.callPackage ./pkgs/qrtr.nix { };
         };
+        q6voiced = final.callPackage ./pkgs/q6voiced.nix { };
       })
     ];
 
@@ -100,6 +101,21 @@ in
       serviceConfig = {
         ExecStart = lib.getExe pkgs."81voltd";
         Restart = "on-failure";
+      };
+    };
+    # Call audio stays inside the ADSP; q6voiced holds the VoiceMMode1 PCM
+    # open while ModemManager reports a call, which starts the stream.
+    systemd.services.q6voiced = {
+      description = "q6voice call audio routing";
+      after = [ "ModemManager.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${lib.getExe pkgs.q6voiced} hw:0,2";
+        Restart = "always";
+        RestartSec = 1;
+        DynamicUser = true;
+        SupplementaryGroups = [ "audio" ];
+        Environment = "HOME=/";
       };
     };
     services.pipewire.enable = lib.mkDefault true;
