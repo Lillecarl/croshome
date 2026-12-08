@@ -84,6 +84,7 @@ in
   imports = [
     domicile.nixosModules.default
     ../../modules/nixos/domicile-greeter.nix
+    ../../modules/nixos/domicile-widevine.nix
   ];
 
   programs.domicile = {
@@ -102,6 +103,8 @@ in
   # The engine reaches a PipeWire camera through the Camera portal; domicile
   # adds itself as the backend once the frontend is on.
   xdg.portal.enable = true;
+
+  programs.domicile-widevine.enable = true;
 
   services.domicile-greeter = {
     enable = true;
