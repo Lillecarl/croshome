@@ -1,6 +1,6 @@
 # Domicile as greetd's greeter: the login screen is a domicile desktop whose
-# shell is ./domicile-greeter.js, built from ~/Code/domicile-svelte/greeter
-# (`bun run build`, then copy greeter/dist/greeter.js here). greetd ends it
+# shell is ./domicile-greeter.js, built from ~/Code/domicile-svelte/desktop/greeter
+# (`bun run build`, then copy desktop/greeter/dist/greeter.js here). greetd ends it
 # once the session is ready, so the greeter and the session never run at once.
 #
 # Not in ./default.nix: it sets `programs.domicile`, which exists only beside

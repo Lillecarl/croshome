@@ -235,7 +235,7 @@ in
     # Chromium, beside the element web app to compare. See ELECTRON-APPS.md
     # in domicile's docs/use.
     electron.apps = [ "element-desktop.desktop" ];
-    # Read by the domicile-svelte shell (shell/src/options.ts). Suggestions
+    # Read by the domicile-svelte shell (desktop/shell/src/options.ts). Suggestions
     # send each typed search to Kagi, the search engine already used.
     shell_options = {
       # A tinted-theming scheme. Its light or dark reaches pages and apps.

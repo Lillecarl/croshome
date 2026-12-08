@@ -1,8 +1,8 @@
 # Domicile is the phone's desktop: greetd's login screen is a domicile desk
 # with domicile-svelte's phone greeter, and the session runs its phone shell.
 # Both bundles are built in ~/Code/domicile-svelte (`bun run build`) and
-# copied here: mobile/dist/shell.js as ./domicile-shell.js and
-# mobile-greeter/dist/greeter.js as ./domicile-greeter.js.
+# copied here: mobile/shell/dist/shell.js as ./domicile-shell.js and
+# mobile/greeter/dist/greeter.js as ./domicile-greeter.js.
 #
 # Cross-built on x86_64-linux (the fork's `domicile-aarch64`): the engine
 # alone is hours of compiling, far too slow under emulation.
@@ -115,7 +115,7 @@ in
 
   environment.etc."domicile/phone.json".text = builtins.toJSON desk;
 
-  # The phone's own apps: app modules built in domicile-svelte's apps/.
+  # The phone's own apps: app modules built in domicile-svelte's mobile/apps/.
   # Domicile serves every file in a module's directory, so each gets one
   # of its own, apart from its desktop entry.
   environment.systemPackages = [

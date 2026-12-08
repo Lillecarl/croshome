@@ -28,7 +28,7 @@
         executable = true;
         text = ''
           #!${config.programs.fish.package}/bin/fish --login
-          set -l shell ~/Code/domicile-svelte/shell/dist/shell.js
+          set -l shell ~/Code/domicile-svelte/desktop/shell/dist/shell.js
           test -f $shell; or set shell ~/.config/domicile/shell.js
           set -gx DOMICILE_ENGINE_ARGS --enable-blink-features=MiddleClickAutoscroll
           exec domicile $shell
