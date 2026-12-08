@@ -67,6 +67,21 @@ in
     networking.networkmanager.enable = true;
     networking.wireless.enable = lib.mkDefault false;
     networking.modemmanager.enable = true;
+    # Mobile data on 3 SE (Hallon rides it). The modem's own profile list
+    # has no 3 SE entry, so the APN is set here, not auto-configured.
+    networking.networkmanager.ensureProfiles.profiles.tre = {
+      connection = {
+        id = "tre";
+        type = "gsm";
+        autoconnect = true;
+      };
+      gsm = {
+        apn = "DATA.TRE.SE";
+        auto-config = false;
+      };
+      ipv4.method = "auto";
+      ipv6.method = "auto";
+    };
     services.pipewire.enable = lib.mkDefault true;
     services.pulseaudio.enable = lib.mkDefault false;
     powerManagement.enable = true;
