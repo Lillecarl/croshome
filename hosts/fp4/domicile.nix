@@ -42,6 +42,7 @@ let
   # The screen goes dark after a minute with no input; domicile never
   # blanks unless asked.
   desk.idle.blank_after_seconds = 60;
+  desk.extensions.unpacked = map (dir: "~/${dir}") (lib.attrValues extensionDirs);
   desk.output.profiles = [
     {
       name = "phone";
@@ -62,6 +63,17 @@ let
   originOf =
     name: drv:
     "domicile://app-" + builtins.substring 0 32 (builtins.hashString "sha256" "${drv}/share/domicile-${name}");
+
+  # The desktop's Bitwarden and Ghostery, from their release zips (see
+  # ../shitbox/home/domicile/extensions.nix). Loaded from writable copies:
+  # Chromium writes an unpacked extension's indexed rules into its directory.
+  # A copy is named after its store path, so a new version is a new copy.
+  extensions = {
+    inherit (import ../shitbox/home/domicile/extensions.nix { inherit pkgs; }) bitwarden ghostery;
+  };
+  extensionDirs = lib.mapAttrs (
+    _: source: ".local/share/domicile/extensions/${builtins.baseNameOf source}"
+  ) extensions;
 
   apps = {
     camera = app "camera" "Camera" "accessories-camera";
@@ -108,6 +120,21 @@ in
   xdg.portal.enable = true;
 
   programs.domicile-widevine.enable = true;
+
+  # Not tmpfiles' `C`: it left the extensions' nested directories empty.
+  # `--update=none` copies only what is missing, so a login after the first
+  # copies nothing; `-n` would fail the unit on each file it skips.
+  systemd.user.services.domicile-extensions = {
+    description = "Writable copies of the browser extensions domicile loads";
+    wantedBy = [ "default.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/.local/share/domicile/extensions";
+      ExecStart = lib.mapAttrsToList (
+        name: source: "${pkgs.coreutils}/bin/cp -r --update=none --no-preserve=mode ${source}/. %h/${extensionDirs.${name}}"
+      ) extensions;
+    };
+  };
 
   services.domicile-greeter = {
     enable = true;
