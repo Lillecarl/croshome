@@ -35,6 +35,9 @@ in
     pkgs.autossh
   ];
 
+  # ../../modules/home/teamclaude.nix, as a launchd agent here.
+  services.teamclaude.enable = true;
+
   # Apple's OpenSSH is built without FIDO, so its ssh-keygen cannot make or
   # use the YubiKey's ed25519-sk key ("No FIDO SecurityKeyProvider
   # specified"). Nixpkgs' OpenSSH has it built in.
