@@ -90,6 +90,8 @@ in
       EOF
     '')
     pkgs.papirus-icon-theme
+    # gio: the Files app trashes, renames, copies and moves with it.
+    pkgs.glib
     # The phone shell's Browser: domicile's own mark.
     (pkgs.runCommand "domicile-browser-icon" { } ''
       install -Dm644 ${./icons/domicile-browser.svg} $out/share/icons/hicolor/scalable/apps/domicile-browser.svg
