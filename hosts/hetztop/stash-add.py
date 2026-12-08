@@ -17,6 +17,23 @@ LIBRARY = Path("/mnt/stash/library")
 SCAN = "stash-scan.service"
 
 
+def move(src: Path, dst: Path) -> Path:
+    """Contents only, then the source goes.
+
+    Not shutil.move: it copies mode and times too, and the rclone mount owns
+    every file as stash, so lillecarl's chmod and utime fail with EPERM.
+    """
+    if src.is_dir():
+        dst.mkdir()
+        for child in src.iterdir():
+            move(child, dst / child.name)
+        src.rmdir()
+    else:
+        shutil.copyfile(src, dst)
+        src.unlink()
+    return dst
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -40,7 +57,7 @@ def main() -> int:
         return 1
 
     target.mkdir(parents=True, exist_ok=True)
-    moved = [str(shutil.move(src, dst)) for src, dst in plan]
+    moved = [str(move(src, dst)) for src, dst in plan]
     # --no-block: a scan of a large library outlasts any caller's patience.
     subprocess.run(["systemctl", "start", "--no-block", SCAN], check=True)
     print(json.dumps({"moved": moved, "scan": SCAN}))
