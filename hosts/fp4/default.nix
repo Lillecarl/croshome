@@ -124,6 +124,12 @@ in
         builtins.readFile ./wireplumber-media-roles.conf
       ))
     ];
+    services.pipewire.configPackages = [
+      (pkgs.writeTextDir "share/pipewire/pipewire.conf.d/90-voice.conf" (
+        builtins.readFile ./pipewire-voice.conf
+      ))
+    ];
+    services.pipewire.extraLadspaPackages = [ pkgs.rnnoise-plugin.ladspa ];
     services.pulseaudio.enable = lib.mkDefault false;
     powerManagement.enable = true;
     # The kernel starts on "performance", which holds both clusters at full
