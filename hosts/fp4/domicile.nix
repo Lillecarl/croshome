@@ -36,6 +36,8 @@ let
     # Those lengths are CSS pixels at the profile's scale 2.5; the display
     # size slider changes the scale, and they follow it.
     insetsAtScale = 2.5;
+    # Chromium's three blues around the NixOS snowflake.
+    wallpaper = "${./wallpaper.png}";
     # The phone's own apps have their permissions with no prompt.
     allow = [ "${originOf "camera" apps.camera} camera microphone" ];
   };
