@@ -83,6 +83,8 @@
   nix = {
     settings = {
       trusted-users = [ "lillecarl" ];
+      # dynhetz signs what it builds (hosts/dynhetz/nix-signing.nix).
+      extra-trusted-public-keys = [ "dynhetz-1:vnbFXuZIZYw3zqwP5X/pcxw91qdtoKKov3wO8SQ7v0c=" ];
       experimental-features = lib.mkBefore [
         "nix-command"
         "flakes"
