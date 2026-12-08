@@ -29,10 +29,10 @@ KEYS = {
     "up": ("/dev/input/event4", 115),
     "down": ("/dev/input/event1", 114),
 }
-# sdm-skin-thermal: critical (power-off) at 55 °C, and nothing throttles at its
-# 45 °C passive trip. Measured 2026-12-08, after a thermal shutdown.
+# sdm-skin-thermal: the device tree (mobile-nixos patch 0041) throttles the big
+# cores at 80 °C and powers off at 85 °C. Stop just short of the power-off.
 SKIN = "/sys/class/thermal/thermal_zone37/temp"
-HOT = 45.0
+HOT = 83.0
 DESK = (
     "su lillecarl -c 'export XDG_RUNTIME_DIR=/run/user/1000 "
     "DOMICILE_SOCK=$(ls -t /run/user/1000/domicile-ipc.*.sock | head -1); domicile {}'"
