@@ -129,6 +129,31 @@ in
       LPAC_APDU = "qmi_qrtr";
       LPAC_APDU_QMI_UIM_SLOT = "2";
     };
+    # The modem opens no session on the eSIM at boot, so ModemManager finds
+    # "sim-missing". esim-select binds the eSIM's USIM first.
+    systemd.services.esim-select = {
+      description = "Make the modem use the eSIM";
+      wants = [ "modem-boot.service" ];
+      after = [ "modem-boot.service" ];
+      before = [ "ModemManager.service" ];
+      path = [ pkgs.libqmi ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = lib.getExe (
+          pkgs.writers.writePython3Bin "esim-select" {
+            flakeIgnore = [ "E501" "W503" ];
+          } (builtins.readFile ./esim_select.py)
+        );
+      };
+    };
+    # nixpkgs starts ModemManager only when a D-Bus client asks, and here
+    # none does.
+    systemd.services.ModemManager = {
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "esim-select.service" ];
+      after = [ "esim-select.service" ];
+    };
 
     # Audio debugging (amixer/aplay/speaker-test).
     environment.systemPackages = with pkgs; [
