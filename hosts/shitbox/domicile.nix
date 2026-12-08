@@ -11,7 +11,10 @@
   imports = [
     inputs.domicile.nixosModules.default
     ../../modules/nixos/domicile-greeter.nix
+    ../../modules/nixos/domicile-widevine.nix
   ];
+
+  programs.domicile-widevine.enable = true;
 
   # A fish login shell, for the environment a console login gets. The
   # Svelte shell from its checkout while it is developed there (`bun run
