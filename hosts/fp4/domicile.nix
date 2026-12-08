@@ -33,6 +33,9 @@ let
     # The camera notch spans x 182..252 of the 432 px wide desk, measured
     # with a ruler on the screen; the status bar keeps clear of it.
     notchWidth = 72;
+    # Those lengths are CSS pixels at the profile's scale 2.5; the display
+    # size slider changes the scale, and they follow it.
+    insetsAtScale = 2.5;
     # The phone's own apps have their permissions with no prompt.
     allow = [ "${originOf "camera" apps.camera} camera microphone" ];
   };
