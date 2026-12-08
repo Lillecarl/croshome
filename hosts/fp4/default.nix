@@ -143,7 +143,6 @@ in
       neard # nfctool: poll the ST21NFCD over the kernel NFC netlink API
       mobile-nixos.fdt-forward # rebuild stage-0's kexec DTB for tests
       kdePackages.koko
-      kdePackages.plasma-camera
       kdePackages.marble # map viewer; position via geoclue2 <- MM GPS
       hexagonrpc # hexagonrpcd: ADSP sensorspd server
       libssc # SSC client lib; iio-sensor-proxy already links it

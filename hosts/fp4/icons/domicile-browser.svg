@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- Domicile's mark (its site's DomicileMark), on a launcher tile. -->
+  <rect width="44" height="44" x="2" y="2" rx="12" fill="#2a7d78"/>
+  <g transform="translate(7 6) scale(1.2)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <path d="M4 13 14 4l10 9v11H4V13Z" stroke="#ffffff"/>
+    <path d="m11 15-3 3 3 3M17 15l3 3-3 3" stroke="#a8f0e8"/>
+  </g>
+</svg>

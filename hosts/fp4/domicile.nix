@@ -16,6 +16,9 @@ let
   # A touchscreen is no pointer input, so the pointer hides a second after
   # the desk starts and stays hidden until a mouse moves.
   desk.theme.cursor_hide_after_ms = 1000;
+  # App icons for the launcher and Recents: Papirus has one for nearly
+  # every app, where hicolor alone leaves most as a letter.
+  desk.theme.icon_theme = "Papirus-Dark";
   # The login and the lock are a 4-digit PIN: a number pad, and the fourth
   # digit submits. The greeter and the phone shell read the same options.
   desk.shell_options = {
@@ -80,9 +83,14 @@ in
       [Desktop Entry]
       Type=Application
       Name=Camera
-      Icon=camera-photo
+      Icon=accessories-camera
       Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app $out/share/domicile-camera/camera.js
       EOF
+    '')
+    pkgs.papirus-icon-theme
+    # The phone shell's Browser: domicile's own mark.
+    (pkgs.runCommand "domicile-browser-icon" { } ''
+      install -Dm644 ${./icons/domicile-browser.svg} $out/share/icons/hicolor/scalable/apps/domicile-browser.svg
     '')
   ];
 
