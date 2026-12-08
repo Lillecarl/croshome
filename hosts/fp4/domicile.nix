@@ -51,6 +51,9 @@ in
   # PipeWire cameras only with this feature. Without it getUserMedia opens
   # /dev/video* directly and gets nothing usable.
   environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera";
+  # The engine reaches a PipeWire camera through the Camera portal; domicile
+  # adds itself as the backend once the frontend is on.
+  xdg.portal.enable = true;
 
   services.domicile-greeter = {
     enable = true;
