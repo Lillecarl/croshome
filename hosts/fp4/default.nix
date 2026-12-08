@@ -37,6 +37,12 @@ in
         waydroid = prev.waydroid.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [ ./patches/waydroid-hide-the-host-boot-mode.patch ];
         });
+        # From nixpkgs after this pin (pkgs/by-name).
+        # Mobile NixOS's own qrtr (2020) has no pkg-config file; only 81voltd
+        # gets the newer one, the modem services keep theirs.
+        "81voltd" = final.callPackage ./pkgs/81voltd.nix {
+          qrtr = final.callPackage ./pkgs/qrtr.nix { };
+        };
       })
     ];
 
@@ -81,6 +87,20 @@ in
       };
       ipv4.method = "auto";
       ipv6.method = "auto";
+    };
+    # VoLTE: the modem's IMS stack asks the host for its `ims` bearer over
+    # the QMI IMS Data service (770); 81voltd answers it through
+    # ModemManager. The active H3G SE profile already enables IMS.
+    systemd.services."81voltd" = {
+      description = "IMS Data service on QMI/QRTR";
+      after = [ "ModemManager.service" ];
+      bindsTo = [ "ModemManager.service" ];
+      wantedBy = [ "ModemManager.service" ];
+      environment.G_MESSAGES_DEBUG = "all";
+      serviceConfig = {
+        ExecStart = lib.getExe pkgs."81voltd";
+        Restart = "on-failure";
+      };
     };
     services.pipewire.enable = lib.mkDefault true;
     services.pulseaudio.enable = lib.mkDefault false;
