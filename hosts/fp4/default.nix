@@ -217,12 +217,11 @@ in
       }))
       alsa-utils
       libgpiod # gpioinfo/gpioget/gpioset: poke himax reset/irq lines
-      v4l-utils # media-ctl, v4l2-ctl: CAMSS topology + capture
+      # media-ctl, v4l2-ctl: CAMSS topology + capture. No Qt GUI apps.
+      (v4l-utils.override { withGUI = false; })
       i2c-tools # i2cget/i2cset/i2ctransfer: poke I2C chips directly
       neard # nfctool: poll the ST21NFCD over the kernel NFC netlink API
       mobile-nixos.fdt-forward # rebuild stage-0's kexec DTB for tests
-      kdePackages.koko
-      kdePackages.marble # map viewer; position via geoclue2 <- MM GPS
       hexagonrpc # hexagonrpcd: ADSP sensorspd server
       libssc # SSC client lib; iio-sensor-proxy already links it
     ];
@@ -265,8 +264,11 @@ in
     };
 
     # Location stack: ModemManager already feeds GPS; geoclue2
-    # exposes it to apps (Marble) over D-Bus.
+    # exposes it to apps over D-Bus.
     services.geoclue2.enable = true;
+
+    # Only Domicile, its apps and Waydroid show as apps: no NixOS manual entry.
+    documentation.nixos.enable = false;
 
     # The shell's icons are Nerd Font glyphs, and the lock and greeter
     # name Hack Nerd Font; the desktops get both through home-manager.
