@@ -118,8 +118,9 @@ in
   # and serve their phone pages.
   # OverlayScrollbar: every page, the shell's and the apps' too, scrolls
   # with a phone's thin bar that fades, not the desktop's bar and arrows.
+  # mode/overlay: its default mode follows the OS, which here says classic.
   # Chromium reads only the last --enable-features, so all go in one.
-  environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera,OverlayScrollbar --use-mobile-user-agent";
+  environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera,OverlayScrollbar:mode/overlay --use-mobile-user-agent";
   # The engine reaches a PipeWire camera through the Camera portal; domicile
   # adds itself as the backend once the frontend is on.
   xdg.portal.enable = true;
