@@ -45,11 +45,11 @@
     "aid": {
       "flake": false,
       "locked": {
-        "lastModified": 1795376752,
-        "narHash": "sha256-V6uTy5BatZgCVIYf5N8O/zudI8vsE18HatjmUaVL3x8=",
+        "lastModified": 1796715924,
+        "narHash": "sha256-63uRajSVIoG9waRqHON9OPITLS2yHrxikEHRee2fvvc=",
         "owner": "Lillecarl",
         "repo": "aid",
-        "rev": "7488494d3a04d35c8f18b3db56c4f900cc44f0fd",
+        "rev": "c451474d94b468a8222ccc7ee8a4fa4d34a149dc",
         "type": "github"
       },
       "original": {
