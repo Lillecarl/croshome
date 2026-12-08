@@ -5,6 +5,7 @@ phone.py shot NAME              screenshot to NAME.png
 phone.py tap X Y [NAME]         tap, then screenshot if NAME
 phone.py swipe X1 Y1 X2 Y2 [NAME] [--steps N] [--hold S]
 phone.py press X Y SECONDS [NAME]   long press
+phone.py key power|up|down [NAME] [--hold S]   press a hardware key
 phone.py domicile ARGS...       run the domicile CLI as the desk user
 """
 
@@ -18,10 +19,16 @@ import tempfile
 import time
 from pathlib import Path
 
-from tap import EV_ABS, EV_SYN, POS_X, POS_Y, event, tap
+from tap import EV_ABS, EV_KEY, EV_SYN, POS_X, POS_Y, event, tap
 
 SCALE = 2.5
 TOUCH = "/dev/input/event3"
+# Each key has its own device: a write there reaches every reader of it.
+KEYS = {
+    "power": ("/dev/input/event0", 116),
+    "up": ("/dev/input/event4", 115),
+    "down": ("/dev/input/event1", 114),
+}
 # sdm-skin-thermal: critical (power-off) at 55 °C, and nothing throttles at its
 # 45 °C passive trip. Measured 2026-12-08, after a thermal shutdown.
 SKIN = "/sys/class/thermal/thermal_zone37/temp"
@@ -42,8 +49,8 @@ def panel(value: float) -> int:
     return round(value * SCALE)
 
 
-def play(chunks: list[bytes], delays: list[float]) -> None:
-    """Push each chunk and write them to the touch device with a delay after each."""
+def play(chunks: list[bytes], delays: list[float], device: str = TOUCH) -> None:
+    """Push each chunk and write them to DEVICE with a delay after each."""
     with tempfile.TemporaryDirectory() as scratch:
         files = []
         for n, data in enumerate(chunks):
@@ -55,7 +62,7 @@ def play(chunks: list[bytes], delays: list[float]) -> None:
         )
     adb(
         "; ".join(
-            f"cat /tmp/ev{n}.bin > {TOUCH}; sleep {delays[n]}"
+            f"cat /tmp/ev{n}.bin > {device}; sleep {delays[n]}"
             for n in range(len(chunks))
         )
     )
@@ -65,7 +72,12 @@ def shot(name: str | None, settle: float = 1.0) -> None:
     if not name:
         return
     time.sleep(settle)
-    adb(DESK.format("screenshot /tmp/s.png"))
+    # domicile refuses a screenshot while locked; a leftover file would pass
+    # for a fresh one.
+    said = adb("rm -f /tmp/s.png; " + DESK.format("screenshot /tmp/s.png") + " 2>&1")
+    if adb("test -s /tmp/s.png && echo ok").strip() != "ok":
+        sys.stderr.write(f"phone.py: no screenshot: {said.strip()}\n")
+        return
     subprocess.run(
         ["adb", "pull", "/tmp/s.png", f"{name}.png"], check=True, capture_output=True
     )
@@ -112,6 +124,10 @@ def main() -> int:
     p.add_argument("name", nargs="?")
     p.add_argument("--steps", type=int, default=12)
     p.add_argument("--hold", type=float, default=0.03)
+    p = sub.add_parser("key")
+    p.add_argument("key", choices=KEYS)
+    p.add_argument("name", nargs="?")
+    p.add_argument("--hold", type=float, default=0.1)
     p = sub.add_parser("domicile")
     p.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -134,6 +150,12 @@ def main() -> int:
             shot(args.name)
         case "swipe":
             gesture(args.x1, args.y1, args.x2, args.y2, args.steps, args.hold)
+            shot(args.name)
+        case "key":
+            device, code = KEYS[args.key]
+            down = event(EV_KEY, code, 1) + event(EV_SYN, 0, 0)
+            up = event(EV_KEY, code, 0) + event(EV_SYN, 0, 0)
+            play([down, up], [args.hold, 0], device)
             shot(args.name)
         case "domicile":
             sys.stdout.write(adb(DESK.format(" ".join(args.args))))
