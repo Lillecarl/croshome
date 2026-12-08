@@ -506,11 +506,11 @@
     "pyedit": {
       "flake": false,
       "locked": {
-        "lastModified": 1796033605,
-        "narHash": "sha256-uqLEvH+NI3WgtKYbi1reLAKZdqeLcvXJTAAVYg0Hb8A=",
+        "lastModified": 1796687658,
+        "narHash": "sha256-4Gg0w+mWcds0XRtJevTcB06SWApPsXqumCuvLqWEqvY=",
         "owner": "Lillecarl",
         "repo": "pyedit",
-        "rev": "223a44afcf2edfc022c579713793ed2e6dc80de5",
+        "rev": "5f5fb5c876f80f7832dde4f6300823338764591a",
         "type": "github"
       },
       "original": {
@@ -522,11 +522,11 @@
     "pyjj": {
       "flake": false,
       "locked": {
-        "lastModified": 1796381315,
-        "narHash": "sha256-hW9QoFER0R6WgxjHovcv5m2jIrad0CLyulWNiiIdZ2o=",
+        "lastModified": 1796687112,
+        "narHash": "sha256-n2Sg9ibCT7ZClrJL+uwGiLv+KDtYMtSdqseQQMLKDbQ=",
         "owner": "Lillecarl",
         "repo": "pyjj",
-        "rev": "62fe2ff57a1f0a02d359c9734bc29fc9d5b9bf50",
+        "rev": "24e1d7e6dcf52c897d5494609d2937f05fbe82e6",
         "type": "github"
       },
       "original": {
