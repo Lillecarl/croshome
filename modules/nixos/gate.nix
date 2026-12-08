@@ -321,6 +321,18 @@ in
                 '';
                 example = 9999;
               };
+
+              exclusivePortUsers = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                description = ''
+                  Users besides the gate that may still open `exclusivePort`:
+                  a job of the app's own, such as a scheduled scan. Each one
+                  reaches the app with no login, so keep it to system users
+                  nobody logs in as.
+                '';
+                example = [ "stash" ];
+              };
             };
           }
         )
@@ -590,10 +602,19 @@ in
         rules =
           cmd: addr:
           lib.concatStrings (
-            lib.mapAttrsToList (name: app: ''
-              ${cmd} -w -A gate-exclusive -o lo -d ${addr} -p tcp --dport ${toString app.exclusivePort} \
-                -m owner ! --uid-owner gate-${name} -j REJECT --reject-with tcp-reset
-            '') locked
+            lib.mapAttrsToList (
+              name: app:
+              let
+                match = "-o lo -d ${addr} -p tcp --dport ${toString app.exclusivePort}";
+              in
+              lib.concatMapStrings (user: ''
+                ${cmd} -w -A gate-exclusive ${match} -m owner --uid-owner ${user} -j RETURN
+              '') app.exclusivePortUsers
+              + ''
+                ${cmd} -w -A gate-exclusive ${match} \
+                  -m owner ! --uid-owner gate-${name} -j REJECT --reject-with tcp-reset
+              ''
+            ) locked
           );
         setup = cmd: addr: ''
           ${cmd} -w -D OUTPUT -j gate-exclusive 2>/dev/null || true
