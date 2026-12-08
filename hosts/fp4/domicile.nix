@@ -28,7 +28,12 @@ let
     # is held before it offers its other characters, such as é on e.
     keyboardLanguage = "swedish";
     keyboardLongPressMs = 300;
+    # A circle under each finger, as Android's developer option.
+    showTouches = true;
   };
+  # The screen goes dark after a minute with no input; domicile never
+  # blanks unless asked.
+  desk.idle.blank_after_seconds = 60;
   desk.output.profiles = [
     {
       name = "phone";
