@@ -8,6 +8,7 @@
 }:
 {
   imports = [
+    ./aid.nix
     ./cameractrls.nix
     ./cargo.nix
     ./domicile.nix
