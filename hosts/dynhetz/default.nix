@@ -38,6 +38,7 @@
     ./sg1-uplink.nix
     ./scan-access.nix
     ./pynixd.nix
+    ./nix-signing.nix
     ./nix-gc.nix
     ./pipewire.nix
     ./xdg-user-dirs.nix
