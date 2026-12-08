@@ -6,9 +6,8 @@ Typing is refused on both, so the digits go in as real touches on
 desk (panel = CSS x 2.5):
 
 - lock screen: Lock.svelte's PIN pad, columns 132/216/300, rows 424..676.
-- greeter: the on-screen keyboard's number layout across the full width,
-  columns 73/216/358, rows 660/721/781, "0" at 188,841. Measured from a
-  screenshot, 2026-12-08.
+- greeter: the same PIN pad, lower down: columns 132/216/300, rows
+  616..868. Measured from a screenshot, 2026-12-08.
 
 Both submit on the fourth digit (pinLength 4). Usage: unlock.py [PIN]
 (default 1234). Prints {"screen": ..., "locked": ...} as JSON; exit 1 if the
@@ -42,14 +41,7 @@ LOCK_COLUMNS = (132, 216, 300)
 LOCK_ROWS = (424, 508, 592, 676)
 LOCK_PAD = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "erase", "0", "enter")
 
-GREETER_KEYS = {
-    **{
-        str(1 + row * 3 + column): (x, y)
-        for row, y in enumerate((660, 721, 781))
-        for column, x in enumerate((73, 216, 358))
-    },
-    "0": (188, 841),
-}
+GREETER_ROWS = (616, 700, 785, 868)
 
 
 def adb(command: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -68,9 +60,9 @@ def desk_status(desk: str) -> dict[str, bool] | None:
     return {"locked": full["locked"], "screens_off": full["screens_off"]}
 
 
-def lock_position(key: str) -> tuple[float, float]:
+def pad_position(key: str, rows: tuple[int, ...]) -> tuple[float, float]:
     index = LOCK_PAD.index(key)
-    return LOCK_COLUMNS[index % 3], LOCK_ROWS[index // 3]
+    return LOCK_COLUMNS[index % 3], rows[index // 3]
 
 
 def type_pin(pin: str, positions: list[tuple[float, float]]) -> None:
@@ -102,7 +94,7 @@ def main() -> int:
             return 1
         adb(GREETER_DESK.format("wake-displays"), check=False)
         time.sleep(0.8)
-        type_pin(pin, [GREETER_KEYS[digit] for digit in pin])
+        type_pin(pin, [pad_position(digit, GREETER_ROWS) for digit in pin])
         # The session takes a few seconds to come up after the greeter.
         for _ in range(20):
             time.sleep(1)
@@ -116,7 +108,7 @@ def main() -> int:
         return 0
     adb(USER_DESK.format("wake-displays"))
     time.sleep(0.8)
-    type_pin(pin, [lock_position(digit) for digit in pin])
+    type_pin(pin, [pad_position(digit, LOCK_ROWS) for digit in pin])
     time.sleep(2)
     after = desk_status(USER_DESK) or {"locked": True}
     print(json.dumps({"screen": "lock", **after}))
