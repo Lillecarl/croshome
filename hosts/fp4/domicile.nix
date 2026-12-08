@@ -24,6 +24,10 @@ let
   desk.shell_options = {
     pinPad = true;
     pinLength = 4;
+    # The on-screen keyboard: Swedish letters (å, ä, ö), and how long a key
+    # is held before it offers its other characters, such as é on e.
+    keyboardLanguage = "swedish";
+    keyboardLongPressMs = 300;
   };
   desk.output.profiles = [
     {
