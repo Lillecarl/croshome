@@ -70,6 +70,9 @@ in
     services.pipewire.enable = lib.mkDefault true;
     services.pulseaudio.enable = lib.mkDefault false;
     powerManagement.enable = true;
+    # The kernel starts on "performance", which holds both clusters at full
+    # clock; schedutil follows the load.
+    powerManagement.cpuFreqGovernor = "schedutil";
     services.upower.enable = true;
     services.libinput.enable = true;
     # Haptics; feedbackd keeps its profile in GSettings, which needs dconf.
