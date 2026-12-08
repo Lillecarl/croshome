@@ -30,6 +30,8 @@ let
     keyboardLongPressMs = 300;
     # A circle under each finger, as Android's developer option.
     showTouches = true;
+    # The phone's own apps have their permissions with no prompt.
+    allow = [ "${originOf "camera" apps.camera} camera microphone" ];
   };
   # The screen goes dark after a minute with no input; domicile never
   # blanks unless asked.
@@ -45,6 +47,21 @@ let
       ];
     }
   ];
+
+  /**
+    An app module's origin: domicile names it after the SHA-256 of the app's
+    root directory (`components/domicile/browser/app_roots.h`), so it moves
+    with every rebuild of the app.
+  */
+  originOf =
+    name: drv:
+    "domicile://app-" + builtins.substring 0 32 (builtins.hashString "sha256" "${drv}/share/domicile-${name}");
+
+  apps = {
+    camera = app "camera" "Camera" "accessories-camera";
+    phone = app "phone" "Phone" "org.gnome.Calls";
+    messages = app "messages" "Messages" "sm.puri.Chatty";
+  };
 
   /** An app module from ./apps/<name>.js, with a desktop entry that opens it. */
   app =
@@ -102,9 +119,9 @@ in
   # Domicile serves every file in a module's directory, so each gets one
   # of its own, apart from its desktop entry.
   environment.systemPackages = [
-    (app "camera" "Camera" "accessories-camera")
-    (app "phone" "Phone" "org.gnome.Calls")
-    (app "messages" "Messages" "sm.puri.Chatty")
+    apps.camera
+    apps.phone
+    apps.messages
     pkgs.papirus-icon-theme
     # gio: the Files app trashes, renames, copies and moves with it.
     pkgs.glib
