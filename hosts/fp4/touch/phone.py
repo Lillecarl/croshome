@@ -49,8 +49,11 @@ def panel(value: float) -> int:
     return round(value * SCALE)
 
 
-def play(chunks: list[bytes], delays: list[float], device: str = TOUCH) -> None:
-    """Push each chunk and write them to DEVICE with a delay after each."""
+def play(
+    chunks: list[bytes], delays: list[float], device: str | list[str] = TOUCH
+) -> None:
+    """Push each chunk and write them to DEVICE, or each to its own, with a delay after each."""
+    devices = [device] * len(chunks) if isinstance(device, str) else device
     with tempfile.TemporaryDirectory() as scratch:
         files = []
         for n, data in enumerate(chunks):
@@ -62,7 +65,7 @@ def play(chunks: list[bytes], delays: list[float], device: str = TOUCH) -> None:
         )
     adb(
         "; ".join(
-            f"cat /tmp/ev{n}.bin > {device}; sleep {delays[n]}"
+            f"cat /tmp/ev{n}.bin > {devices[n]}; sleep {delays[n]}"
             for n in range(len(chunks))
         )
     )
@@ -128,6 +131,14 @@ def main() -> int:
     p.add_argument("key", choices=KEYS)
     p.add_argument("name", nargs="?")
     p.add_argument("--hold", type=float, default=0.1)
+    # Two keys held together, as a person presses Volume Down and Power: one
+    # adb call, so the gap between them is the one asked for.
+    p = sub.add_parser("chord")
+    p.add_argument("first", choices=KEYS)
+    p.add_argument("second", choices=KEYS)
+    p.add_argument("name", nargs="?")
+    p.add_argument("--gap", type=float, default=0.05)
+    p.add_argument("--hold", type=float, default=0.2)
     p = sub.add_parser("domicile")
     p.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -156,6 +167,16 @@ def main() -> int:
             down = event(EV_KEY, code, 1) + event(EV_SYN, 0, 0)
             up = event(EV_KEY, code, 0) + event(EV_SYN, 0, 0)
             play([down, up], [args.hold, 0], device)
+            shot(args.name)
+        case "chord":
+            (first, one), (second, two) = KEYS[args.first], KEYS[args.second]
+            chunks = [
+                event(EV_KEY, one, 1) + event(EV_SYN, 0, 0),
+                event(EV_KEY, two, 1) + event(EV_SYN, 0, 0),
+                event(EV_KEY, two, 0) + event(EV_SYN, 0, 0),
+                event(EV_KEY, one, 0) + event(EV_SYN, 0, 0),
+            ]
+            play(chunks, [args.gap, args.hold, 0, 0], [first, second, second, first])
             shot(args.name)
         case "domicile":
             sys.stdout.write(adb(DESK.format(" ".join(args.args))))
