@@ -22,6 +22,7 @@
     ./metrics.nix
     ./dynhetz.nix
     ./pynixd.nix
+    ./cuda.nix
   ];
 
   config = {
