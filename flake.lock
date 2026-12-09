@@ -574,11 +574,11 @@
     "pyterm": {
       "flake": false,
       "locked": {
-        "lastModified": 1796814706,
-        "narHash": "sha256-tcog/RxpFXR00SzoAd1VnZh6UiNK8HRHSDhntE9tuxY=",
+        "lastModified": 1796821652,
+        "narHash": "sha256-YXagfiimpRLJ/pPwhjbR2LTWK3qZ54hjsg2Y5jUS2oA=",
         "ref": "refs/heads/main",
-        "rev": "66a1805186f0c1cad5f3552883958ee8386986cc",
-        "revCount": 4786,
+        "rev": "e5be08fe9780f12e0b9bdc4c45474993505b392e",
+        "revCount": 4790,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/Lillecarl/pyterm"
