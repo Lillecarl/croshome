@@ -378,11 +378,11 @@
     "loadout": {
       "flake": false,
       "locked": {
-        "lastModified": 1796840546,
-        "narHash": "sha256-jRGh8use4nuvtcwl6dYHXgxTZYOXMrYHY3Bj/BbCXkQ=",
+        "lastModified": 1796841620,
+        "narHash": "sha256-+qL9PKW2mA9RFBhLfrQMjK9zaZjtGA5IIzFC8JVQcDM=",
         "ref": "refs/heads/main",
-        "rev": "f71bef4e6c6e415de6ce0af8d7dbf1cfe94fc3b3",
-        "revCount": 128,
+        "rev": "739174c0258beadbe04cf08294d5ace6a1dfcad2",
+        "revCount": 131,
         "type": "git",
         "url": "ssh://git@gitlab.dynamist.cloud/dynamist/loadout"
       },
