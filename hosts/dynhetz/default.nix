@@ -43,6 +43,7 @@
     ./pipewire.nix
     ./xdg-user-dirs.nix
     ./dynusers.nix
+    ./spire-agent.nix
   ];
   config = {
     # No GPU here: this puts Mesa in /run/opengl-driver, so a GL program
