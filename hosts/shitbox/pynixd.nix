@@ -40,9 +40,7 @@ in
       # build itself. aarch64 runs under QEMU (binfmt, ../../profiles/nixos/base.nix).
       pressure.build_cgroup = "/sys/fs/cgroup/system.slice/pynixd.service";
       stores.local = {
-        daemon = false;
         managed = true;
-        pynixd_writes = true;
         systems = [
           "x86_64-linux"
           "aarch64-linux"

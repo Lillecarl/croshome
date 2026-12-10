@@ -63,9 +63,7 @@ in
       # build itself. No `postgres`, so the database is `db/db.sqlite`.
       pressure.build_cgroup = "/sys/fs/cgroup/system.slice/pynixd.service";
       stores.local = {
-        daemon = false;
         managed = true;
-        pynixd_writes = true;
         systems = [ "x86_64-linux" ];
         system_features = lib.unique config.nix.settings.system-features;
       };

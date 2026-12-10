@@ -220,9 +220,7 @@ in
       # `/` reads as the system daemon's unless `managed` says it is pynixd's.
       pressure.build_cgroup = "/sys/fs/cgroup/system.slice/pynixd.service";
       stores.local = {
-        daemon = false;
         managed = true;
-        pynixd_writes = true;
         systems = [ "x86_64-linux" ];
         system_features = [
           "nixos-test"
