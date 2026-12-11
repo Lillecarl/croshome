@@ -45,6 +45,11 @@ def adb(command: str) -> str:
     ).stdout
 
 
+def wake() -> None:
+    """Light blanked screens first: the desk swallows the touch that wakes them (Lillecarl/domicile#66)."""
+    adb(DESK.format("wake-displays"))
+
+
 def panel(value: float) -> int:
     return round(value * SCALE)
 
@@ -147,6 +152,9 @@ def main() -> int:
     if skin > HOT and args.cmd != "domicile":
         sys.stderr.write(f"phone.py: skin at {skin:.1f} °C, over {HOT}: let it cool\n")
         return 2
+
+    if args.cmd in ("tap", "press", "swipe"):
+        wake()
 
     match args.cmd:
         case "shot":
