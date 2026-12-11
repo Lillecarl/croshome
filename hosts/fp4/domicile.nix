@@ -40,6 +40,13 @@ let
     wallpaper = "${./wallpaper.png}";
     # The phone's own apps have their permissions with no prompt.
     allow = [ "${originOf "camera" apps.camera} camera microphone" ];
+    # Logout, Reboot and Shutdown end the session from one stray tap in the
+    # drawer; the power key's menu has them.
+    omitApps = [
+      "domicile-logout.desktop"
+      "domicile-reboot.desktop"
+      "domicile-shutdown.desktop"
+    ];
   };
   # The screen goes dark after a minute with no input; domicile never
   # blanks unless asked.
