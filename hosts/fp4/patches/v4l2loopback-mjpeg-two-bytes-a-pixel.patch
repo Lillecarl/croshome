@@ -1,0 +1,19 @@
+v4l2loopback: size MJPEG buffers at two bytes a pixel
+
+Android's external camera HAL (ExtCamDevSsn@3.4) refuses a V4L2 buffer
+larger than width * height * 2 for MJPEG: "V4L2 buffer size: 3686400 looks
+invalid. Expected maximum size: 1843200". A 1280x720 JPEG is far smaller.
+
+--- a/v4l2loopback_formats.h	2026-12-14 19:22:57.836543187 +0100
++++ b/v4l2loopback_formats.h	2026-12-14 19:23:02.629542786 +0100
+@@ -318,7 +318,9 @@
+ 	{
+ 		.name = "Motion-JPEG",
+ 		.fourcc = V4L2_PIX_FMT_MJPEG,
+-		.depth = 32,
++		/* Android's external camera HAL refuses an MJPEG buffer larger
++		 * than two bytes a pixel. */
++		.depth = 16,
+ 		.flags = FORMAT_FLAGS_COMPRESSED,
+ 	},
+ #endif /* V4L2_PIX_FMT_MJPEG */
