@@ -55,8 +55,11 @@ let
   # blanks unless asked.
   desk.idle.blank_after_seconds = 60;
   # Swedish, as the on-screen keyboard is. An app with no input method, such
-  # as Android under Waydroid, gets each character as a key on this keymap,
-  # and Waydroid sets Android's layout from its name.
+  # as Android under Waydroid, gets each character as a key on this keymap.
+  # Android decodes keys with its own layout: a saved choice in its
+  # /data/system/input-manager-state.xml beats the name Waydroid passes on
+  # (waydroid.keyboard_layout), so it is set to Swedish there once, with
+  # Ctrl+Space in an Android window.
   desk.input.keyboard.keymaps = [
     {
       name = "Swedish";
