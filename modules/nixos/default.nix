@@ -10,6 +10,7 @@
     ./initrd-wireguard.nix
     ./btrfs.nix
     ./crypt-mount.nix
+    ./frr-dryrun.nix
     ./gate.nix
     ./installscript.nix
     ./nix-gc-sudo.nix
