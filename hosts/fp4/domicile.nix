@@ -96,6 +96,28 @@ let
       Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app $out/share/domicile-${name}/${name}.js
       EOF
     '';
+
+  /**
+    A site as its own app window, in the default browser profile: it shares
+    that profile's cookies, so it uses the login the Browser already holds.
+    `--reuse focus` brings an open window forward rather than opening another.
+  */
+  webApp =
+    name: label: icon: url:
+    pkgs.writeTextDir "share/applications/domicile-${name}.desktop" ''
+      [Desktop Entry]
+      Type=Application
+      Name=${label}
+      Icon=${icon}
+      Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app --id ${name} --reuse focus ${url}
+    '';
+
+  # Spotify needs no worker and no keep-awake code. Measured on the FP4:
+  # Chromium neither throttles nor discards a page that plays audio, and the
+  # engine runs with the screens off. Playback went on behind another app and
+  # for 2 minutes with the screen off. A restored session wakes the window
+  # without playback, so it does not resume after a restart.
+  spotify = webApp "spotify" "Spotify" "spotify" "https://open.spotify.com";
 in
 {
   imports = [
@@ -164,6 +186,7 @@ in
     apps.camera
     apps.phone
     apps.messages
+    spotify
     pkgs.papirus-icon-theme
     # gio: the Files app trashes, renames, copies and moves with it.
     pkgs.glib
