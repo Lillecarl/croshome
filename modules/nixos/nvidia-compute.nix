@@ -17,7 +17,7 @@
 let
   cfg = config.hardware.nvidiaCompute;
   false' = lib.getExe' pkgs.coreutils "false";
-  nvidia-modprobe = lib.getExe pkgs.nvidia-modprobe;
+  nvidia-modprobe = lib.getExe' pkgs.nvidia-modprobe "nvidia-modprobe";
 
   # The compute libraries alone, so the graphics loaders find nothing of
   # NVIDIA's under /run/opengl-driver. CUDA programs in nixpkgs look for
