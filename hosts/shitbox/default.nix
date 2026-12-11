@@ -13,6 +13,7 @@
     ./vfio.nix
     ./fans.nix
     ./wireguard.nix
+    ./backbone.nix
     ./initrd-remote.nix
     ./secureboot.nix
     ./audio.nix

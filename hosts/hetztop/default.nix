@@ -20,6 +20,7 @@
     ./secrets.nix
     ./stash.nix
     ./wireguard.nix
+    ./backbone.nix
   ];
   config = {
     users.users.lillecarl.extraGroups = [

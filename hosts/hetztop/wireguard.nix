@@ -14,6 +14,8 @@ in
     listenPort = port;
     privateKeyFile = key;
     generatePrivateKeyFile = true;
+    # The /24 covers both peers' tunnel addresses; BGP routes the loopbacks.
+    allowedIPsAsRoutes = false;
     # The public half, readable without root, for shitbox's peer entry.
     postSetup = "${lib.getExe pkgs.wireguard-tools} pubkey < ${key} > ${key}.pub";
     peers = [
@@ -21,7 +23,11 @@ in
         name = "shitbox";
         # /etc/wireguard/public.key on shitbox, the key its old tunnel used.
         publicKey = "nPky+d8cQ0dT5IfS3NPJX4v3Vmy/YegsLscY2vSWa3U=";
-        allowedIPs = [ "10.44.33.2/32" ];
+        # shitbox's backbone loopback (./backbone.nix); BGP routes it.
+        allowedIPs = [
+          "10.44.33.2/32"
+          "10.44.0.3/32"
+        ];
       }
       {
         # shitbox's initrd, for a remote unlock: ../shitbox/initrd-remote.nix.

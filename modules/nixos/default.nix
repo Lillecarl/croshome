@@ -8,6 +8,7 @@
     ./boot-guard.nix
     ./initrd-wifi.nix
     ./initrd-wireguard.nix
+    ./backbone.nix
     ./btrfs.nix
     ./crypt-mount.nix
     ./frr-dryrun.nix

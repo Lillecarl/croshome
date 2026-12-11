@@ -33,6 +33,7 @@
     ./nat64.nix
     ./sni-proxy.nix
     ./wireguard.nix
+    ./backbone.nix
     ./dev-proxy.nix
     ./dc1.nix
     ./sg1-uplink.nix
