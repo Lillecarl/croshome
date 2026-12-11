@@ -37,6 +37,27 @@ in
             ./patches/libssc-return-the-error-when-open-or-close-fails.patch
           ];
         });
+        # 0.7.0's software ISP indexes past its gamma table when a camera's
+        # black level is not set yet, as on a switch to another sensor: it
+        # crashed WirePlumber, and every camera after the first gave black.
+        # Fixed in 0.7.2 (7d650a23, "Fix black level handling in CPU ISP").
+        libcamera = prev.libcamera.overrideAttrs (old: {
+          version = "0.7.2";
+          src = old.src.override {
+            rev = "v0.7.2";
+            hash = "sha256-vhFkeT1j2KKm+CVvGrtH5BEYJSEdaX7N7DRdA0a9EWk=";
+          };
+          # The package enables every feature, and 0.7.2 has more: the flags
+          # newer nixpkgs sets for them (libcamera 0.8.0's package).
+          buildInputs = old.buildInputs ++ [ final.libyuv ];
+          mesonFlags = old.mesonFlags ++ [
+            "-Dlibdw=disabled"
+            "-Dcam-jpeg=disabled"
+            "-Dcam-output-sdl2=disabled"
+            "-Dapps-output-dng=disabled"
+            "-Dsoftisp-gpu=disabled"
+          ];
+        });
         waydroid = prev.waydroid.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             ./patches/waydroid-hide-the-host-boot-mode.patch
