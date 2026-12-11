@@ -321,6 +321,13 @@ in
     # The phone shell's Back/Home/Recents bar replaces Android's own:
     # qemu.hw.mainkeys=1 hides it. Waydroid copies waydroid.cfg's
     # [properties] into waydroid_base.prop only on init or upgrade.
+    # persist.waydroid.suspend=false: Android asks to sleep 60 s after its
+    # last input, and Waydroid then freezes the container. A launch thaws it,
+    # but Android asks again at once and is frozen again in the same second
+    # (seen 2026-12-11). After an 85-minute freeze, system_server hung and
+    # Android's watchdog restarted it. The composer that came back had no task
+    # service, so a closed app's window stayed open as a black window
+    # (Lillecarl/domicile#65).
     systemd.services.waydroid-properties = {
       description = "Apply Waydroid's Android properties";
       before = [ "waydroid-container.service" ];
@@ -329,6 +336,7 @@ in
       serviceConfig.Type = "oneshot";
       script = ''
         ${lib.getExe pkgs.crudini} --set /var/lib/waydroid/waydroid.cfg properties qemu.hw.mainkeys 1
+        ${lib.getExe pkgs.crudini} --set /var/lib/waydroid/waydroid.cfg properties persist.waydroid.suspend false
         ${pkgs.waydroid}/bin/waydroid upgrade --offline
       '';
     };
