@@ -4,7 +4,10 @@ let
   defaultUserName = "lillecarl";
 in
 {
-  imports = [ ./healthcheck.nix ];
+  imports = [
+    ./healthcheck.nix
+    ./waydroid-camera.nix
+  ];
 
   # Mobile NixOS evaluates this with its own nixpkgs pin, not croshome's
   # `pkgsFor`: the kernel patches on the fork are tested against that pin.
