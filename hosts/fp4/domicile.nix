@@ -54,6 +54,15 @@ let
   # The screen goes dark after a minute with no input; domicile never
   # blanks unless asked.
   desk.idle.blank_after_seconds = 60;
+  # Swedish, as the on-screen keyboard is. An app with no input method, such
+  # as Android under Waydroid, gets each character as a key on this keymap,
+  # and Waydroid sets Android's layout from its name.
+  desk.input.keyboard.keymaps = [
+    {
+      name = "Swedish";
+      xkb_layout = "se";
+    }
+  ];
   desk.extensions.unpacked = map (dir: "~/${dir}") (lib.attrValues extensionDirs);
   desk.output.profiles = [
     {
