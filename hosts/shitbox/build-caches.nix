@@ -11,4 +11,14 @@
     enable = true;
     users = [ "lillecarl" ];
   };
+
+  # An engine build fills all 12 CPUs for hours; at normal weight it held CPU
+  # pressure at 65% against the desk (2026-12-13). Idle weight runs it only on
+  # time the desk leaves over. A cgroup property, so a reload applies it to a
+  # job already running.
+  systemd.services.domicile-build-runner.serviceConfig = {
+    CPUWeight = "idle";
+    IOWeight = 10;
+    Nice = 19;
+  };
 }
