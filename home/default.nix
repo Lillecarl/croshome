@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   inputs,
   platform,
   ...
@@ -157,6 +158,18 @@
     # key had changed. Off here so both stay pinned.
     settings."37.27.129.237" = {
       UpdateHostKeys = "no";
+    };
+
+    # shitbox sits behind NAT; hetztop reaches it over WireGuard. pymux's
+    # asyncssh reads this block too, so `pymux connect ssh://shitbox` works.
+    settings.shitbox = {
+      HostName = "10.44.33.2";
+      ProxyJump = "lillecarl@65.108.150.98";
+      UserKnownHostsFile = toString (
+        pkgs.writeText "shitbox-known-hosts" ''
+          shitbox,10.44.33.2 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAUmhT3THV21iW0N8L8jx0DhOMkVHcJGF6I5tXeeBx6F
+        ''
+      );
     };
   };
 }
