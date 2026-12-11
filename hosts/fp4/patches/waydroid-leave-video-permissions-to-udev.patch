@@ -1,0 +1,21 @@
+From: Waydroid camera on a phone whose cameras only libcamera can use
+Subject: container_manager: leave /dev/video* permissions to udev
+
+set_permissions ran chmod 777 on every /dev/video* on the host. That let
+any process open the phone's raw CAMSS nodes and the loopback camera fed
+to Android. Android's external camera HAL can use neither the raw nodes
+nor a node udev did not grant it, so udev decides: the loopback goes to
+Android's camera group (gid 1006), the raw nodes stay the seat user's.
+
+---
+--- a/tools/actions/container_manager.py
++++ b/tools/actions/container_manager.py
+@@ -96,8 +96,6 @@
+         perm_list.extend(glob.glob("/dev/dri/renderD*"))
+         # Framebuffers
+         perm_list.extend(glob.glob("/dev/fb*"))
+-        # Videos
+-        perm_list.extend(glob.glob("/dev/video*"))
+         # DMA-BUF Heaps
+         perm_list.extend(glob.glob("/dev/dma_heap/*"))
+ 

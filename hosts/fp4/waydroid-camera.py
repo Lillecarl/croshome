@@ -144,6 +144,11 @@ def encode(feed: Feed, source: list[str]) -> list[str]:
         # SIGSEGV (GStreamer 1.28.4, libcamera 0.7.0, measured on the FP4).
         "videoconvert",
         "!",
+        # Without it jpegenc keeps PipeWire's RGB and writes an RGB JPEG,
+        # which the HAL's libyuv decoder refuses ("Convert V4L2 frame to
+        # YU12 failed").
+        "video/x-raw,format=I420",
+        "!",
         "jpegenc",
         "!",
         "multipartmux",
@@ -190,6 +195,9 @@ def start_pipeline(feed: Feed) -> subprocess.Popen[bytes]:
             ],
         ),
         stdout=subprocess.PIPE,
+        # A system unit runs this as the seat user, so systemd sets no
+        # XDG_RUNTIME_DIR, and its %U names the manager's uid, not User=.
+        env={**os.environ, "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"},
     )
 
 

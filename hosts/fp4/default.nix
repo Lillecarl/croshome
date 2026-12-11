@@ -38,7 +38,10 @@ in
           ];
         });
         waydroid = prev.waydroid.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ./patches/waydroid-hide-the-host-boot-mode.patch ];
+          patches = (old.patches or [ ]) ++ [
+            ./patches/waydroid-hide-the-host-boot-mode.patch
+            ./patches/waydroid-leave-video-permissions-to-udev.patch
+          ];
         });
         # From nixpkgs after this pin (pkgs/by-name).
         # Mobile NixOS's own qrtr (2020) has no pkg-config file; only 81voltd
