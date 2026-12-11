@@ -37,7 +37,7 @@ let
     # size slider changes the scale, and they follow it.
     insetsAtScale = 2.5;
     # Chromium's three blues around the NixOS snowflake.
-    wallpaper = "${./wallpaper.png}";
+    wallpaper = "${../../assets/domicile/wallpaper.png}";
     # The phone's own apps have their permissions with no prompt.
     allow = [ "${originOf "camera" apps.camera} camera microphone" ];
     # Logout, Reboot and Shutdown end the session from one stray tap in the

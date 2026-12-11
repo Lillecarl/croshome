@@ -244,6 +244,9 @@ in
       suggest = "https://kagi.com/api/autosuggest?q=%s";
       # The file browser (Meta+E) trashes, renames, copies and moves with it.
       gio = lib.getExe' pkgs.glib "gio";
+      # The phone's wallpaper: Chromium's three blues around the NixOS snowflake.
+      wallpaper = "${../../../assets/domicile/wallpaper.png}";
+      wallpaperFit = "centred";
     };
   };
 
