@@ -41,11 +41,14 @@ let
     # The phone's own apps have their permissions with no prompt.
     allow = [ "${originOf "camera" apps.camera} camera microphone" ];
     # Logout, Reboot and Shutdown end the session from one stray tap in the
-    # drawer; the power key's menu has them.
+    # drawer; the power key's menu has them. Android's dialer and messages
+    # have no modem inside Waydroid; the shell's own Phone and Messages do.
     omitApps = [
       "domicile-logout.desktop"
       "domicile-reboot.desktop"
       "domicile-shutdown.desktop"
+      "waydroid.com.google.android.dialer.desktop"
+      "waydroid.com.google.android.apps.messaging.desktop"
     ];
   };
   # The screen goes dark after a minute with no input; domicile never
