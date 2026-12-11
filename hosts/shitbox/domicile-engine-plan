@@ -1,0 +1,99 @@
+#!/usr/bin/env agent-python
+"""Say which domicile engine a build needs, and whether it costs a Chromium build.
+
+Usage: domicile-engine-plan [--flake REF]...
+
+Compares each target's `domicile-engine-files` derivation with the one the
+system's domicile needs (croshome's `shitbox.config.programs.domicile.package`,
+evaluated impurely so overrides.nix applies). Two different engine derivations
+cost two full Chromium builds on the shared /srv tree, because each switch of
+build environment rebuilds every step.
+
+Prints JSON on stdout, one object per target. Exits 1 when a target needs an
+engine that is neither built nor the system's.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+CROSHOME = Path(__file__).resolve().parents[2]
+SYSTEM_ATTR = "shitbox.config.programs.domicile.package"
+ENGINE = "-domicile-engine-files.drv"
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    target: str
+    drv: str
+    engine: str
+    engine_built: bool
+    same_as_system: bool
+
+
+def out(argv: list[str]) -> str:
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        sys.exit(f"{' '.join(argv)}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def drv_of(target: str) -> str:
+    if target == "system":
+        argv = [
+            "pynix",
+            "eval",
+            "--impure",
+            "--raw",
+            "--file",
+            str(CROSHOME),
+            "--attr",
+            f"{SYSTEM_ATTR}.drvPath",
+        ]
+    else:
+        argv = ["pynix", "eval", "--raw", "--flake", f"{target}.drvPath"]
+    return out(argv)
+
+
+def engine_of(drv: str) -> str:
+    # nix-store: pynix has no query for a derivation's requisites.
+    found = [
+        path
+        for path in out(["nix-store", "--query", "--requisites", drv]).splitlines()
+        if path.endswith(ENGINE)
+    ]
+    if len(found) != 1:
+        sys.exit(f"{drv}: expected one {ENGINE}, found {len(found)}")
+    return found[0]
+
+
+def built(drv: str) -> bool:
+    return all(
+        Path(path).exists()
+        for path in out(["nix-store", "--query", "--outputs", drv]).splitlines()
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--flake", action="append", default=[], help="a flake ref with #attr to compare"
+    )
+    options = parser.parse_args()
+    system_engine = engine_of(drv_of("system"))
+    plans = []
+    for target in ["system", *options.flake]:
+        drv = drv_of(target)
+        engine = engine_of(drv)
+        plans.append(Plan(target, drv, engine, built(engine), engine == system_engine))
+    print(json.dumps([asdict(plan) for plan in plans], indent=2))
+    return 0 if all(plan.engine_built or plan.same_as_system for plan in plans) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
