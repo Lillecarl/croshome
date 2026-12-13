@@ -20,7 +20,7 @@ COUNTERS = re.compile(r"\+(\d+)(?:-(\d+))?\.conf$")
 
 
 async def boot_id(vm: Machine, timeout: float | None = None) -> str:
-    return (await vm.succeed("cat /proc/sys/kernel/random/boot_id", timeout=timeout)).strip()
+    return (await vm.succeed("cat /proc/sys/kernel/random/boot_id", timeout=timeout)).stdout.strip()
 
 
 async def next_boot(vm: Machine, after: str) -> str:
@@ -37,13 +37,13 @@ async def next_boot(vm: Machine, after: str) -> str:
 
 
 async def booted(vm: Machine) -> str:
-    return (await vm.succeed("readlink /run/booted-system")).strip()
+    return (await vm.succeed("readlink /run/booted-system")).stdout.strip()
 
 
 async def counters(vm: Machine, toplevel: str) -> tuple[int, int] | None:
     """The entry's tries left and tries done, or None once it is blessed."""
     found = await vm.succeed(f"grep -l 'init={toplevel}/init' /boot/loader/entries/*.conf")
-    names = found.split()
+    names = found.stdout.split()
     assert len(names) == 1, f"{toplevel} has the entries {names}"
     match = COUNTERS.search(names[0])
     if match is None:
@@ -68,9 +68,9 @@ async def test(vms: Machines) -> None:
     bad = vms.settings["bad"]
     await vm.succeed("test -d /sys/firmware/efi")
 
-    rc, out = await vm.execute("su - alice -c ai-reboot 2>&1")
-    assert rc == 1, f"ai-reboot rebooted with no TPM token: rc={rc} {out}"
-    assert "no systemd-tpm2 token" in out, out
+    done = await vm.execute("su - alice -c ai-reboot 2>&1")
+    assert done.returncode == 1, f"ai-reboot rebooted with no TPM token: {done}"
+    assert "no systemd-tpm2 token" in done.stdout, done
     print("[test] ai-reboot refuses a device with no TPM token", flush=True)
 
     await install(vm, good)
@@ -97,5 +97,5 @@ async def test(vms: Machines) -> None:
     assert systems[0] == bad, f"the first boot after installing bad was {systems[0]}"
     assert await counters(vm, bad) == (0, 2), await counters(vm, bad)
     deadline = await vm.succeed("journalctl -b -1 -u boot-guard-deadline --no-pager")
-    assert "rebooting" in deadline, deadline
+    assert "rebooting" in deadline.stdout, deadline
     print(f"[test] boot-guard rebooted bad until systemd-boot fell back to good: {systems}", flush=True)
