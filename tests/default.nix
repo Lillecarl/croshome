@@ -4,6 +4,7 @@
 #   vivarium run tests.boot-guard --out DIR --break-on-failure --until-pause
 { mkTest, inputs }:
 {
+  ai-reboot-kexec = import ./ai-reboot-kexec { inherit mkTest; };
   boot-guard = import ./boot-guard { inherit mkTest; };
   domicile-greeter = import ./domicile-greeter { inherit mkTest inputs; };
   initrd-remote = import ./initrd-remote { inherit mkTest; };

@@ -75,7 +75,7 @@ async def test(vms: Machines) -> None:
 
     await install(vm, good)
     first = await boot_id(vm)
-    await ai_reboot(vm, "--no-tpm-check")
+    await ai_reboot(vm, "--no-check")
     await next_boot(vm, first)
     assert await booted(vm) == good, f"booted {await booted(vm)}, not good"
     await vm.wait_for_unit("systemd-bless-boot.service")
@@ -84,7 +84,7 @@ async def test(vms: Machines) -> None:
 
     await install(vm, bad)
     last = await boot_id(vm)
-    await ai_reboot(vm, "--no-tpm-check")
+    await ai_reboot(vm, "--no-check")
     systems: list[str] = []
     with anyio.fail_after(3 * BACK_WITHIN):
         while not systems or systems[-1] != good:
