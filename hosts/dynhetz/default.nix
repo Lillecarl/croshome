@@ -52,6 +52,14 @@
     # EGL. Chromium and qutebrowser need it; Firefox draws without it.
     hardware.graphics.enable = true;
 
+    # No TPM here. A kexec carries the disk key in RAM; a cold boot still
+    # waits for the passphrase over ./initrd-ssh.nix.
+    programs.ai-reboot = {
+      enable = true;
+      method = "kexec";
+      sudo.users = [ "lillecarl" ];
+    };
+
     users.users.lillecarl = {
       # shitbox's own key, so shitbox can fetch its wg-dynhetz profile.
       openssh.authorizedKeys.keyFiles = [ ../shitbox/lillecarl.pub ];
