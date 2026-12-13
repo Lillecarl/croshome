@@ -249,6 +249,17 @@ in
 assert noCollision "IPv4" userV4;
 assert noCollision "IPv6" userV6;
 {
+  # staticd installs these whenever wg-dynhetz is up, and again after the link
+  # is recreated. From the start script they failed while the link was down.
+  # SG1's BGP /32s inside them win by length while sg1-wgt is up.
+  services.frr.config = lib.mkAfter ''
+    !
+    ${lib.concatMapStrings (net: ''
+      ip route ${net} wg-dynhetz
+    '') oobtikNets}
+    !
+  '';
+
   systemd.services.wireguard-dynhetz = {
     description = "Bring up the dynhetz WireGuard interface (general access)";
     wantedBy = [ "multi-user.target" ];
@@ -313,12 +324,7 @@ assert noCollision "IPv6" userV6;
       ip addr replace 10.101.0.1/16 dev wg-dynhetz
       ip -6 addr replace 2a01:4f9:3071:11d7:e3::1/80 dev wg-dynhetz
 
-      # Up before the routes: the kernel refuses a route through a link that
-      # is down, which a restart never shows, as the link is up already.
       ip link set wg-dynhetz up
-      ${lib.concatMapStrings (net: ''
-        ip route replace ${net} dev wg-dynhetz
-      '') oobtikNets}
 
       # One peer per account. The addresses come from ../wireguard.nix's hash
       # of the username, computed at eval time, so the allowed-ips here and
