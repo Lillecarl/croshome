@@ -14,6 +14,7 @@
     ./frr-dryrun.nix
     ./gate.nix
     ./installscript.nix
+    ./kexec.nix
     ./nix-gc-sudo.nix
     ./nvidia-compute.nix
     ./pyfan.nix
