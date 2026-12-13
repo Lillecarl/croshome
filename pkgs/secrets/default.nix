@@ -5,7 +5,6 @@
   hatchling,
   pytestCheckHook,
   age,
-  age-plugin-tpm,
   keyutils,
   openssh,
   sops,
@@ -39,10 +38,9 @@ buildPythonApplication {
         sops
         ssh-to-age
       ]
-      ++ lib.optionals stdenv.hostPlatform.isLinux [
-        age-plugin-tpm
-        keyutils
-      ]
+      # age-plugin-tpm belongs here for `secrets tpm-enroll`. nixpkgs marks it
+      # broken with age >= 1.4: Foxboron/age-plugin-tpm#51.
+      ++ lib.optionals stdenv.hostPlatform.isLinux [ keyutils ]
     ))
   ];
 
