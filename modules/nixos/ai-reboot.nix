@@ -11,11 +11,12 @@ let
   configFile = pkgs.writeText "ai-reboot.json" (
     builtins.toJSON {
       inherit (cfg) method tpm2Devices;
-      kexec = { inherit (cfg.kexec) devices keyFile; };
-      systemProfile = "/nix/var/nix/profiles/system";
+      kexec = {
+        inherit (cfg.kexec) devices;
+        inherit (config.boot.kexec.luks) keyFile;
+      };
       tools = {
         cryptsetup = lib.getExe' pkgs.cryptsetup "cryptsetup";
-        kexec = lib.getExe' pkgs.kexec-tools "kexec";
         systemctl = lib.getExe' config.systemd.package "systemctl";
       };
     }
@@ -28,12 +29,10 @@ let
   ai-reboot = pkgs.writers.writePython3Bin "ai-reboot" { flakeIgnore = [ "E501" ]; } (
     builtins.replaceStrings [ "@config@" ] [ "${configFile}" ] (builtins.readFile ./ai-reboot.py)
   );
-
-  explicitKeyFiles = lib.filter (
-    volume: (config.boot.initrd.luks.devices.${volume}.keyFile or null) != null
-  ) (lib.attrNames cfg.kexec.devices);
 in
 {
+  imports = [ ./kexec.nix ];
+
   options.programs.ai-reboot = {
     enable = lib.mkEnableOption "ai-reboot, a reboot that a remote caller may run without a password";
     method = lib.mkOption {
@@ -48,10 +47,11 @@ in
         `tpm`: from the TPM. ai-reboot refuses while a device in
         `tpm2Devices` has no systemd-tpm2 token.
 
-        `kexec`: from a key that ai-reboot puts in the next initrd in RAM, and
-        then kexecs. A cold boot asks for the passphrase as before. The key
-        lives in `kexec.keyFile` on the running system; `ai-reboot enroll`
-        makes it and adds it to every device, which needs the passphrase once.
+        `kexec`: `systemctl kexec`, with the key in
+        `boot.kexec.luks.keyFile` carried to the next initrd in RAM (see
+        ./kexec.nix). A cold boot asks for the passphrase as before.
+        `ai-reboot enroll` makes the key and adds it to every device, which
+        needs the passphrase once.
       '';
     };
     tpm2Devices = lib.mkOption {
@@ -68,14 +68,9 @@ in
         type = lib.types.attrsOf lib.types.str;
         default = lib.mapAttrs (_: luks: luks.device) config.boot.initrd.luks.devices;
         defaultText = lib.literalExpression "lib.mapAttrs (_: luks: luks.device) config.boot.initrd.luks.devices";
-        description = "LUKS volumes the kexec key opens: the initrd's volume name to its device.";
-      };
-      keyFile = lib.mkOption {
-        type = lib.types.str;
-        default = "/var/lib/ai-reboot/kexec.key";
         description = ''
-          The kexec key. It must sit on an encrypted filesystem: it opens
-          every device in `kexec.devices`.
+          LUKS volumes the kexec key opens: the initrd's volume name to its
+          device. Sets `boot.kexec.luks.volumes`.
         '';
       };
     };
@@ -100,12 +95,15 @@ in
         message = "programs.ai-reboot.method = \"kexec\" needs at least one device in programs.ai-reboot.kexec.devices.";
       }
       {
-        # systemd-cryptsetup looks in /etc/cryptsetup-keys.d only when
-        # crypttab names no key file.
-        assertion = explicitKeyFiles == [ ];
-        message = "programs.ai-reboot: these LUKS volumes set keyFile, so the kexec key is never tried: ${toString explicitKeyFiles}";
+        assertion = config.boot.kexec.enable;
+        message = "programs.ai-reboot.method = \"kexec\" needs boot.kexec.enable.";
       }
     ];
+
+    boot.kexec.luks = lib.mkIf (cfg.method == "kexec") {
+      keyFile = lib.mkDefault "/var/lib/ai-reboot/kexec.key";
+      volumes = lib.mkDefault (lib.attrNames cfg.kexec.devices);
+    };
 
     environment.systemPackages = [ ai-reboot ];
 

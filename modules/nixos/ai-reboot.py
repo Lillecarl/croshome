@@ -2,11 +2,9 @@
 
 Method `tpm`: refuse unless every listed LUKS device has a systemd-tpm2 token.
 
-Method `kexec`: kexec into the default generation, with a key for each LUKS
-volume added to its initrd in RAM. systemd-cryptsetup finds
-/etc/cryptsetup-keys.d/<volume>.key by itself when crypttab names no key file,
-so the initrd on disk stays as it is, and a cold boot asks for the passphrase
-as before.
+Method `kexec`: refuse unless the kexec key opens every listed LUKS device,
+then `systemctl kexec`. prepare-kexec.service (./kexec.nix) carries the key
+to the next initrd in RAM.
 
 Root runs this through sudo, with any arguments a caller gives, so no argument
 may name a path or a program.
@@ -19,7 +17,6 @@ import getpass
 import json
 import os
 import secrets
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -33,13 +30,7 @@ CONFIG: Final = Path("@config@")
 SUDO: Final = "/run/wrappers/bin/sudo"
 # The stable path: sudo matches the command as the caller wrote it.
 SELF: Final = "/run/current-system/sw/bin/ai-reboot"
-WORK: Final = Path("/run/ai-reboot")
-KEXEC_LOADED: Final = Path("/sys/kernel/kexec_loaded")
-KEY_DIR: Final = "etc/cryptsetup-keys.d"
 KEY_BYTES: Final = 64
-CPIO_TRAILER: Final = "TRAILER!!!"
-S_IFDIR: Final = 0o040000
-S_IFREG: Final = 0o100000
 
 
 class Method(StrEnum):
@@ -60,7 +51,6 @@ class Fail(Exception):
 @dataclass(frozen=True, slots=True)
 class Tools:
     cryptsetup: str
-    kexec: str
     systemctl: str
 
 
@@ -70,56 +60,33 @@ class Config:
     tpm2_devices: list[str]
     # Volume name, as the initrd's crypttab has it, to its device.
     kexec_devices: dict[str, str]
-    key_file: Path
-    system_profile: Path
+    # None unless the method is kexec.
+    key_file: Path | None
     tools: Tools
 
     @classmethod
     def load(cls, path: Path) -> Config:
         raw = json.loads(path.read_text())
+        key_file = raw["kexec"]["keyFile"]
         return cls(
             method=Method(raw["method"]),
             tpm2_devices=list(raw["tpm2Devices"]),
             kexec_devices=dict(raw["kexec"]["devices"]),
-            key_file=Path(raw["kexec"]["keyFile"]),
-            system_profile=Path(raw["systemProfile"]),
+            key_file=Path(key_file) if key_file is not None else None,
             tools=Tools(**raw["tools"]),
         )
+
+    @property
+    def key(self) -> Path:
+        if self.method != Method.KEXEC or self.key_file is None:
+            raise Fail("this is for the kexec method")
+        return self.key_file
 
 
 def run(
     argv: list[str], stdin: bytes | None = None
 ) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(argv, input=stdin, capture_output=True, check=False)
-
-
-def cpio_newc(entries: list[tuple[str, int, bytes]]) -> bytes:
-    """A newc archive of (name, mode, data), owned by root, mtime 0."""
-    out = bytearray()
-    for ino, (name, mode, data) in enumerate(
-        [*entries, (CPIO_TRAILER, 0, b"")], start=1
-    ):
-        encoded = name.encode() + b"\0"
-        nlink = 2 if mode & S_IFDIR else 1
-        fields = (ino, mode, 0, 0, nlink, 0, len(data), 0, 0, 0, 0, len(encoded), 0)
-        out += b"070701" + "".join(f"{field:08x}" for field in fields).encode()
-        out += encoded
-        out += b"\0" * (-len(out) % 4)
-        out += data
-        out += b"\0" * (-len(out) % 4)
-    return bytes(out)
-
-
-def key_archive(volumes: list[str], key: bytes) -> bytes:
-    return cpio_newc(
-        [
-            (KEY_DIR, S_IFDIR | 0o700, b""),
-            *(
-                (f"{KEY_DIR}/{volume}.key", S_IFREG | 0o400, key)
-                for volume in sorted(volumes)
-            ),
-        ]
-    )
 
 
 def tpm_problems(config: Config) -> list[str]:
@@ -148,7 +115,7 @@ def key_opens(config: Config, device: str) -> bool:
             "open",
             "--test-passphrase",
             "--key-file",
-            str(config.key_file),
+            str(config.key),
             device,
         ]
     )
@@ -156,7 +123,7 @@ def key_opens(config: Config, device: str) -> bool:
 
 
 def kexec_problems(config: Config) -> list[str]:
-    key = config.key_file
+    key = config.key
     if not key.is_file():
         return [f"{key} is missing: run `ai-reboot enroll` with the LUKS passphrase"]
     info = key.stat()
@@ -177,50 +144,10 @@ def problems(config: Config) -> list[str]:
             return kexec_problems(config)
 
 
-def kexec_load(config: Config) -> Path:
-    """Load the default generation for kexec, keys in its initrd. Returns it."""
-    system = config.system_profile.resolve()
-    WORK.mkdir(mode=0o700, exist_ok=True)
-    WORK.chmod(0o700)
-    initrd = WORK / "initrd"
-    try:
-        shutil.copyfile(system / "initrd", initrd)
-        initrd.chmod(0o600)
-        secrets_script = system / "append-initrd-secrets"
-        if secrets_script.exists():
-            appended = run([str(secrets_script), str(initrd)])
-            if appended.returncode != 0:
-                raise Fail(
-                    f"append-initrd-secrets failed: {appended.stderr.decode().strip()}"
-                )
-        archive = key_archive(list(config.kexec_devices), config.key_file.read_bytes())
-        # The kernel takes an uncompressed archive only at a 4-byte offset;
-        # it skips the zeros before it.
-        with initrd.open("ab") as out:
-            out.write(b"\0" * (-initrd.stat().st_size % 4))
-            out.write(archive)
-        params = (system / "kernel-params").read_text().strip()
-        loaded = run(
-            [
-                config.tools.kexec,
-                "--load",
-                str(system / "kernel"),
-                f"--initrd={initrd}",
-                f"--command-line=init={system}/init {params}",
-            ]
-        )
-        if loaded.returncode != 0:
-            raise Fail(f"kexec --load failed: {loaded.stderr.decode().strip()}")
-    finally:
-        initrd.unlink(missing_ok=True)
-    if KEXEC_LOADED.read_text().strip() != "1":
-        raise Fail("kexec --load succeeded, but the kernel has nothing loaded")
-    return system
-
-
 def reboot(config: Config, check: bool) -> None:
+    systemctl = config.tools.systemctl
     if not check:
-        os.execv(config.tools.systemctl, [config.tools.systemctl, "reboot"])
+        os.execv(systemctl, [systemctl, "reboot"])
     found = problems(config)
     if found:
         raise Fail(
@@ -228,14 +155,9 @@ def reboot(config: Config, check: bool) -> None:
         )
     match config.method:
         case Method.TPM:
-            os.execv(config.tools.systemctl, [config.tools.systemctl, "reboot"])
+            os.execv(systemctl, [systemctl, "reboot"])
         case Method.KEXEC:
-            system = kexec_load(config)
-            print(f"ai-reboot: kexec into {system}", file=sys.stderr)
-            done = run([config.tools.systemctl, "kexec"])
-            if done.returncode != 0:
-                run([config.tools.kexec, "--unload"])
-                raise Fail(f"systemctl kexec failed: {done.stderr.decode().strip()}")
+            os.execv(systemctl, [systemctl, "kexec"])
 
 
 def read_passphrase() -> bytes:
@@ -246,9 +168,7 @@ def read_passphrase() -> bytes:
 
 
 def enroll(config: Config) -> dict[str, list[str]]:
-    if config.method != Method.KEXEC:
-        raise Fail("enroll is for the kexec method")
-    key = config.key_file
+    key = config.key
     key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not key.exists():
         fd = os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
