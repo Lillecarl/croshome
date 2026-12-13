@@ -307,16 +307,18 @@ assert noCollision "IPv6" userV6;
 
       ip addr replace 10.100.0.1/24 dev wg-dynhetz
       ip -6 addr replace 2a01:4f9:3071:11d7:90::1/112 dev wg-dynhetz
-      ${lib.concatMapStrings (net: ''
-        ip route replace ${net} dev wg-dynhetz
-      '') oobtikNets}
 
       # The per-user network. Both addresses are on the same interface, so the
       # kernel's connected routes carry each range without anything further.
       ip addr replace 10.101.0.1/16 dev wg-dynhetz
       ip -6 addr replace 2a01:4f9:3071:11d7:e3::1/80 dev wg-dynhetz
 
+      # Up before the routes: the kernel refuses a route through a link that
+      # is down, which a restart never shows, as the link is up already.
       ip link set wg-dynhetz up
+      ${lib.concatMapStrings (net: ''
+        ip route replace ${net} dev wg-dynhetz
+      '') oobtikNets}
 
       # One peer per account. The addresses come from ../wireguard.nix's hash
       # of the username, computed at eval time, so the allowed-ips here and
