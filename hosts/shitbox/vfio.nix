@@ -127,6 +127,13 @@ in
     # over it failed with 0x8024601D (2026-12-06).
     network.passtArgs = [ "--ipv4-only" ];
     shares.lillecarl = "/home/lillecarl";
+    # The guest's frames for looking-glass-client, when wanted. The Windows
+    # side needs the IVSHMEM driver and the Looking Glass host app, B7 like
+    # the client.
+    lookingGlass = {
+      enable = true;
+      bus = "pci.7";
+    };
     # vmagent: `vmagent unlock` types the PIN at the lock screen.
     qmpClients = [
       "remapper"
@@ -212,8 +219,9 @@ in
     ++ device (rootPort 4 19 3)
     ++ device (rootPort 5 20 4)
     ++ device (rootPort 6 21 5)
-    # Free: no virtio-balloon. VFIO pins all guest RAM, so a balloon cannot
-    # reclaim any, and Looking Glass's docs report VFIO slowdowns from it.
+    # Looking Glass's IVSHMEM device (lookingGlass below). Never a
+    # virtio-balloon: VFIO pins all guest RAM, so a balloon cannot reclaim
+    # any, and Looking Glass's docs report VFIO slowdowns from it.
     ++ device (rootPort 7 14 6)
     ++ device (rootPort 8 15 7)
     ++ device {

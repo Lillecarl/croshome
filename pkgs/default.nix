@@ -172,6 +172,7 @@ in
   qemuvm = final.python314.pkgs.callPackage ./qemuvm { };
 
   vmagent = final.python314.pkgs.callPackage ./vmagent { };
+  looking-glass-guest = final.callPackage ./looking-glass-guest { };
 
   remapper = final.callPackage ./remapper { python3 = final.python314; };
 

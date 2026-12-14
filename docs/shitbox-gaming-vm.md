@@ -85,6 +85,31 @@ reads and takes an exclusive `flock` that waits for a running one; pyfan
 takes the same lock shared around each read. Not built: pyfan has no
 service yet.
 
+## Looking Glass
+
+The guest's frames on a Linux window, as an option: the VM runs the same
+without the client. `services.qemuvm.vms.win11.lookingGlass` (vfio.nix) adds
+an IVSHMEM device on root port `pci.7`, backed by the kvmfr module's
+`/dev/kvmfr0` (128 MiB: 2560x1440 HDR fits), owned by `lillecarl`.
+
+Once in the guest, with the VM running (`pkgs.looking-glass-guest`: the
+IVSHMEM driver and the host app, B7 like the client):
+
+```sh
+G=$(pynix build --impure --file . --attr shitbox.pkgs.looking-glass-guest --print-out-paths)
+for f in ivshmem.inf ivshmem.cat ivshmem.sys looking-glass-host-setup.exe; do
+  vmagent push $G/$f "C:\\looking-glass\\$f"
+done
+vmagent exec -- C:\\Windows\\System32\\pnputil.exe /add-driver C:\\looking-glass\\ivshmem.inf /install
+vmagent exec -- C:\\looking-glass\\looking-glass-host-setup.exe /S
+```
+
+The host app runs as a service and needs a display on the card: the
+monitor, or a dummy plug when the monitor shows Linux.
+
+On Linux: `looking-glass-client app:shmFile=/dev/kvmfr0 spice:enable=no`.
+Without SPICE the client only shows frames; input stays with the remapper.
+
 ## Windows side: not built yet
 
 Recorded 2026-11-30 so it is not lost. The VM had not run for a long time
