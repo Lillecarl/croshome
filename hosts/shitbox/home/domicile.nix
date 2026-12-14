@@ -247,6 +247,8 @@ in
       # The phone's wallpaper: Chromium's three blues around the NixOS snowflake.
       wallpaper = "${../../../assets/domicile/wallpaper.png}";
       wallpaperFit = "centred";
+      # The wallpaper's animation draws every frame, under every animation.
+      chase = false;
     };
   };
 
