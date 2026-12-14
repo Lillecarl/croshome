@@ -50,6 +50,8 @@
           teamclaude.enable = true;
           pyharvest.envFile = config.croshome.userSecrets.harvest-env.path;
         };
+        # Grows here until it graduates into loadout itself.
+        skills.textual = ./loadout-skills/textual;
       }
     ];
 

@@ -1,0 +1,20 @@
+/* App layout. Widget looks live in each widget's DEFAULT_CSS; this file places them.
+   Header and Footer already dock top and bottom. Everything else stays in the
+   screen's vertical flow: a second widget docked to the same edge overlaps the first. */
+
+FilterBar {
+    margin: 1 1 0 1;
+}
+
+#tasks {
+    height: 1fr;
+    margin: 0 1;
+    border: round $primary 50%;
+    &:focus { border: round $primary; }
+}
+
+#status {
+    height: 1;
+    align-horizontal: right;
+    background: $panel;
+}
