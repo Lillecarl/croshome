@@ -20,6 +20,8 @@ let
   inherit (lib) mkOption types;
   cfg = config.services.qemuvm;
   json = pkgs.formats.json { };
+  glassVms = lib.filter (each: each.value.lookingGlass.enable) (lib.mapAttrsToList lib.nameValuePair cfg.vms);
+  glass = lib.findFirst (_: true) null glassVms;
 
   usbDevice = types.submodule {
     options = {
@@ -180,6 +182,27 @@ let
             A QMP socket each, at /run/qemuvm-<vm>/<client>.qmp. QEMU serves one
             client per socket, and the launcher holds qmp.sock.
           '';
+        };
+        lookingGlass = {
+          enable = lib.mkEnableOption ''
+            an IVSHMEM device backed by the kvmfr module's /dev/kvmfr0, owned by
+            `user`. The Looking Glass host app in the guest copies the GPU's
+            frames into it, and looking-glass-client shows them on the host.
+            Nothing needs the client: the guest runs the same without it'';
+          sizeMiB = mkOption {
+            type = types.ints.positive;
+            default = 128;
+            description = ''
+              Frames up to 2560x1440 in HDR or 3840x2160 in SDR: Looking Glass
+              needs width x height x bytes per pixel (4 SDR, 8 HDR) x 2, plus
+              10 MiB, rounded up to a power of two.
+            '';
+          };
+          bus = mkOption {
+            type = types.str;
+            default = "pcie.0";
+            description = "The PCIe port the device sits on; a root port in `args`, or the root bus.";
+          };
         };
         stopTimeout = mkOption {
           type = types.ints.positive;
@@ -391,6 +414,30 @@ let
       };
       helpers = helpers name vm;
       qemu = qemuArgv name vm;
+      # After every device, as it needs the host's root port. Without the
+      # module loaded, as before a reboot into the kernel it is built for,
+      # the VM starts without Looking Glass.
+      optional = lib.optional vm.lookingGlass.enable {
+        name = "looking-glass";
+        path = "/dev/kvmfr0";
+        args = [
+          "-object"
+          (toJSON {
+            qom-type = "memory-backend-file";
+            id = "looking-glass";
+            mem-path = "/dev/kvmfr0";
+            size = vm.lookingGlass.sizeMiB * 1024 * 1024;
+            share = true;
+          })
+          "-device"
+          (toJSON {
+            driver = "ivshmem-plain";
+            id = "looking-glass";
+            memdev = "looking-glass";
+            inherit (vm.lookingGlass) bus;
+          })
+        ];
+      };
       qmp = "${runDir name}/qmp.sock";
     };
 
@@ -458,10 +505,26 @@ in
   };
 
   config = lib.mkIf (cfg.vms != { }) {
+    assertions = [
+      {
+        assertion = lib.length glassVms <= 1;
+        message = "services.qemuvm: kvmfr makes one device here, and lookingGlass is on for ${lib.concatStringsSep ", " (map (each: each.name) glassVms)}.";
+      }
+    ];
+    boot.extraModulePackages = lib.optional (glass != null) config.boot.kernelPackages.kvmfr;
+    boot.kernelModules = lib.optional (glass != null) "kvmfr";
+    boot.extraModprobeConfig = lib.optionalString (glass != null) ''
+      options kvmfr static_size_mb=${toString glass.value.lookingGlass.sizeMiB}
+    '';
     systemd.services = lib.mapAttrs' (
       name: vm: lib.nameValuePair "qemuvm-${name}" (unit name vm)
     ) cfg.vms;
-    services.udev.extraRules = lib.concatMapStrings usbRules (lib.attrValues cfg.vms);
+    services.udev.extraRules =
+      lib.concatMapStrings usbRules (lib.attrValues cfg.vms)
+      # QEMU and looking-glass-client both run as `user`.
+      + lib.optionalString (glass != null) ''
+        SUBSYSTEM=="kvmfr", KERNEL=="kvmfr0", OWNER="${glass.value.user}", MODE="0600"
+      '';
     security.polkit.extraConfig = lib.concatStrings (lib.mapAttrsToList polkitRule cfg.vms);
     # For benchmark variants. A variant may bind any PCI device, so this is
     # root for these users.

@@ -4,7 +4,8 @@ import sys
 from typing import TYPE_CHECKING
 
 import pytest
-from qemuvm.run import CpuInfo, start, stop, vcpu_affinity
+from qemuvm.config import OptionalPart, VmConfig
+from qemuvm.run import CpuInfo, qemu_argv, start, stop, vcpu_affinity
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -13,6 +14,15 @@ if TYPE_CHECKING:
 def test_vcpu_affinity() -> None:
     cpus = [CpuInfo(cpu_index=i, thread_id=100 + i) for i in range(3)]
     assert vcpu_affinity(cpus, [0, 6]) == {100: {0}, 101: {6}}
+
+
+def test_an_optional_part_needs_its_path() -> None:
+    glass = OptionalPart(name="looking-glass", path="/dev/kvmfr0", args=["-device", "x"])
+    config = VmConfig(
+        name="vm", user="u", state_dir="/s", qemu=["-m", "1G"], qmp="/q", optional=[glass]
+    )
+    assert qemu_argv(config, lambda _: True) == ["-m", "1G", "-device", "x"]
+    assert qemu_argv(config, lambda _: False) == ["-m", "1G"]
 
 
 @pytest.mark.anyio

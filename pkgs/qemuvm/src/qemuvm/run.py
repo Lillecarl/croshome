@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from . import qmp
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from anyio.abc import Process
 
@@ -93,6 +93,17 @@ async def powerdown_on_signal(vm: qmp.Qmp) -> None:
                 log.warning("system_powerdown: %s", e)
 
 
+def qemu_argv(config: VmConfig, present: Callable[[str], bool]) -> list[str]:
+    """QEMU's command line: `qemu`, then each optional part whose path is `present`."""
+    argv = list(config.qemu)
+    for part in config.optional:
+        if present(part.path):
+            argv += part.args
+        else:
+            log.info("%s: %s is missing; starting without it", part.name, part.path)
+    return argv
+
+
 async def run(config: VmConfig) -> int:
     """QEMU's exit status."""
     if config.emulator_cpus:
@@ -107,7 +118,9 @@ async def run(config: VmConfig) -> int:
                     helper.name, helper.argv, helper.socket, config.helper_timeout
                 )
             )
-        qemu = await start("qemu", config.qemu, config.qmp, config.helper_timeout)
+        qemu = await start(
+            "qemu", qemu_argv(config, os.path.exists), config.qmp, config.helper_timeout
+        )
         procs.append(qemu)
         async with qmp.connect(config.qmp) as vm, anyio.create_task_group() as tg:
             pins = vcpu_affinity(

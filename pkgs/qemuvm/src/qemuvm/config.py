@@ -40,6 +40,14 @@ class Helper(Model):
     dirs: list[str] = Field(default_factory=list)
 
 
+class OptionalPart(Model):
+    """QEMU arguments that need `path`, as a device node a module makes. Left out while it is missing."""
+
+    name: str
+    path: str
+    args: list[str]
+
+
 class VmConfig(Model):
     name: str
     user: str
@@ -60,6 +68,8 @@ class VmConfig(Model):
     seeds: list[Seed] = Field(default_factory=list)
     helpers: list[Helper] = Field(default_factory=list)
     qemu: list[str]
+    # After `qemu`, each only while its path exists.
+    optional: list[OptionalPart] = Field(default_factory=list)
     qmp: str
     # vcpu_pins[i] is the host CPU of vCPU i. Every other QEMU thread runs on emulator_cpus.
     vcpu_pins: list[int] = Field(default_factory=list)
