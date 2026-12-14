@@ -52,6 +52,8 @@
         };
         # Grows here until it graduates into loadout itself.
         skills.textual = ./loadout-skills/textual;
+        # dynamcp's compact tool refuses a context under 30% of the window.
+        claude.settings.env.DYNAMCP_MIN_COMPACT_PERCENT = "30";
       }
     ];
 
