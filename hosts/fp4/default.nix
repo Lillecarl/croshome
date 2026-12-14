@@ -123,6 +123,9 @@ in
       (pkgs.writeTextDir "share/wireplumber/wireplumber.conf.d/90-media-roles.conf" (
         builtins.readFile ./wireplumber-media-roles.conf
       ))
+      (pkgs.writeTextDir "share/wireplumber/wireplumber.conf.d/90-cameras.conf" (
+        builtins.readFile ./wireplumber-cameras.conf
+      ))
     ];
     services.pulseaudio.enable = lib.mkDefault false;
     powerManagement.enable = true;
