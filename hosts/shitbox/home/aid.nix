@@ -29,7 +29,6 @@
     package = config.programs.devProfiles.profiles.aid.shim;
     checkout = "${config.home.homeDirectory}/Code/aid";
     nixPackage = osConfig.nix.package;
-    pymuxPackage = (import inputs.pyterm { inherit pkgs; }).pymux;
     extraPackages = [ pkgs.claude-agent-acp ];
     # Agents would otherwise inherit WAPTY_ID from whichever wrapped session
     # a restart runs under (../../../modules/home/wrapty.nix).

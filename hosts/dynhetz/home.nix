@@ -36,8 +36,6 @@
     # aid` runs the code in it, uncommitted edits included.
     checkout = "${config.home.homeDirectory}/Code/aid";
     nixPackage = osConfig.nix.package;
-    # aid's claude-tty sessions run in a pymux server aid starts with this.
-    pymuxPackage = (import inputs.pyterm { inherit pkgs; }).pymux;
     extraPackages = [
       pkgs.claude-agent-acp
       # prreview's builder.
