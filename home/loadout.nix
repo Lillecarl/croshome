@@ -54,6 +54,26 @@
         skills.textual = ./loadout-skills/textual;
         # dynamcp's compact tool refuses a context under 30% of the window.
         claude.settings.env.DYNAMCP_MIN_COMPACT_PERCENT = "30";
+        standup = {
+          enable = true;
+          repos = [
+            "~/Code/nixidae"
+            "~/Code/solid-kubernetes"
+          ];
+          # Each address commits somewhere: Dynamist, the probono client, and
+          # the GitHub identity.
+          emails = [
+            "carl.andersson@dynamist.se"
+            "carl.andersson+probono@dynamist.se"
+            "git@lillecarl.com"
+          ];
+          phorgeUrl = "https://dynamist.phacility.com/api/";
+          # nixidae's and solid-kubernetes' lock bumps.
+          skip = [
+            "^Lock the sources at "
+            "^flake\\.lock: "
+          ];
+        };
       }
     ];
 
