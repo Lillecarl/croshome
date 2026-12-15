@@ -5,7 +5,12 @@
 #
 # The password is plaintext on purpose. The ISO lives only until the target
 # is installed, and the installed system does not inherit it.
-{ lib, modulesPath, ... }:
+{
+  lib,
+  modulesPath,
+  pkgs,
+  ...
+}:
 {
   # latest-kernel.nix drops ZFS: zfs-kernel usually lags linuxPackages_latest
   # and is marked broken against it. A ZFS target needs the default kernel.
@@ -52,10 +57,17 @@
   # and nixos-generate-config, which stay.
   system.tools.nixos-rebuild.enable = false;
 
-  # dhcpcd on every interface, in place of NetworkManager and ModemManager.
-  # Wi-Fi then needs wpa_supplicant by hand; wired is the target here.
+  # dhcpcd on every interface, in place of NetworkManager and ModemManager,
+  # which pull in far more closure. iwd only associates; dhcpcd then gets
+  # the address on the Wi-Fi interface too. Run `impala` to pick a network.
   networking.networkmanager.enable = lib.mkForce false;
   networking.useDHCP = lib.mkForce true;
+  networking.wireless.iwd.enable = true;
+  environment.systemPackages = [ pkgs.impala ];
+  services.getty.helpLine = lib.mkForce ''
+
+    Wi-Fi: run `impala`. Then ssh in as root, password `plsinstallmenow`.
+  '';
 
   system.stateVersion = lib.trivial.release;
 }
