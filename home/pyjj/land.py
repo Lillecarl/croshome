@@ -15,6 +15,11 @@ descend from trunk's history. A merge that brings in an unrelated
 history (a subtree import) keeps that parent and its history verbatim,
 so the imported commits keep their hashes.
 
+A fetch can leave trunk conflicted: unpushed local commits on one side,
+a remote that moved on the other. `land` then rebases the local side
+onto the remote side first, as `main` is a forward-moving target, and
+lands from there. A local side that is already on a remote is refused.
+
 It refuses, and writes nothing, when
 
 - `@` holds changes (commit them first, or trunk would point at a
@@ -84,6 +89,9 @@ class Land(pyjj.Workflow):
                 "Set both pyjj.land.generated and pyjj.land.generate, or neither."
             )
         with _serialised(Path(repo.workspace.repo_path)):
+            followed = _follow_remote(repo, args.onto)
+            if followed is not None:
+                return followed
             if not generate:
                 return _land_plain(repo, args.onto)
             for _ in range(ATTEMPTS):
@@ -238,6 +246,41 @@ def _rebase(tx: pyjj.Transaction, onto: str) -> None:
         kept = [parent for parent in root.parents if parent not in on_trunk]
         tx.rebase(source=change_id, onto=[trunk, *kept])
 
+
+def _follow_remote(repo: pyjj.Repo, onto: str) -> int | None:
+    """Resolve a trunk a fetch left conflicted: rebase its unpushed local
+    side onto the remote side (#66). None when trunk is not conflicted."""
+    bookmark = repo.bookmarks.get(onto)
+    if bookmark is None or len(bookmark.targets) < 2:
+        return None
+    remote = pyjj.Revset(f"remote_bookmarks(exact:{pyjj.quote(onto)})")
+    remote_tips = repo.revs(remote).list()
+    if len(remote_tips) != 1:
+        return _fail(
+            f"{onto} is conflicted and has no single remote side; resolve it first."
+        )
+    local = pyjj.bookmark(onto).ancestors() - remote.ancestors()
+    published = repo.revs(local & pyjj.Revset("remote_bookmarks()").ancestors())
+    if published:
+        return _fail(
+            f"{onto} is conflicted and its local side holds pushed commit "
+            f"{_short(published.list()[0])}; resolve it first."
+        )
+    heads = repo.revs(local.heads()).list()
+    if len(heads) != 1:
+        return _fail(
+            f"{onto} is conflicted with several local heads; resolve it first."
+        )
+    head = heads[0].change_id
+    try:
+        with repo.transaction(f"land onto {onto}: follow {onto}@remote") as tx:
+            for root in tx.revs(local).roots().list():
+                tx.rebase(source=root.change_id, onto=remote)
+            tx.bookmarks[onto] = head
+    except pyjj.ConflictError as e:
+        return _conflict(onto, e)
+    print(f"Rebased {onto}'s unpushed commits onto the remote {onto}.", file=sys.stderr)
+    return None
 
 
 @contextlib.contextmanager

@@ -96,3 +96,45 @@ def test_a_merged_import_keeps_its_history(repo: Repo) -> None:
     own = repo.ids('description(exact:"own\n")')
     assert sorted(repo.ids(f"{merge}-")) == sorted([imported[0], *own])
     assert repo.ids(f"{own[0]}-") == repo.ids('description(substring:"someone else")')
+
+
+def test_a_trunk_diverged_from_its_remote_follows_the_remote(
+    repo: Repo, tmp_path: Path
+) -> None:
+    """After a fetch, unpushed local trunk commits and a moved remote
+    conflict. land rebases the local side onto the remote, then lands
+    (#66)."""
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    repo.ok("git", "remote", "add", "origin", str(bare))
+    repo.ok("git", "push", "--bookmark", "main")
+    base = repo.ids("main")[0]
+    git = ["git", "-C", str(bare)]
+    tree = subprocess.run(
+        [*git, "rev-parse", f"{base}^{{tree}}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    theirs = subprocess.run(
+        [*git, "commit-tree", tree, "-p", base, "-m", "theirs"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, **GIT_ENV},
+    ).stdout.strip()
+    subprocess.run([*git, "update-ref", "refs/heads/main", theirs], check=True)
+    repo.ok("new", "main", "-m", "unpushed")
+    repo.write("unpushed.txt", "u\n")
+    repo.ok("bookmark", "set", "main", "-r", "@")
+    repo.ok("new", "-m", "work")
+    repo.write("work.txt", "w\n")
+    repo.ok("new")
+    repo.ok("git", "fetch")
+    assert "main" in repo.ok("bookmark", "list", "--conflicted")
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert repo.ids("main") == repo.ids("description(substring:work)")
+    assert repo.ids("main@origin") == [theirs]
+    assert repo.ids(f"{theirs} & ::main") == [theirs]
+    assert not repo.ok("bookmark", "list", "--conflicted").strip()
