@@ -215,15 +215,13 @@ let
       + "Change the salt in `hashOf`."
     );
 
-  # The sg1 lab behind oobtik: VLAN 99 holds the servers and their BMCs, VLAN
-  # 35 the MikroTiks. 10.247.100.0/24 holds the SG1 fabric loopbacks and the
-  # Kubernetes API VIP, 10.248.0.0/16 its pods; oobtik passes both to 100gtik
-  # (10.247.35.68), and the nodes answer through oobtik.
+  # sg1's out-of-band network behind oobtik: VLAN 99 holds the nodes' eno1,
+  # the BMCs, sg1-wgt's management and the switches' management (.1-.3).
+  # wg-dynhetz sits in oobtik's VRF oob, whose only other route leads to
+  # sg1-router, so nothing else is reachable this way. The fabric, the API
+  # VIP and the pods come over wg-sg1-n9 by BGP (./sg1-uplink.nix).
   oobtikNets = [
     "10.247.99.0/24"
-    "10.247.35.0/24"
-    "10.247.100.0/24"
-    "10.248.0.0/16"
   ];
 
   # Peers of the account that owns this machine reach every port on it, so a
@@ -251,7 +249,6 @@ assert noCollision "IPv6" userV6;
 {
   # staticd installs these whenever wg-dynhetz is up, and again after the link
   # is recreated. From the start script they failed while the link was down.
-  # SG1's BGP /32s inside them win by length while sg1-wgt is up.
   services.frr.config = lib.mkAfter ''
     !
     ${lib.concatMapStrings (net: ''
