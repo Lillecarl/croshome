@@ -1,7 +1,9 @@
 # eBGP between this machine's own hosts, over WireGuard tunnels the hosts
 # define. Each host owns one IPv4 loopback /32 and announces only that. A
 # transit host (hetztop) also passes on what one peer announced to the
-# others, and forwards only loopback-to-loopback traffic between them.
+# others, and forwards only loopback-to-loopback traffic between them. A
+# leaf (the macbook) speaks no BGP: its host routes it statically and
+# announces it.
 #
 # The tunnels set allowedIPsAsRoutes = false and list the far loopbacks in
 # allowedIPs: WireGuard admits the packets, and BGP decides the routes.
@@ -14,15 +16,28 @@
 let
   cfg = config.croshome.backbone;
   inherit (lib) mkOption types;
+  names = import ../backbone-hosts.nix;
 
   peerNames = lib.attrNames cfg.peers;
-  othersOf = name: lib.filter (n: n != name) peerNames;
+  leafRoutes = lib.mapAttrsToList (_: l: "${l.address}/32") cfg.leaves;
+  # Peers and leaves alike: a tunnel interface and the /32s behind it.
+  links =
+    lib.mapAttrs (_: p: { inherit (p) interface accept; }) cfg.peers
+    // lib.mapAttrs (_: l: {
+      inherit (l) interface;
+      accept = [ "${l.address}/32" ];
+    }) cfg.leaves;
+  linkNames = lib.attrNames links;
+  othersOf = name: lib.filter (n: n != name) linkNames;
   announcedTo =
     name:
-    [ "${cfg.loopback}/32" ]
-    ++ lib.optionals cfg.transit (lib.concatMap (n: cfg.peers.${n}.accept) (othersOf name));
+    lib.unique (
+      [ "${cfg.loopback}/32" ]
+      ++ leafRoutes
+      ++ lib.optionals cfg.transit (lib.concatMap (n: links.${n}.accept) (othersOf name))
+    );
   everything = lib.unique (
-    [ "${cfg.loopback}/32" ] ++ lib.concatMap (p: p.accept) (lib.attrValues cfg.peers)
+    [ "${cfg.loopback}/32" ] ++ lib.concatMap (l: l.accept) (lib.attrValues links)
   );
 
   prefixList =
@@ -61,11 +76,13 @@ let
       lib.concatMapStrings (
         src:
         lib.concatMapStrings (dst: ''
-          iptables -w -A backbone-fwd -i ${cfg.peers.${from}.interface} -o ${cfg.peers.${to}.interface} -s ${src} -d ${dst} -j ACCEPT
-        '') cfg.peers.${to}.accept
-      ) cfg.peers.${from}.accept
+          iptables -w -A backbone-fwd -i ${links.${from}.interface} -o ${links.${to}.interface} -s ${src} -d ${dst} -j ACCEPT
+        '') links.${to}.accept
+      ) links.${from}.accept
     ) (othersOf from)
-  ) peerNames;
+  ) linkNames;
+
+  others = lib.filterAttrs (_: h: h.address != cfg.loopback) names.hosts;
 in
 {
   options.croshome.backbone = {
@@ -120,9 +137,44 @@ in
         }
       );
     };
+
+    leaves = mkOption {
+      default = { };
+      description = "Hosts behind a tunnel that speak no BGP. Each gets a static route to its interface, and this host announces it.";
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            interface = mkOption {
+              type = types.str;
+              description = "The WireGuard interface that reaches this leaf.";
+            };
+            address = mkOption {
+              type = types.str;
+              description = "The leaf's backbone address, a /32.";
+            };
+          };
+        }
+      );
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    # The other hosts by bare name and by `<host>.bb.internal`; this host only
+    # by the latter, so its own name keeps resolving as before.
+    networking.hosts = {
+      ${cfg.loopback} = [ "${config.networking.hostName}.${names.domain}" ];
+    }
+    // lib.mapAttrs' (n: h: lib.nameValuePair h.address [ "${n}.${names.domain}" n ]) others;
+
+    programs.ssh.knownHosts = lib.mapAttrs (n: h: {
+      hostNames = [
+        n
+        "${n}.${names.domain}"
+        h.address
+      ];
+      publicKey = h.hostKey;
+    }) (lib.filterAttrs (_: h: h.hostKey != null) names.hosts);
+
     # networkd would take over `lo` for this and could drop 127.0.0.1 as
     # foreign, so there the address goes on a dummy device of its own.
     # Scripted networking's network-addresses-lo is wanted by network.target,
@@ -163,6 +215,10 @@ in
        set src ${cfg.loopback}
       route-map bb-src permit 20
       ip protocol bgp route-map bb-src
+      ${lib.optionalString (cfg.leaves != { }) "ip protocol static route-map bb-src"}
+      ${lib.concatMapStrings (l: ''
+        ip route ${l.address}/32 ${l.interface}
+      '') (lib.attrValues cfg.leaves)}
       !
       router bgp ${toString cfg.asn}
       ${
@@ -172,6 +228,7 @@ in
       ${lib.concatMapStrings neighbour peerNames}
        address-family ipv4 unicast
         network ${cfg.loopback}/32
+      ${lib.concatMapStrings (r: "  network ${r}\n") leafRoutes}
       ${lib.concatMapStrings activate peerNames}
        exit-address-family
       !
@@ -189,7 +246,7 @@ in
         lib.nameValuePair p.interface {
           postSetup = "echo 1 > /proc/sys/net/ipv4/conf/${p.interface}/forwarding";
         }
-      ) cfg.peers
+      ) links
     );
 
     networking.firewall.extraCommands = lib.mkIf cfg.transit ''
@@ -200,7 +257,7 @@ in
       ${lib.concatMapStrings (p: ''
         iptables -w -A backbone-fwd -i ${p.interface} -j DROP
         iptables -w -A backbone-fwd -o ${p.interface} -j DROP
-      '') (lib.attrValues cfg.peers)}
+      '') (lib.attrValues links)}
     '';
     networking.firewall.extraStopCommands = lib.mkIf cfg.transit ''
       iptables -w -D FORWARD -j backbone-fwd 2>/dev/null || true

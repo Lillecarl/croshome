@@ -3,7 +3,8 @@
 # ../hetztop/backbone.nix is the other end.
 #
 # Addresses: 10.44.0.0/24 holds the loopbacks (.1 dynhetz, .2 hetztop,
-# .3 shitbox), 10.44.34.0/24 this tunnel, 10.44.33.0/24 hetztop-shitbox.
+# .3 shitbox, .4 macbook), 10.44.34.0/24 this tunnel, 10.44.33.0/24
+# hetztop-shitbox. Names: ../../modules/backbone-hosts.nix.
 { pkgs, lib, ... }:
 let
   port = 51821;
@@ -40,7 +41,7 @@ in
       wg set ${dev} private-key private.key listen-port ${toString port}
       ${lib.optionalString (hetztopKey != null) ''
         wg set ${dev} peer ${hetztopKey} endpoint 65.108.150.98:${toString port} \
-          persistent-keepalive 25 allowed-ips 10.44.34.1/32,10.44.0.2/32,10.44.0.3/32
+          persistent-keepalive 25 allowed-ips 10.44.34.1/32,10.44.0.2/32,10.44.0.3/32,10.44.0.4/32
       ''}
       ip link set ${dev} mtu 1420
       ip addr replace 10.44.34.2/24 dev ${dev}
@@ -62,6 +63,7 @@ in
       accept = [
         "10.44.0.2/32"
         "10.44.0.3/32"
+        "10.44.0.4/32"
       ];
     };
   };

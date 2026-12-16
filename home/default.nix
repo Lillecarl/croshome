@@ -160,16 +160,14 @@
       UpdateHostKeys = "no";
     };
 
-    # shitbox sits behind NAT; hetztop reaches it over WireGuard. pymux's
-    # asyncssh reads this block too, so `pymux connect ssh://shitbox` works.
-    settings.shitbox = {
-      HostName = "10.44.33.2";
-      ProxyJump = "lillecarl@65.108.150.98";
-      UserKnownHostsFile = toString (
-        pkgs.writeText "shitbox-known-hosts" ''
-          shitbox,10.44.33.2 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAUmhT3THV21iW0N8L8jx0DhOMkVHcJGF6I5tXeeBx6F
-        ''
-      );
-    };
+
+    # `ssh shitbox` and the rest straight over the backbone
+    # (../modules/backbone-hosts.nix). The macbook resolves `*.bb.internal`
+    # but no bare names, hence HostName. pymux's asyncssh reads these too.
+    # Host keys: the system known_hosts. A host with a shorter path overrides.
+    settings.dynhetz.HostName = lib.mkDefault "dynhetz.bb.internal";
+    settings.hetztop.HostName = lib.mkDefault "hetztop.bb.internal";
+    settings.shitbox.HostName = lib.mkDefault "shitbox.bb.internal";
+    settings.macbook.HostName = lib.mkDefault "macbook.bb.internal";
   };
 }

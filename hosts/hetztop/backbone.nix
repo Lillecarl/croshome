@@ -8,6 +8,9 @@ let
   key = "/var/lib/wireguard/wg-dynhetz.key";
   # /var/lib/wireguard-hetztop/public.key on dynhetz.
   dynhetzKey = "KMJU3trTZPqczDsRnDzDQL+hTJK5sljPJ/oWFkQKE30=";
+  macbookPort = 51822;
+  macbookKey = "/var/lib/wireguard/wg-macbook.key";
+  names = import ../../modules/backbone-hosts.nix;
 in
 {
   networking.wireguard.interfaces.wg-dynhetz = {
@@ -29,9 +32,53 @@ in
     };
   };
 
-  networking.firewall.allowedUDPPorts = [ port ];
+  # The macbook dials in from wherever it is. It has no BGP (nix-darwin has no
+  # FRR), so it is a leaf: staticd routes its /32 here and BGP passes it on.
+  networking.wireguard.interfaces.wg-macbook = {
+    listenPort = macbookPort;
+    privateKeyFile = macbookKey;
+    generatePrivateKeyFile = true;
+    postSetup = "${lib.getExe pkgs.wireguard-tools} pubkey < ${macbookKey} > ${macbookKey}.pub";
+    allowedIPsAsRoutes = false;
+    peers = [
+      {
+        name = "macbook";
+        # wg-backbone-key in secrets/sops/hosts/macbook.yaml.
+        publicKey = "l/NyS9u5ZxHAehWx5CFrfQXiwXHeGZb6hBg9zEe5vA4=";
+        allowedIPs = [ "${names.hosts.macbook.address}/32" ];
+      }
+    ];
+  };
+
+  # macOS has no /etc/hosts option, so the macbook asks here for
+  # `*.bb.internal` (/etc/resolver). Only on the loopback, only from the tunnel.
+  services.dnsmasq = {
+    enable = true;
+    resolveLocalQueries = false;
+    settings = {
+      listen-address = names.hosts.hetztop.address;
+      bind-dynamic = true;
+      no-resolv = true;
+      no-hosts = true;
+      local = "/${names.domain}/";
+      host-record = lib.mapAttrsToList (n: h: "${n}.${names.domain},${h.address}") names.hosts;
+    };
+  };
+  networking.firewall.interfaces.wg-macbook = {
+    allowedUDPPorts = [ 53 ];
+    allowedTCPPorts = [ 53 ];
+  };
+
+  networking.firewall.allowedUDPPorts = [
+    port
+    macbookPort
+  ];
 
   croshome.backbone = {
+    leaves.macbook = {
+      interface = "wg-macbook";
+      inherit (names.hosts.macbook) address;
+    };
     enable = true;
     asn = 4200000002;
     routerId = "10.44.0.2";

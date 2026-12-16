@@ -1,10 +1,14 @@
 {
   config,
   inputs,
+  lib,
   pkgs,
   homeArgs,
   ...
 }:
+let
+  backbone = import ../../modules/backbone-hosts.nix;
+in
 {
   imports = [
     inputs.home-manager.darwinModules.home-manager
@@ -209,6 +213,36 @@
   environment.etc."resolver/dynhetz.internal".text = ''
     nameserver 10.101.0.1
   '';
+
+  # The backbone: a leaf of hetztop (../hetztop/backbone.nix), which routes
+  # this address to dynhetz and shitbox. No BGP here; the tunnel's own route
+  # covers every loopback.
+  sops.secrets.wg-backbone-key = { };
+  networking.wg-quick.interfaces.backbone = {
+    address = [ "${backbone.hosts.macbook.address}/32" ];
+    privateKeyFile = config.sops.secrets.wg-backbone-key.path;
+    peers = [
+      {
+        # /var/lib/wireguard/wg-macbook.key.pub on hetztop.
+        publicKey = "TODO";
+        endpoint = "65.108.150.98:51822";
+        allowedIPs = [ "10.44.0.0/24" ];
+        persistentKeepalive = 25;
+      }
+    ];
+  };
+  # hetztop's dnsmasq answers on its loopback, through the tunnel.
+  environment.etc."resolver/${backbone.domain}".text = ''
+    nameserver ${backbone.hosts.hetztop.address}
+  '';
+  programs.ssh.knownHosts = lib.mapAttrs (n: h: {
+    hostNames = [
+      n
+      "${n}.${backbone.domain}"
+      h.address
+    ];
+    publicKey = h.hostKey;
+  }) (lib.filterAttrs (_: h: h.hostKey != null) backbone.hosts);
 
   # The fallback, staged but off. `enable = false` means the module produces
   # nothing at all -- its whole config sits behind `mkIf cfg.enable` -- so this
