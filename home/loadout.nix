@@ -54,6 +54,8 @@
         skills.textual = ./loadout-skills/textual;
         # dynamcp's compact tool refuses a context under 30% of the window.
         claude.settings.env.DYNAMCP_MIN_COMPACT_PERCENT = "30";
+        # office_read and office_convert, on headless LibreOffice.
+        dynamcp.plugins.office.enable = true;
         standup = {
           enable = true;
           repos = [
