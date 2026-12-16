@@ -336,6 +336,25 @@ in
   # streaming/daemon/media-control features, only the sink moves.
   spotify-player = prev.spotify-player.override { withAudioBackend = "pulseaudio"; };
 
+  # libtmux 0.70.0 fails four tests on darwin, so tmuxp does not build. The
+  # build directory, /nix/var/nix/builds/nix-<id>/pytest-of-<user>, makes three
+  # tests' sockets 125-128 bytes; macOS caps the path at 103. The fourth
+  # expects /tmp, and gets /private/tmp. Drop when nixpkgs disables them.
+  pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+    (_: pprev: {
+      libtmux = pprev.libtmux.overridePythonAttrs (old: {
+        disabledTests =
+          (old.disabledTests or [ ])
+          ++ final.lib.optionals final.stdenv.hostPlatform.isDarwin [
+            "test_long_symlinked_tmpdir_is_measured_after_resolving"
+            "test_unusable_tmux_tmpdir_falls_back_to_tmp"
+            "test_server_context_manager_spares_the_default_socket"
+            "test_server_sessions_missing_socket_returns_empty"
+          ];
+      });
+    })
+  ];
+
   tmux-unscroll = prev.tmux.overrideAttrs {
     src = /home/lillecarl/Code/tmux;
   };
