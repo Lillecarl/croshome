@@ -123,6 +123,10 @@ def _land_generated(
         return plan
     _stack, rewrites = plan
     stale = repo.revs("@-").since(trunk) & generated
+    if not repo.revs("@-").since(trunk) - generated:
+        # Nothing of this workspace's own: the command would only
+        # re-pin trunk's own generated commit (#58).
+        return _catch_up(repo, onto, stale, rewrites)
     if rewrites or stale:
         try:
             with repo.transaction(f"land onto {onto}: rebase") as tx:
@@ -153,6 +157,21 @@ def _land_generated(
     print(
         f"Landed {_count(stack)}; {onto} is now at {_short(repo.bookmarks[onto].target)}."
     )
+    return 0
+
+
+def _catch_up(repo: pyjj.Repo, onto: str, stale: pyjj.Revset, rewrites: bool) -> int:
+    """Move `@` onto trunk, dropping generated commits left over from an
+    earlier land. Trunk stays where it is."""
+    if rewrites or stale:
+        try:
+            with repo.transaction(f"land onto {onto}: catch up") as tx:
+                if stale:
+                    tx.abandon(stale)
+                _rebase(tx, onto)
+        except pyjj.ConflictError as e:
+            return _conflict(onto, e)
+    print(f"Nothing to land; @ is now on {onto}.")
     return 0
 
 
