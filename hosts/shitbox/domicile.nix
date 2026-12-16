@@ -25,6 +25,8 @@
     enable = true;
     username = "lillecarl";
     settings.input.keyboard.keymaps = import ./keymaps.nix;
+    # The session script below turns it into --domicile-debug-insecure.
+    debugEnv = [ "DOMICILE_DEBUG_INSECURE=1" ];
     command = [
       "${pkgs.writeTextFile {
         name = "domicile-session";
@@ -34,6 +36,10 @@
           set -l shell ~/Code/domicile-svelte/desktop/shell/dist/shell.js
           test -f $shell; or set shell ~/.config/domicile/shell.js
           set -gx DOMICILE_ENGINE_ARGS --enable-blink-features=MiddleClickAutoscroll
+          # The greeter's Debug mode: devtools may then run script in pages.
+          if test "$DOMICILE_DEBUG_INSECURE" = 1
+            set DOMICILE_ENGINE_ARGS "$DOMICILE_ENGINE_ARGS --domicile-debug-insecure"
+          end
           exec domicile $shell
         '';
       }}"

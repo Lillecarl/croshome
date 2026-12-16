@@ -43,6 +43,17 @@ in
       description = "`NAME=value` pairs added to the session's environment.";
     };
 
+    debugEnv = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "DOMICILE_DEBUG_INSECURE=1" ];
+      description = ''
+        `NAME=value` pairs a "Debug mode" checkbox on the login screen adds
+        to the session's environment. The checkbox starts unticked at every
+        login. Empty: no checkbox.
+      '';
+    };
+
     settings = lib.mkOption {
       type = lib.types.attrsOf lib.types.anything;
       default = { };
@@ -86,7 +97,7 @@ in
 
     environment.etc."domicile-greeter.json".text = builtins.toJSON (
       {
-        inherit (cfg) command env;
+        inherit (cfg) command env debugEnv;
       }
       // lib.optionalAttrs (cfg.username != null) { inherit (cfg) username; }
     );

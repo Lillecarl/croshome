@@ -4,6 +4,8 @@ The screen is read by OCR. The greeter fills the user field first, so
 "alice\\n" moves the focus to the passphrase. A wrong passphrase must show
 the refusal and start nothing; the right one must start alice's session as a
 logind user session, and greetd must then end the greeter's session.
+Before the right one, the test ticks Debug mode; the session must then
+carry the config's debugEnv.
 
 The greeter ends its own session once greetd has the one to start. Left to
 greetd, it would wait 5 s and then send SIGTERM; a session that starts within
@@ -54,6 +56,14 @@ async def test(vms: Machines) -> None:
         raise AssertionError("a wrong passphrase started the session")
     print("[test] a wrong passphrase is refused on screen, and nothing starts")
 
+    # By keyboard: in this guest a pointer click never reaches the page.
+    # The checkbox is the passphrase's only neighbour in tab order.
+    await desk.send_key("tab", "spc")
+    await desk.wait_for_text(r"Not secure", timeout=30)
+    await desk.screenshot("debug-mode")
+    await desk.send_key("shift-tab")
+    print("[test] Debug mode is ticked, and the screen warns")
+
     await desk.send_chars("hunter2\n")
     entered = time.monotonic()
     started = (
@@ -69,6 +79,10 @@ async def test(vms: Machines) -> None:
     print(
         f"[test] the right passphrase starts alice's session, {took:.1f} s after Enter"
     )
+    env = (await desk.succeed("cat /tmp/session-env")).stdout.splitlines()
+    if "GREETER_DEBUG=1" not in env:
+        raise AssertionError("Debug mode was ticked, but the session lacks debugEnv")
+    print("[test] the session has the debug environment")
 
     async def greeter_gone() -> list[tuple[str, str]] | None:
         now = await sessions(desk)

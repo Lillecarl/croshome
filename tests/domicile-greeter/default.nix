@@ -19,6 +19,7 @@ mkTest {
     { pkgs, ... }:
     let
       session = pkgs.writeShellScript "test-session" ''
+        env > /tmp/session-env
         id -un > /tmp/session-started
         exec sleep infinity
       '';
@@ -42,6 +43,7 @@ mkTest {
       services.domicile-greeter = {
         enable = true;
         command = [ "${session}" ];
+        debugEnv = [ "GREETER_DEBUG=1" ];
       };
 
       users.users.alice = {
