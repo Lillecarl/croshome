@@ -9,7 +9,8 @@ let
   # /var/lib/wireguard-hetztop/public.key on dynhetz.
   dynhetzKey = "KMJU3trTZPqczDsRnDzDQL+hTJK5sljPJ/oWFkQKE30=";
   macbookPort = 51822;
-  macbookKey = "/var/lib/wireguard/wg-macbook.key";
+  # wg-dynhetz's key: two interfaces may share one, and the macbook pins it.
+  macbookKey = key;
   names = import ../../modules/backbone-hosts.nix;
 in
 {
@@ -37,8 +38,6 @@ in
   networking.wireguard.interfaces.wg-macbook = {
     listenPort = macbookPort;
     privateKeyFile = macbookKey;
-    generatePrivateKeyFile = true;
-    postSetup = "${lib.getExe pkgs.wireguard-tools} pubkey < ${macbookKey} > ${macbookKey}.pub";
     allowedIPsAsRoutes = false;
     peers = [
       {

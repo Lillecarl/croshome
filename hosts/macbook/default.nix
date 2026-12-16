@@ -223,8 +223,9 @@ in
     privateKeyFile = config.sops.secrets.wg-backbone-key.path;
     peers = [
       {
-        # /var/lib/wireguard/wg-macbook.key.pub on hetztop.
-        publicKey = "TODO";
+        # /var/lib/wireguard/wg-dynhetz.key.pub on hetztop; its wg-macbook
+        # shares that key.
+        publicKey = "4QjW8rIDLgZyCI382Z3LPKqnvDytycIoQ5aH8YX0g1I=";
         endpoint = "65.108.150.98:51822";
         allowedIPs = [ "10.44.0.0/24" ];
         persistentKeepalive = 25;
