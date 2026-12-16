@@ -151,7 +151,7 @@ skill before the first Nix command of a session; use `pynix` for every command
 it has (eval, build, develop, path-info, log, why-depends, copy, store, search,
 ...). Fall back to `nix` only for a command or flag pynix lacks, and say so.
 A pynix gap or bug with no issue gets one in nixidae/nixidae
-(`source: nanopynix`). The rest of this section is the `nix` fallback.
+(`source: pynix`). The rest of this section is the `nix` fallback.
 
 Use the `nix` subcommands, never the older separate binaries. Spell flags
 long: `--file`, not `-f`.
