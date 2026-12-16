@@ -10,6 +10,11 @@ landed meanwhile, and the bookmark move publishes this one's work to
 them. Run it with `@` empty, that is, after `pyjj commit`. With nothing
 to land, it only moves `@` onto trunk: how a workspace catches up.
 
+Only this workspace's own commits move: those in `trunk..@` that
+descend from trunk's history. A merge that brings in an unrelated
+history (a subtree import) keeps that parent and its history verbatim,
+so the imported commits keep their hashes.
+
 It refuses, and writes nothing, when
 
 - `@` holds changes (commit them first, or trunk would point at a
@@ -122,8 +127,8 @@ def _land_generated(
     if isinstance(plan, int):
         return plan
     _stack, rewrites = plan
-    stale = repo.revs("@-").since(trunk) & generated
-    if not repo.revs("@-").since(trunk) - generated:
+    stale = repo.revs(_own(trunk, "@-")) & generated
+    if not repo.revs(_own(trunk, "@-")) - generated:
         # Nothing of this workspace's own: the command would only
         # re-pin trunk's own generated commit (#58).
         return _catch_up(repo, onto, stale, rewrites)
@@ -148,7 +153,7 @@ def _land_generated(
         return _fail(f"`{generate}` left changes in @; commit or drop them, then land.")
     if repo.revs(trunk) - repo.revs("@-").ancestors():
         return None
-    stack = repo.revs("@-").since(trunk).list()
+    stack = repo.revs(_own(trunk, "@-")).list()
     if not stack:
         print(f"Nothing to land; @ is on {onto}.")
         return 0
@@ -190,7 +195,7 @@ def _plan(
         )
     if repo.revs(trunk & "conflicts()"):
         return _fail(f"{onto} itself is conflicted; resolve it first.")
-    work = repo.revs("@-").since(trunk)
+    work = repo.revs(_own(trunk, "@-"))
     for commit in work - generated:
         if not commit.description.strip():
             return _fail(
@@ -199,7 +204,7 @@ def _plan(
             )
     tip = repo.bookmarks[onto].target
     rewrites = any(
-        root.parents != (tip,) for root in repo.revs("@").since(trunk).roots()
+        tip not in root.parents for root in repo.revs(_own(trunk, "@")).roots()
     ) or bool(work & generated)
     # A rewrite under another workspace's `@` leaves it stale, and its
     # unsaved edits end up in a divergent orphan.
@@ -213,11 +218,26 @@ def _plan(
     return work.list(), rewrites
 
 
+def _own(trunk: pyjj.Revset, head: str) -> pyjj.Revset:
+    """This workspace's commits up to `head`: those in `trunk..head` that
+    descend from trunk's history. A history that only shares the root
+    with trunk (a subtree import) is someone else's (#37)."""
+    based = (pyjj.Revset(head).ancestors() & trunk.ancestors()) - "root()"
+    return pyjj.Revset(head).since(trunk) & based.descendants()
+
+
 def _rebase(tx: pyjj.Transaction, onto: str) -> None:
-    """`jj rebase -b @ -d trunk`, asked of the block: an abandon earlier
-    in it rewrote the roots. Every root moves, so a side branch merged
-    into the stack comes along."""
-    tx.rebase(branch="@", onto=pyjj.bookmark(onto))
+    """`jj rebase -b @ -d trunk` for this workspace's own commits only,
+    asked of the block: an abandon earlier in it rewrote the roots. A
+    root that is a merge keeps its parents outside trunk's history."""
+    trunk = pyjj.bookmark(onto)
+    roots = tx.revs(_own(trunk, "@")).roots().list()
+    on_trunk = tx.revs(trunk.ancestors())
+    for change_id in [root.change_id for root in roots]:
+        root = tx[change_id]
+        kept = [parent for parent in root.parents if parent not in on_trunk]
+        tx.rebase(source=change_id, onto=[trunk, *kept])
+
 
 
 @contextlib.contextmanager
