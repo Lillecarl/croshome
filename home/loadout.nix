@@ -56,6 +56,7 @@
         claude.settings.env.DYNAMCP_MIN_COMPACT_PERCENT = "30";
         # office_read and office_convert, on headless LibreOffice.
         dynamcp.plugins.office.enable = true;
+        salesGrammar.enable = true;
         standup = {
           enable = true;
           repos = [
