@@ -134,6 +134,8 @@ in
   services.frr.config = lib.mkAfter ''
     ip prefix-list sg1-in4 seq 10 permit 10.247.100.0/24 le 32
     ip prefix-list sg1-in4 seq 20 permit 10.248.0.0/16 le 32
+    ! The private LoadBalancer VIPs (solid-kubernetes environments/sg1/vips.nix).
+    ip prefix-list sg1-in4 seq 30 permit 10.247.105.0/24 le 32
     route-map sg1-in4 permit 10
      match ip address prefix-list sg1-in4
     ! SG1's IPv6 is routed by sg1-router, not here.
