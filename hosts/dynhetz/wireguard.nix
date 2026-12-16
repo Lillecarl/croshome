@@ -156,19 +156,31 @@ let
       owner = "lillecarl";
       device = "macbook";
     }
+    # The office meeting kiosk (Dynamist's, ~/Code/meetinghub), so agents
+    # reach it over ssh from here when it is away from the LAN. Not trusted:
+    # it runs a browser and gives that user root, so it gets no owner access
+    # to this host's ports.
+    {
+      name = "meetinghub";
+      owner = "lillecarl";
+      device = "meetinghub";
+      trusted = false;
+    }
   ];
 
   # Every peer: name (hashed into its addresses), owner (whose home gets
-  # the files) and the file prefix.
+  # the files), the file prefix, and whether the owner's access applies.
   wgPeers =
     map (user: {
       name = user;
       owner = user;
       prefix = "wg-dynhetz";
+      trusted = true;
     }) wgUsers
     ++ map (d: {
       inherit (d) name owner;
       prefix = "wg-${d.device}";
+      trusted = d.trusted or true;
     }) wgDevices;
 
   # WireGuard has no address assignment. A peer's address is written into its
@@ -233,7 +245,7 @@ let
   # /32 or /128 held by one peer. The MikroTik's 0.0.0.0/0 cannot claim it,
   # because a longer prefix wins.
   hostOwner = "lillecarl";
-  isOwn = p: p.owner == hostOwner;
+  isOwn = p: p.owner == hostOwner && p.trusted;
   ownPeers = lib.filter isOwn wgPeers;
 
   peerLines = lib.concatMapStrings (p: ''
