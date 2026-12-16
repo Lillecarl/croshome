@@ -57,6 +57,7 @@
         standup = {
           enable = true;
           repos = [
+            "~/Code/loadout"
             "~/Code/nixidae"
             "~/Code/solid-kubernetes"
           ];
