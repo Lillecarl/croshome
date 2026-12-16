@@ -477,7 +477,7 @@ in
   # share/skills/phabfive/phabfive.
   phabfive = (import inputs.phabfive.outPath { pkgs = final; }).phabfive;
 
-  # nanopynix's Nix CLI, from the nixidae umbrella, so `nix flake update
+  # pynix, the Nix CLI, from the nixidae umbrella, so `nix flake update
   # nixidae` moves it together with the easykubenix that ../kube builds. Two
   # places want it, like pyedit: ../home/packages.nix installs the binary, and
   # ../home/agents.nix links the SKILL.md it ships at share/skills/pynix/pynix.
@@ -485,7 +485,7 @@ in
     (import inputs.nixidae {
       pkgs = final;
       inherit (final.stdenv.hostPlatform) system;
-    }).nanopynix.packages.pynix;
+    }).pynix.packages.pynix;
 
   # vivarium's `vivarium`, `vivarium-eval` and `vivarium-mcp`, and the skill
   # it ships at share/skills/vivarium/vivarium. ../home/vivarium.nix installs
