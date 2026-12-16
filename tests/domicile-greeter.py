@@ -32,7 +32,9 @@ LOGIN_WITHIN = 4.0
 
 async def sessions(vm: Machine) -> list[tuple[str, str]]:
     """Each logind session's user and class."""
-    listed = json.loads(await vm.succeed("loginctl list-sessions --json=short"))
+    listed = json.loads(
+        (await vm.succeed("loginctl list-sessions --json=short")).stdout
+    )
     return [(each["user"], each["class"]) for each in listed]
 
 
@@ -48,8 +50,7 @@ async def test(vms: Machines) -> None:
     await desk.send_chars("wrong\n")
     await desk.wait_for_text(r"Wrong user", timeout=60)
     await desk.screenshot("refused")
-    rc, _ = await desk.execute("test -e /tmp/session-started")
-    if rc == 0:
+    if (await desk.execute("test -e /tmp/session-started")).returncode == 0:
         raise AssertionError("a wrong passphrase started the session")
     print("[test] a wrong passphrase is refused on screen, and nothing starts")
 
@@ -57,7 +58,7 @@ async def test(vms: Machines) -> None:
     entered = time.monotonic()
     started = (
         await desk.wait_until_succeeds("cat /tmp/session-started", timeout=60, poll=0.2)
-    ).strip()
+    ).stdout.strip()
     took = time.monotonic() - entered
     if started != "alice":
         raise AssertionError(f"the session runs as {started!r}, not alice")
@@ -76,7 +77,7 @@ async def test(vms: Machines) -> None:
     now = await desk.until("the greeter's session ends", greeter_gone, timeout=30)
     if ("alice", "user") not in now:
         raise AssertionError(f"alice has no user session: {now}")
-    left = set((await desk.succeed("ps -u greeter -o comm= || true")).split())
+    left = set((await desk.succeed("ps -u greeter -o comm= || true")).stdout.split())
     if left - USER_MANAGER:
         raise AssertionError(f"greeter processes outlive the login: {sorted(left)}")
     await desk.screenshot("session")
