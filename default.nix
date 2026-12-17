@@ -165,6 +165,7 @@ rec {
       (import "${inputs.mobile-nixos}/examples/common-configuration.nix")
       ./hosts/fp4
       (import ./hosts/fp4/domicile.nix { inherit (inputs) domicile; })
+      (import ./hosts/fp4/waydroid-gralloc.nix { gralloc = fp4-minigbm.vendor; })
     ];
   };
 
