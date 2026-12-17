@@ -52,6 +52,13 @@ def remote(command: str) -> list[str]:
             "ssh",
             "-o",
             "BatchMode=yes",
+            # One connection for every call: a fresh handshake costs ~0.3 s.
+            "-o",
+            "ControlMaster=auto",
+            "-o",
+            "ControlPath=/tmp/phone-ssh-%C",
+            "-o",
+            "ControlPersist=10m",
             SSH,
             "sudo -n sh -c " + shlex.quote(command),
         ]
