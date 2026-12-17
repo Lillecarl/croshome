@@ -1,0 +1,23 @@
+# The AOSP 13 projects that Waydroid's minigbm gralloc needs, checked out
+# without history: a base that build/Containerfile patches and builds.
+# android-13.0.0_r75 is TQ3A.230901.001, the build the phone's vendor image
+# reports.
+FROM docker.io/library/ubuntu:22.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+      bc bison build-essential ca-certificates curl flex g++-multilib gcc-multilib git \
+      gperf libssl-dev libxml2-utils lz4 ncurses-term patch python3 python-is-python3 rsync \
+      unzip xsltproc zip zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo \
+    && chmod a+x /usr/local/bin/repo \
+    && git config --system user.name builder && git config --system user.email builder@localhost \
+    && git config --system color.ui false
+ENV TERM=xterm
+COPY projects.txt /manifest/
+WORKDIR /src
+# .repo and each .git hold only history here: without them the base is the
+# tree alone.
+RUN repo init --depth=1 --no-clone-bundle -u https://android.googlesource.com/platform/manifest \
+      -b android-13.0.0_r75 \
+    && repo sync -c --no-tags --no-clone-bundle -j16 $(cat /manifest/projects.txt) \
+    && rm -rf .repo && find . -name .git -prune -exec rm -rf {} +
