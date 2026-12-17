@@ -11,18 +11,17 @@ desk (panel = CSS x 2.5):
 
 Both submit on the fourth digit (pinLength 4). Usage: unlock.py [PIN]
 (default 1234). Prints {"screen": ..., "locked": ...} as JSON; exit 1 if the
-desk is still locked or no session came up.
+desk is still locked or no session came up. adb or SSH as in link.py.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
-import tempfile
-import time
-from pathlib import Path
 
+import anyio
+
+from link import Phone
 from tap import tap
 
 SCALE = 2.5
@@ -44,17 +43,11 @@ LOCK_PAD = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "erase", "0", "enter")
 GREETER_ROWS = (616, 700, 785, 868)
 
 
-def adb(command: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["adb", "shell", command], check=check, capture_output=True, text=True
-    )
-
-
-def desk_status(desk: str) -> dict[str, bool] | None:
+async def desk_status(phone: Phone, desk: str) -> dict[str, bool] | None:
     """The desk's status, or None when no desk answers there."""
-    result = adb(desk.format("status --json"), check=False)
+    result = await phone.run(desk.format("status --json"), check=False)
     # adb reports success with empty output when su's command fails.
-    if result.returncode != 0 or not result.stdout.lstrip().startswith("{"):
+    if result.returncode != 0 or not result.text.lstrip().startswith("{"):
         return None
     full = json.loads(result.stdout)["status"]
     return {"locked": full["locked"], "screens_off": full["screens_off"]}
@@ -65,19 +58,14 @@ def pad_position(key: str, rows: tuple[int, ...]) -> tuple[float, float]:
     return LOCK_COLUMNS[index % 3], rows[index // 3]
 
 
-def type_pin(pin: str, positions: list[tuple[float, float]]) -> None:
-    with tempfile.TemporaryDirectory() as scratch:
-        files = []
-        for n, (x, y) in enumerate(positions):
-            down, up = tap(round(x * SCALE), round(y * SCALE), 100 + n)
-            for kind, data in (("down", down), ("up", up)):
-                path = Path(scratch) / f"pin{n}-{kind}.bin"
-                path.write_bytes(data)
-                files.append(str(path))
-        subprocess.run(
-            ["adb", "push", *files, "/tmp/"], check=True, capture_output=True
-        )
-    adb(
+async def type_pin(
+    phone: Phone, pin: str, positions: list[tuple[float, float]]
+) -> None:
+    for n, (x, y) in enumerate(positions):
+        down, up = tap(round(x * SCALE), round(y * SCALE), 100 + n)
+        await phone.push(down, f"/tmp/pin{n}-down.bin")
+        await phone.push(up, f"/tmp/pin{n}-up.bin")
+    await phone.run(
         "; ".join(
             f"cat /tmp/pin{n}-down.bin > {TOUCH}; sleep 0.08; cat /tmp/pin{n}-up.bin > {TOUCH}; sleep 0.3"
             for n in range(len(pin))
@@ -85,35 +73,35 @@ def type_pin(pin: str, positions: list[tuple[float, float]]) -> None:
     )
 
 
-def main() -> int:
-    pin = sys.argv[1] if len(sys.argv) > 1 else "1234"
-    user = desk_status(USER_DESK)
-    if user is None:
-        if desk_status(GREETER_DESK) is None:
-            print(json.dumps({"screen": "none", "locked": None}))
-            return 1
-        adb(GREETER_DESK.format("wake-displays"), check=False)
-        time.sleep(0.8)
-        type_pin(pin, [pad_position(digit, GREETER_ROWS) for digit in pin])
-        # The session takes a few seconds to come up after the greeter.
-        for _ in range(20):
-            time.sleep(1)
-            user = desk_status(USER_DESK)
-            if user is not None:
-                break
-        print(json.dumps({"screen": "greeter", **(user or {"locked": None})}))
-        return 0 if user is not None and not user["locked"] else 1
-    if not user["locked"]:
-        print(json.dumps({"screen": "desk", **user}))
-        return 0
-    adb(USER_DESK.format("wake-displays"))
-    time.sleep(0.8)
-    type_pin(pin, [pad_position(digit, LOCK_ROWS) for digit in pin])
-    time.sleep(2)
-    after = desk_status(USER_DESK) or {"locked": True}
-    print(json.dumps({"screen": "lock", **after}))
-    return 1 if after["locked"] else 0
+async def main(pin: str) -> int:
+    async with Phone() as phone:
+        user = await desk_status(phone, USER_DESK)
+        if user is None:
+            if await desk_status(phone, GREETER_DESK) is None:
+                print(json.dumps({"screen": "none", "locked": None}))
+                return 1
+            await phone.run(GREETER_DESK.format("wake-displays"), check=False)
+            await anyio.sleep(0.8)
+            await type_pin(phone, pin, [pad_position(d, GREETER_ROWS) for d in pin])
+            # The session takes a few seconds to come up after the greeter.
+            for _ in range(20):
+                await anyio.sleep(1)
+                user = await desk_status(phone, USER_DESK)
+                if user is not None:
+                    break
+            print(json.dumps({"screen": "greeter", **(user or {"locked": None})}))
+            return 0 if user is not None and not user["locked"] else 1
+        if not user["locked"]:
+            print(json.dumps({"screen": "desk", **user}))
+            return 0
+        await phone.run(USER_DESK.format("wake-displays"))
+        await anyio.sleep(0.8)
+        await type_pin(phone, pin, [pad_position(d, LOCK_ROWS) for d in pin])
+        await anyio.sleep(2)
+        after = await desk_status(phone, USER_DESK) or {"locked": True}
+        print(json.dumps({"screen": "lock", **after}))
+        return 1 if after["locked"] else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(anyio.run(main, sys.argv[1] if len(sys.argv) > 1 else "1234"))
