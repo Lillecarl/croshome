@@ -229,9 +229,9 @@ let
 
   # sg1's out-of-band network behind oobtik: VLAN 99 holds the nodes' eno1,
   # the BMCs, sg1-wgt's management and the switches' management (.1-.3).
-  # wg-dynhetz sits in oobtik's VRF oob, whose only other route leads to
-  # sg1-router, so nothing else is reachable this way. The fabric, the API
-  # VIP and the pods come over wg-sg1-n9 by BGP (./sg1-uplink.nix).
+  # wg-dynhetz sits in oobtik's VRF oob, whose only other routes lead to
+  # SG1's edge and sg1-router, so nothing else is reachable this way. The
+  # API and the hosts' SSH are public (./sg1-ssh.nix).
   # 10.247.98.0/28: the GX10s' oob0, which 10gtik routes into VLAN 99
   # (solid-kubernetes environments/sg1/oob.nix, RFC-021 P14).
   oobtikNets = [

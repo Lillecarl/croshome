@@ -36,7 +36,7 @@
     ./backbone.nix
     ./dev-proxy.nix
     ./dc1.nix
-    ./sg1-uplink.nix
+    ./sg1-ssh.nix
     ./scan-access.nix
     ./pynixd.nix
     ./nix-signing.nix
