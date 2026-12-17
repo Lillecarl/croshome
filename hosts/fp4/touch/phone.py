@@ -12,7 +12,9 @@ phone.py domicile ARGS...       run the domicile CLI as the desk user
 from __future__ import annotations
 
 import argparse
+import os
 import random
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -39,9 +41,50 @@ DESK = (
 )
 
 
+# PHONE_SSH=user@host drives the phone over the network instead of USB; the
+# user needs passwordless sudo, because adb shell runs as root.
+SSH = os.environ.get("PHONE_SSH")
+
+
+def remote(command: str) -> list[str]:
+    if SSH:
+        return [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            SSH,
+            "sudo -n sh -c " + shlex.quote(command),
+        ]
+    return ["adb", "shell", command]
+
+
 def adb(command: str) -> str:
     return subprocess.run(
-        ["adb", "shell", command], check=True, capture_output=True, text=True
+        remote(command), check=True, capture_output=True, text=True
+    ).stdout
+
+
+def push(data: bytes, path: str) -> None:
+    if SSH:
+        subprocess.run(
+            remote(f"cat > {path}"), input=data, check=True, capture_output=True
+        )
+        return
+    with tempfile.NamedTemporaryFile() as file:
+        file.write(data)
+        file.flush()
+        subprocess.run(
+            ["adb", "push", file.name, path], check=True, capture_output=True
+        )
+
+
+def pull(path: str) -> bytes:
+    if SSH:
+        return subprocess.run(
+            remote(f"cat {path}"), check=True, capture_output=True
+        ).stdout
+    return subprocess.run(
+        ["adb", "exec-out", f"cat {path}"], check=True, capture_output=True
     ).stdout
 
 
@@ -59,15 +102,8 @@ def play(
 ) -> None:
     """Push each chunk and write them to DEVICE, or each to its own, with a delay after each."""
     devices = [device] * len(chunks) if isinstance(device, str) else device
-    with tempfile.TemporaryDirectory() as scratch:
-        files = []
-        for n, data in enumerate(chunks):
-            path = Path(scratch) / f"ev{n}.bin"
-            path.write_bytes(data)
-            files.append(str(path))
-        subprocess.run(
-            ["adb", "push", *files, "/tmp/"], check=True, capture_output=True
-        )
+    for n, data in enumerate(chunks):
+        push(data, f"/tmp/ev{n}.bin")
     adb(
         "; ".join(
             f"cat /tmp/ev{n}.bin > {devices[n]}; sleep {delays[n]}"
@@ -86,9 +122,7 @@ def shot(name: str | None, settle: float = 1.0) -> None:
     if adb("test -s /tmp/s.png && echo ok").strip() != "ok":
         sys.stderr.write(f"phone.py: no screenshot: {said.strip()}\n")
         return
-    subprocess.run(
-        ["adb", "pull", "/tmp/s.png", f"{name}.png"], check=True, capture_output=True
-    )
+    Path(f"{name}.png").write_bytes(pull("/tmp/s.png"))
     print(f"{name}.png")
 
 
