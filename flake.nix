@@ -1,13 +1,13 @@
 {
   inputs = {
     flake-compatish.url = "github:lillecarl/flake-compatish";
-    # `nixpkgs-unstable`, and not `nixos-unstable`. nanopynix and easykubenix
+    # `nixpkgs-unstable`, and not `nixos-unstable`. pynix and easykubenix
     # both track that branch, and this configuration builds both from source
     # through the `nixidae` umbrella below, with this same package set.
     #
     # The two channels never publish the same revision. So a `nixos-unstable`
-    # pin here means a second Python closure, and nanopynix builds against
-    # Python 3.15, which is a large one to build twice.
+    # pin here means a second Python closure, and pynix builds huggorm's
+    # bindings against it, which is a large one to build twice.
     #
     # The lock holds the release the repositories share. `nix flake update`
     # moves it to the head of the channel, so re-check the umbrella after an
@@ -121,7 +121,7 @@
     # Kubernetes manifests for dynhetz's cluster.
     #
     # The umbrella and not easykubenix itself. easykubenix reads its siblings
-    # -- nanopynix, adios -- from the umbrella's `nix/sources.lock`, and it
+    # -- pynix, adios -- from the umbrella's `nix/sources.lock`, and it
     # only skips fetching an umbrella of its own when it is handed that record.
     # Pinning the umbrella here and passing its `sources` on is what makes one
     # pin decide all of them; ../kube/default.nix does the passing.

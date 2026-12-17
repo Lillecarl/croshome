@@ -43,7 +43,7 @@
 #
 # Passing `sources` on is the part that matters. easykubenix defaults it to a
 # lookup that fetches the *published* umbrella when it cannot see one beside
-# it, and from a store path it never can -- so nanopynix and adios would come
+# it, and from a store path it never can -- so pynix and adios would come
 # from a pin nothing here chose, beside the ones this configuration already
 # builds.
 #
