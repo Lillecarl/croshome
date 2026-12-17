@@ -236,7 +236,11 @@ in
           # (pynixd/system_features.py), so a store without it is refused.
           "ca-derivations"
           "dynamic-derivations"
+          # Experimental: the scheduler places containerfile builds by this
+          # list, and this store runs no probe.
+          "containerfile"
         ];
+        derivation_plugins = [ { kind = "containerfile"; } ];
         # Dead and unreferenced for a day may be collected. A week planned
         # nothing on a three-day-old tracker, which is the safe direction
         # but also the useless one; a day matches what the access table
