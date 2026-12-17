@@ -7,7 +7,7 @@ desk (panel = CSS x 2.5):
 
 - lock screen: Lock.svelte's PIN pad, columns 132/216/300, rows 424..676.
 - greeter: the same PIN pad, lower down: columns 132/216/300, rows
-  616..868. Measured from a screenshot, 2026-12-08.
+  464..716. Measured from a screenshot of the Svelte greeter, 2026-12-17.
 
 Both submit on the fourth digit (pinLength 4). Usage: unlock.py [PIN]
 (default 1234). Prints {"screen": ..., "locked": ...} as JSON; exit 1 if the
@@ -40,7 +40,7 @@ LOCK_COLUMNS = (132, 216, 300)
 LOCK_ROWS = (424, 508, 592, 676)
 LOCK_PAD = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "erase", "0", "enter")
 
-GREETER_ROWS = (616, 700, 785, 868)
+GREETER_ROWS = (464, 548, 632, 716)
 
 
 async def desk_status(phone: Phone, desk: str) -> dict[str, bool] | None:
