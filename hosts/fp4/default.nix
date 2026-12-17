@@ -50,13 +50,20 @@ in
           };
           # The package enables every feature, and 0.7.2 has more: the flags
           # newer nixpkgs sets for them (libcamera 0.8.0's package).
-          buildInputs = old.buildInputs ++ [ final.libyuv ];
+          # libGL: the software ISP debayers on the GPU (EGL, GLES 3). Its CPU
+          # debayer crops the output size from the middle of the sensor frame,
+          # so a 1280x720 stream from the 4000x2256 mode was a 3x zoom; the GPU
+          # one scales the whole frame.
+          buildInputs = old.buildInputs ++ [
+            final.libyuv
+            final.libGL
+          ];
           mesonFlags = old.mesonFlags ++ [
             "-Dlibdw=disabled"
             "-Dcam-jpeg=disabled"
             "-Dcam-output-sdl2=disabled"
             "-Dapps-output-dng=disabled"
-            "-Dsoftisp-gpu=disabled"
+            "-Dsoftisp-gpu=enabled"
           ];
         });
         waydroid = prev.waydroid.overrideAttrs (old: {
