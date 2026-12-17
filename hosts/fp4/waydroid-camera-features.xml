@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android's camera, as Waydroid has it on the FP4: one back camera, the
-     loopback that ./waydroid-camera.py feeds, which the HAL reports as back
-     (./waydroid-camera-back.py). The image declares a front camera too, and
+<!-- Android's cameras, as Waydroid has them on the FP4: the loopbacks that
+     ./waydroid-camera.py feeds, one per sensor, which the HAL reports as back
+     cameras, the front sensor too (./waydroid-camera-back.py). The image
+     declares a front camera, and
      CameraX refuses to start when a declared camera is missing ("Camera
      LensFacing verification failed"). -->
 <permissions>

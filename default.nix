@@ -165,6 +165,7 @@ rec {
       (import "${inputs.mobile-nixos}/examples/common-configuration.nix")
       ./hosts/fp4
       (import ./hosts/fp4/domicile.nix { inherit (inputs) domicile; })
+      (import ./hosts/fp4/waydroid-gralloc.nix { gralloc = fp4-minigbm.vendor; })
     ];
   };
 
@@ -207,6 +208,12 @@ rec {
       inherit inputs;
       pkgs = pkgsFor system;
     };
+
+  # Built on dynhetz: pynixd's containerfile plugin runs the Containerfiles.
+  fp4-minigbm = import ./hosts/fp4/minigbm {
+    inherit pkgs;
+    inherit ((import inputs.nixidae { system = currentSystem; }).pynixd.lib) containerfile;
+  };
 
   # Guests on nixidae's own nixpkgs, not this configuration's: vivarium's
   # guest modules set boot.initrd.systemd.enable, which this nixpkgs rejects.

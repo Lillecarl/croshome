@@ -6,6 +6,7 @@ in
 {
   imports = [
     ./healthcheck.nix
+    ./touchpad.nix
     ./waydroid-camera.nix
   ];
 
@@ -28,13 +29,15 @@ in
 
     # libssc mishandles the GError when a sensor request fails, so
     # iio-sensor-proxy crashed on every ADSP restart. Both bugs are
-    # still in upstream main (v0.4.4) as of 2026-10-11.
+    # still in upstream main (v0.4.4) as of 2026-10-11. Its sample-rate
+    # property is declared a string but holds a float (also in 0.4.4).
     nixpkgs.overlays = [
       (final: prev: {
         libssc = prev.libssc.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             ./patches/libssc-log-the-error-before-handing-it-to-the-task.patch
             ./patches/libssc-return-the-error-when-open-or-close-fails.patch
+            ./patches/libssc-declare-sample-rate-as-a-float.patch
           ];
         });
         # 0.7.0's software ISP indexes past its gamma table when a camera's
@@ -49,13 +52,20 @@ in
           };
           # The package enables every feature, and 0.7.2 has more: the flags
           # newer nixpkgs sets for them (libcamera 0.8.0's package).
-          buildInputs = old.buildInputs ++ [ final.libyuv ];
+          # libGL: the software ISP debayers on the GPU (EGL, GLES 3). Its CPU
+          # debayer crops the output size from the middle of the sensor frame,
+          # so a 1280x720 stream from the 4000x2256 mode was a 3x zoom; the GPU
+          # one scales the whole frame.
+          buildInputs = old.buildInputs ++ [
+            final.libyuv
+            final.libGL
+          ];
           mesonFlags = old.mesonFlags ++ [
             "-Dlibdw=disabled"
             "-Dcam-jpeg=disabled"
             "-Dcam-output-sdl2=disabled"
             "-Dapps-output-dng=disabled"
-            "-Dsoftisp-gpu=disabled"
+            "-Dsoftisp-gpu=enabled"
           ];
         });
         waydroid = prev.waydroid.overrideAttrs (old: {
@@ -316,6 +326,13 @@ in
     # image download + session automated below. No kernel changes
     # needed: binder/binderfs/PSI already in the FP4 kernel.
     virtualisation.waydroid.enable = true;
+
+    # The container manager starts waydroid-sensord when it is on PATH.
+    # Without it, Android gets a stub sensors HAL: no accelerometer, so
+    # apps never rotate and cameras write no EXIF orientation.
+    systemd.services.waydroid-container.path = [
+      (pkgs.callPackage ./waydroid-sensord.nix { })
+    ];
 
     # One-shot image setup: downloads GAPPS system+vendor images
     # (~1.5GB over wifi) on first boot, no-ops after. `-f` avoids

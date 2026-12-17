@@ -6,6 +6,7 @@
 }:
 let
   vz = config.nix.linux-vz-builder;
+  backbone = import ../../modules/backbone-hosts.nix;
 in
 {
   config = {
@@ -47,6 +48,27 @@ in
             "benchmark"
             "big-parallel"
           ];
+          server_host_key_paths = [ "/Users/lillecarl/.ssh/id_ed25519" ];
+        };
+
+        # aarch64-linux for shitbox, which otherwise runs it under QEMU
+        # (`last_resort_systems` there). Over the backbone, through hetztop.
+        # `scheduler`: this Mac's own scheduler sends each build to the
+        # vz-builder store below.
+        more_reverse_initiators.shitbox = {
+          enabled = true;
+          acceptor_host = backbone.hosts.shitbox.address;
+          acceptor_port = 2235;
+          store_id = "macbook";
+          systems = [ "aarch64-linux" ];
+          system_features = [
+            "big-parallel"
+            "benchmark"
+          ];
+          schedule_mode = "scheduler";
+          # Unset, `scheduler` mode declares every core of this Mac, and
+          # shitbox fills the one 8 GiB guest with that many builds.
+          max_jobs = 4;
           server_host_key_paths = [ "/Users/lillecarl/.ssh/id_ed25519" ];
         };
 

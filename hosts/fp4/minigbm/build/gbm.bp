@@ -1,0 +1,13 @@
+// The phone's libgbm_mesa, from the vendor image, to link against.
+cc_prebuilt_library_shared {
+    name: "libgbm_mesa",
+    vendor: true,
+    compile_multilib: "both",
+    multilib: {
+        lib64: { srcs: ["lib64/libgbm_mesa.so"] },
+        lib32: { srcs: ["lib/libgbm_mesa.so"] },
+    },
+    export_include_dirs: ["include"],
+    check_elf_files: false,
+    strip: { none: true },
+}

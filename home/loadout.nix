@@ -56,6 +56,14 @@
         claude.settings.env.DYNAMCP_MIN_COMPACT_PERCENT = "30";
         # office_read and office_convert, on headless LibreOffice.
         dynamcp.plugins.office.enable = true;
+        # gitlab_subscribe: the first host is where group/project!1 points.
+        dynamcp.plugins.gitlab = {
+          enable = true;
+          config.hosts = [
+            "gitlab.dynamist.cloud"
+            "gitlab.com"
+          ];
+        };
         salesGrammar.enable = true;
         standup = {
           enable = true;

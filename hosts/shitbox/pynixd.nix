@@ -9,8 +9,13 @@ let
     inherit url;
   };
   features = lib.unique config.nix.settings.system-features;
+  acceptorPort = 2235;
 in
 {
+  environment.etc."pynixd/builders/macbook.pub".source = ../../lillecarl.pub;
+  # The backbone reaches shitbox through the tunnel to hetztop.
+  networking.firewall.interfaces.wg-hetztop.allowedTCPPorts = [ acceptorPort ];
+
   # Nix asks only pynixd's HTTP cache, which races the stores below.
   # mkForce: NixOS and ./dynhetz.nix add their own.
   nix.settings.substituters = lib.mkForce [ "http://127.0.0.1:8080" ];
@@ -45,8 +50,20 @@ in
           "x86_64-linux"
           "aarch64-linux"
         ];
+        # QEMU is slow: the MacBook or dynhetz take aarch64-linux when either can.
+        last_resort_systems = [ "aarch64-linux" ];
         # domicile-build-runner among them: the fork's runner builds stay here.
         system_features = features;
+      };
+
+      # The MacBook registers here over the backbone (../macbook/pynixd.nix)
+      # and builds aarch64-linux natively in its VZ guest.
+      reverse_acceptor = {
+        enabled = true;
+        # Every address: the backbone loopback may come up after pynixd. The
+        # firewall admits the port on the tunnel alone.
+        port = acceptorPort;
+        authorized_builder_keys = [ "/etc/pynixd/builders/macbook.pub" ];
       };
 
       # dynhetz's sshd over WireGuard as lillecarl, whom its store trusts.
@@ -63,11 +80,17 @@ in
           "x86_64-linux"
           "aarch64-linux"
         ];
+        # dynhetz's own `system-features` (../dynhetz/default.nix). pydd's
+        # jj-hunk needs recursive-nix and ca-derivations, which only it has.
         system_features = [
           "nixos-test"
           "benchmark"
           "big-parallel"
           "kvm"
+          "uid-range"
+          "recursive-nix"
+          "ca-derivations"
+          "dynamic-derivations"
         ];
         # Its load is its own pynixd's to place.
         monitor = false;

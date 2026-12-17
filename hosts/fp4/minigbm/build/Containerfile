@@ -1,0 +1,27 @@
+# Waydroid's minigbm gralloc for arm64 and arm, on the source base. The
+# image holds only the vendor files it builds.
+#
+# One RUN, with the context bound in rather than copied by COPY steps: the
+# plugin's BuildKit snapshotter (native) copies the whole 6.6 GB base for
+# every step, about 20 minutes each on dynhetz.
+FROM aosp13-source AS build
+RUN --mount=type=bind,target=/ctx \
+    mkdir -p device/waydroid \
+    && cp -r /ctx/libdrm external/libdrm \
+    && cp -r /ctx/minigbm external/minigbm \
+    && cp -r /ctx/gbm prebuilts/waydroid-gbm \
+    && cp -r /ctx/product device/waydroid/minigbm \
+    && bash -c '. build/envsetup.sh && lunch minigbm_arm64-userdebug \
+      && ALLOW_MISSING_DEPENDENCIES=true m -j16 \
+           libminigbm_gralloc_gbm_mesa \
+           android.hardware.graphics.allocator@4.0-service.minigbm_gbm_mesa \
+           android.hardware.graphics.mapper@4.0-impl.minigbm_gbm_mesa \
+           gralloc.minigbm_gbm_mesa \
+           libgbm_mesa_wrapper' \
+    && mkdir /collect && cd out/target/product/generic_arm64/vendor \
+    && find . -type f \( -name '*minigbm*' -o -name 'libgbm_mesa_wrapper.so' \) \
+         -exec cp --parents {} /collect/ \; \
+    && find /collect -type f \
+    && test -s /collect/lib64/libminigbm_gralloc_gbm_mesa.so
+FROM scratch
+COPY --from=build /collect /

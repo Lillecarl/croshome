@@ -136,6 +136,8 @@
       shodan
       censys
       dpkt
+      crcmod
+      crccheck
       bandit
     ];
 }
