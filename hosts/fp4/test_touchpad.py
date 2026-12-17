@@ -50,7 +50,9 @@ def test_mt2_finger_decodes_for_linux_and_macos() -> None:
         active = t.mt2_finger(t.Mt2Finger(ax, -ay, t.TouchState.ACTIVE, 3))
         assert magicmouse_decode(active) == (3, ax, ay, True)
         assert macos_decode(active) == (ax, -ay, 2, 4)
-        assert active[4:] == bytes.fromhex("66581725 83")
+        assert active[4:] == bytes.fromhex("665817") + bytes(
+            [t.MT2_LIGHT_PRESSURE, 0x83]
+        )
     for state in (t.TouchState.START, t.TouchState.STOP):
         finger = t.mt2_finger(t.Mt2Finger(0, 0, state, 1))
         assert not magicmouse_decode(finger)[3]
@@ -58,18 +60,24 @@ def test_mt2_finger_decodes_for_linux_and_macos() -> None:
 
 def test_mt2_frame_header() -> None:
     finger = t.Mt2Finger(10, 20, t.TouchState.ACTIVE, 0)
-    frame = t.mt2_frame(0x1234, True, [finger])
-    assert frame[:12] == bytes.fromhex("02 01 00 00 00 00 00 01 31 34 12 88")
+    frame = t.mt2_frame(bytes.fromhex("341288"), True, [finger])
+    assert frame[:12] == bytes.fromhex("02 01 00 00 00 00 00 03 31 34 12 88")
     assert len(frame) == 12 + 9
-    assert t.mt2_frame(5, False, [])[7] == 0
-    assert len(t.mt2_frame(0, False, [finger] * t.MAX_FINGERS)) <= t.REPORT_LENGTH
-    idle = t.mt2_idle_frame(0xBEEF)
-    assert idle[9:11] == b"\xef\xbe" and len(idle) == 30
+    assert t.mt2_frame(bytes(3), False, [])[7] == 2
+    stopped = dataclasses.replace(finger, state=t.TouchState.STOP)
+    assert t.mt2_frame(bytes(3), False, [stopped])[7] == 2
+    assert (
+        len(t.mt2_frame(bytes(3), False, [finger] * t.MAX_FINGERS)) <= t.REPORT_LENGTH
+    )
+    idle = t.mt2_idle_frame(b"\x01\x02\x03")
+    assert idle[9:12] == b"\x01\x02\x03" and len(idle) == 30
 
 
-def test_mt2_timestamp_counts_eighths_of_a_millisecond() -> None:
-    assert t.mt2_timestamp(1_000_000) == 8
-    assert t.mt2_timestamp((0x10000 + 3) * 125_000) == 3
+def test_mt2_timestamp_counts_milliseconds_from_bit_3() -> None:
+    assert t.mt2_timestamp(1_000_000) == (8 | 4).to_bytes(3, "little")
+    assert t.mt2_timestamp((1 << 21) * 1_000_000 + 2_000_000) == (16 | 4).to_bytes(
+        3, "little"
+    )
 
 
 def test_lift_tail_follows_the_reference() -> None:

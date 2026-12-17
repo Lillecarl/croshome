@@ -23,6 +23,7 @@ import dataclasses
 import enum
 import fcntl
 import json
+import logging
 import os
 import pathlib
 import queue
@@ -69,6 +70,7 @@ GADGET_HID_WRITE_GET_REPORT: Final = (1 << 30) | (72 << 16) | (ord("g") << 8) | 
 MNT_DETACH: Final = 2
 
 LIBC: Final = ctypes.CDLL(None, use_errno=True)
+LOG: Final = logging.getLogger("fp4-touchpad")
 
 
 def eviocgabs(code: int) -> int:
@@ -247,8 +249,17 @@ MT2_IDLE_FRAME: Final = bytes.fromhex(
 # hid-magicmouse takes the touch report only from an interface with the mouse
 # protocol (HID_TYPE_USBMOUSE); the reference firmware sends 0 to macOS.
 MT2_TRACKPAD_PROTOCOL: Final = 2
-MT2_FINGER_SHAPE: Final = bytes.fromhex("66581725")
+# Touch major, minor and size, as the reference sends them.
+MT2_FINGER_SHAPE: Final = bytes.fromhex("665817")
+# A real trackpad's resting finger; macOS reads less than 0x19 as hovering.
+MT2_LIGHT_PRESSURE: Final = 0x25
 MT2_FINGER_INDEX: Final = 2
+# Index, middle, ring, little, thumb; ids from 5, as the reference sends them.
+MT2_FINGER_KINDS: Final = (2, 3, 4, 5, 1)
+MT2_FIRST_ID: Final = 5
+# A finger held still: the touchscreen sends nothing, the reference repeats
+# its frame about every 10 ms.
+MT2_HOLD_EVERY: Final = 0.010
 MT2_IDLE_EVERY: Final = 0.020
 
 # Magic Trackpad 2 surface, from hid-magicmouse: 160 x 114.9 mm.
@@ -273,6 +284,7 @@ class Mt2Finger:
     state: TouchState
     ident: int
     kind: int = MT2_FINGER_INDEX
+    pressure: int = MT2_LIGHT_PRESSURE
 
 
 def apple_point(surface: Surface, x: int, y: int) -> tuple[int, int]:
@@ -287,6 +299,7 @@ def apple_point(surface: Surface, x: int, y: int) -> tuple[int, int]:
 
 
 def mt2_finger(finger: Mt2Finger) -> bytes:
+    lifted = finger.state is TouchState.STOP
     word = (
         finger.x & 0x1FFF
         | (finger.y & 0x1FFF) << 13
@@ -294,23 +307,34 @@ def mt2_finger(finger: Mt2Finger) -> bytes:
         | (finger.state & 0x7) << 29
     )
     return (
-        struct.pack("<I", word) + MT2_FINGER_SHAPE + bytes([finger.ident & 0xF | 0x80])
+        struct.pack("<I", word)
+        + (bytes(3) if lifted else MT2_FINGER_SHAPE)
+        + bytes([0 if lifted else finger.pressure & 0xFF, finger.ident & 0xF | 0x80])
     )
 
 
-def mt2_timestamp(monotonic_ns: int) -> int:
-    """Eighths of a millisecond. macOS drops every gesture after one goes backwards."""
-    return monotonic_ns // 125_000 & 0xFFFF
+def mt2_timestamp(monotonic_ns: int) -> bytes:
+    """Header bytes 9-11: milliseconds from bit 3 (21 bits), the low 3 bits 4.
+
+    macOS drops every gesture after one goes backwards. The layout follows
+    ELAN-Magic-Trackpad's encoder; the reference firmware's u16 plus 0x88
+    only matches it by chance.
+    """
+    field = (monotonic_ns // 1_000_000 << 3 | 4) & 0xFFFFFF
+    return field.to_bytes(3, "little")
 
 
-def mt2_frame(timestamp: int, button: bool, fingers: list[Mt2Finger]) -> bytes:
-    header = bytes([0x02, int(button), 0, 0, 0, 0, 0, int(bool(fingers)), 0x31])
-    header += u16(timestamp) + b"\x88"
+def mt2_frame(timestamp: bytes, button: bool, fingers: list[Mt2Finger]) -> bytes:
+    # Byte 7 is 3 while a finger or the button is down, else 2; a frame of
+    # STOP records alone is not touching.
+    down = any(f.state not in (TouchState.STOP, TouchState.CLEARED) for f in fingers)
+    touching = 3 if down or button else 2
+    header = bytes([0x02, int(button), 0, 0, 0, 0, 0, touching, 0x31]) + timestamp
     return header + b"".join(mt2_finger(f) for f in fingers)
 
 
-def mt2_idle_frame(timestamp: int) -> bytes:
-    return MT2_IDLE_FRAME[:9] + u16(timestamp) + MT2_IDLE_FRAME[11:]
+def mt2_idle_frame(timestamp: bytes) -> bytes:
+    return MT2_IDLE_FRAME[:9] + timestamp + MT2_IDLE_FRAME[12:]
 
 
 def lift_tail(
@@ -465,7 +489,7 @@ def usb_endpoint(address: int, interval: int) -> bytes:
 SS_COMPANION: Final = struct.pack("<BBBBH", 6, 0x30, 0, 0, REPORT_LENGTH)
 
 
-def ffs_descriptors() -> bytes:
+def ffs_descriptors(protocol: int = MT2_TRACKPAD_PROTOCOL) -> bytes:
     """Full, high and super speed; endpoint files ep1, ep2, ep3 are 0x81, 0x02, 0x82.
 
     Every interval is 1 ms: bInterval counts frames at full speed and is an
@@ -475,7 +499,7 @@ def ffs_descriptors() -> bytes:
     def speed(interval: int, companion: bool) -> list[bytes]:
         comp = [SS_COMPANION] if companion else []
         return [
-            usb_interface(0, 1, MT2_TRACKPAD_PROTOCOL, 1),
+            usb_interface(0, 1, protocol, 1),
             hid_class_descriptor(len(MT2_TRACKPAD_DESCRIPTOR)),
             usb_endpoint(0x81, interval),
             *comp,
@@ -551,9 +575,16 @@ class Mt2Usb:
                 self.frames.put_nowait(frame)
 
     def write_frames(self) -> None:
+        written = 0
         while (frame := self.frames.get()) and not self.stopping.is_set():
-            with contextlib.suppress(OSError):
+            try:
                 os.write(self.ep_in, frame)
+            except OSError as error:
+                LOG.debug("frame not written: %s", error)
+                continue
+            written += 1
+            if written & (written - 1) == 0:
+                LOG.debug("frames written: %d, last %s", written, frame.hex())
 
     def drain_out(self) -> None:
         # The Actuator's output reports (0x53, haptics) are read and dropped.
@@ -572,6 +603,7 @@ class Mt2Usb:
         for request_type, request, value, index, length, kind in FFS_EVENT.iter_unpack(
             data
         ):
+            LOG.debug("ep0 event %d", kind)
             if kind == FFS_ENABLE:
                 self.enabled.set()
             elif kind in (FFS_DISABLE, FFS_UNBIND):
@@ -584,6 +616,11 @@ class Mt2Usb:
         # A read or write in the wrong direction makes f_fs stall the request.
         if setup.request_type & USB_DIR_IN:
             reply = control_in(self.features, setup)
+            LOG.debug(
+                "IN %s -> %s",
+                setup,
+                "stall" if reply is None else reply[: setup.length].hex(),
+            )
             with contextlib.suppress(OSError):
                 if reply is None:
                     os.read(self.ep0, 0)
@@ -592,6 +629,7 @@ class Mt2Usb:
             return
         with contextlib.suppress(OSError):
             data = os.read(self.ep0, setup.length)
+            LOG.debug("OUT %s %s", setup, data.hex())
             control_out(self.features, setup, data)
 
     def close(self) -> None:
@@ -663,12 +701,15 @@ def gadget_down() -> None:
     for function in functions:
         function.rmdir()
     if SAVED.exists():
-        saved: dict[str, str] = json.loads(SAVED.read_text())
+        saved = json.loads(SAVED.read_text())
         for key in IDENTITY_FILES:
             write(GADGET / key, saved[key])
         for key in STRING_FILES:
             if key in saved:
                 write(strings_dir() / key, saved[key])
+        for name, target in saved.get("links", {}).items():
+            if not (CONFIG / name).is_symlink():
+                (CONFIG / name).symlink_to(target)
         SAVED.unlink()
     write(GADGET / "UDC", udc())
 
@@ -689,15 +730,23 @@ def gadget_identity(identity: Identity) -> None:
         write(strings_dir() / "serialnumber", identity.serial)
 
 
-def gadget_bind(function: pathlib.Path) -> None:
-    """Put the function first in the configuration, so it is interface 0, and bind."""
+def gadget_bind(function: pathlib.Path, alone: bool = False) -> None:
+    """Put the function first in the configuration, so it is interface 0, and bind.
+
+    alone leaves the other functions (adb) out until gadget_down.
+    """
     others = [(p, p.resolve()) for p in sorted(CONFIG.iterdir()) if p.is_symlink()]
     for link, _ in others:
         link.unlink()
     (CONFIG / function.name).symlink_to(function)
     # configfs resolves a link target from the caller's directory, so absolute.
-    for link, target in others:
-        link.symlink_to(target)
+    if alone:
+        saved = json.loads(SAVED.read_text())
+        saved["links"] = {link.name: str(target) for link, target in others}
+        SAVED.write_text(json.dumps(saved))
+    else:
+        for link, target in others:
+            link.symlink_to(target)
     write(GADGET / "UDC", udc())
 
 
@@ -728,6 +777,9 @@ class Pad:
     buttons: int = 0
     dropped: bool = False
     reported: set[int] = dataclasses.field(default_factory=set)
+    # apple: each finger's type, kept from its START to its STOP.
+    kinds: dict[int, int] = dataclasses.field(default_factory=dict)
+    pressure: int = MT2_LIGHT_PRESSURE
 
     def touch(self, code: int, value: int) -> None:
         if code == ABS_MT_SLOT:
@@ -765,8 +817,18 @@ class Pad:
                 state = TouchState.ACTIVE
             else:
                 state = TouchState.START
+            if slot not in self.kinds:
+                free = [k for k in MT2_FINGER_KINDS if k not in self.kinds.values()]
+                self.kinds[slot] = free[0] if free else MT2_FINGER_INDEX
+            kind = self.kinds[slot]
+            if state is TouchState.STOP:
+                del self.kinds[slot]
             ax, ay = apple_point(self.surface, x, y)
-            fingers.append(Mt2Finger(ax, -ay, state, slot))
+            fingers.append(
+                Mt2Finger(
+                    ax, -ay, state, slot + MT2_FIRST_ID & 0xF, kind, self.pressure
+                )
+            )
         return fingers
 
 
@@ -811,6 +873,7 @@ class Mt2Sink:
     tail: collections.deque[tuple[float, list[Mt2Finger]]] = dataclasses.field(
         default_factory=collections.deque
     )
+    held: list[Mt2Finger] = dataclasses.field(default_factory=list)
 
     def emit(self, fingers: list[Mt2Finger]) -> None:
         self.usb.send(
@@ -822,6 +885,11 @@ class Mt2Sink:
         self.button = bool(pad.buttons)
         self.tail.clear()
         self.emit(fingers)
+        self.held = [
+            dataclasses.replace(f, state=TouchState.ACTIVE)
+            for f in fingers
+            if f.state is not TouchState.STOP
+        ]
         if lifted and all(f.state is TouchState.STOP for f in fingers):
             self.tail.extend(lift_tail(time.monotonic(), fingers))
 
@@ -831,11 +899,17 @@ class Mt2Sink:
     def ready(self, fd: int) -> None:
         self.usb.ep0_ready()
 
+    def holding(self) -> bool:
+        # send() drops frames while disabled, which would leave last_sent behind.
+        return bool(self.held) and self.usb.enabled.is_set()
+
     def idling(self) -> bool:
         return self.usb.enabled.is_set() and not self.usb.features.multitouch
 
     def timeout(self, now: float) -> float | None:
         due = [self.tail[0][0]] if self.tail else []
+        if self.holding():
+            due.append(self.usb.last_sent + MT2_HOLD_EVERY)
         if self.idling():
             due.append(self.usb.last_sent + MT2_IDLE_EVERY)
         return max(0.0, min(due) - now) if due else None
@@ -843,6 +917,8 @@ class Mt2Sink:
     def tick(self, now: float) -> None:
         while self.tail and self.tail[0][0] <= now:
             self.emit(self.tail.popleft()[1])
+        if self.holding() and now - self.usb.last_sent >= MT2_HOLD_EVERY:
+            self.emit(self.held)
         if self.idling() and now - self.usb.last_sent >= MT2_IDLE_EVERY:
             self.usb.send(mt2_idle_frame(mt2_timestamp(time.monotonic_ns())))
 
@@ -868,7 +944,7 @@ def start_ptp(surface: Surface) -> HidSink:
     return HidSink(hidg)
 
 
-def start_apple() -> Mt2Sink:
+def start_apple(protocol: int, alone: bool) -> Mt2Sink:
     gadget_identity(IDENTITIES[Mode.APPLE])
     function = GADGET / "functions" / FFS_FUNCTION
     function.mkdir()
@@ -879,16 +955,23 @@ def start_apple() -> Mt2Sink:
         f"mount {FFS_MOUNT}",
     )
     ep0 = os.open(FFS_MOUNT / "ep0", os.O_RDWR)
-    os.write(ep0, ffs_descriptors())
+    os.write(ep0, ffs_descriptors(protocol))
     os.write(ep0, ffs_strings())
     ep_in = os.open(FFS_MOUNT / "ep1", os.O_RDWR)
     ep_out = os.open(FFS_MOUNT / "ep2", os.O_RDWR)
     # ep3, the Actuator's IN endpoint, never sends.
-    gadget_bind(function)
+    gadget_bind(function, alone)
     return Mt2Sink(Mt2Usb(ep0, ep_in, ep_out))
 
 
-def run(mode: Mode, orientation: Orientation) -> None:
+@dataclasses.dataclass(frozen=True, slots=True)
+class AppleOptions:
+    protocol: int = MT2_TRACKPAD_PROTOCOL
+    alone: bool = False
+    pressure: int = MT2_LIGHT_PRESSURE
+
+
+def run(mode: Mode, orientation: Orientation, apple: AppleOptions) -> None:
     touch_path = find_event("himax-touchscreen")
     keys = [find_event("pm8941_resin"), find_event("gpio-keys")]
     touch_fd = os.open(touch_path, os.O_RDONLY | os.O_NONBLOCK)
@@ -905,10 +988,15 @@ def run(mode: Mode, orientation: Orientation) -> None:
     signal.signal(signal.SIGINT, on_signal)
     sink: Sink | None = None
     try:
-        sink = start_ptp(surface) if mode is Mode.PTP else start_apple()
+        sink = (
+            start_ptp(surface)
+            if mode is Mode.PTP
+            else start_apple(apple.protocol, apple.alone)
+        )
         for fd in [touch_fd, *key_fds]:
             fcntl.ioctl(fd, EVIOCGRAB, 1)
         pad = Pad(mode, surface, [Contact() for _ in range(nslots)])
+        pad.pressure = apple.pressure
         selector = selectors.DefaultSelector()
         for fd in [touch_fd, *key_fds, *sink.fds()]:
             selector.register(fd, selectors.EVENT_READ)
@@ -969,14 +1057,40 @@ def main() -> None:
         choices=list(Orientation),
         default=Orientation.LANDSCAPE,
     )
+    run_parser.add_argument(
+        "--protocol",
+        type=int,
+        default=MT2_TRACKPAD_PROTOCOL,
+        help="apple: the trackpad interface's protocol (2 mouse, 0 none)",
+    )
+    run_parser.add_argument(
+        "--pressure",
+        type=lambda v: int(v, 0),
+        default=MT2_LIGHT_PRESSURE,
+        help="apple: the pressure each finger reports (0-255)",
+    )
+    run_parser.add_argument(
+        "--alone", action="store_true", help="apple: leave adb out while it runs"
+    )
+    run_parser.add_argument(
+        "--verbose", action="store_true", help="log USB requests to stderr"
+    )
     sub.add_parser("down", help="remove a touchpad a crashed run left behind")
     args = parser.parse_args()
+    logging.basicConfig(
+        level=logging.DEBUG if getattr(args, "verbose", False) else logging.WARNING,
+        format="%(relativeCreated)d %(message)s",
+    )
     if args.command == "down":
         gadget_down()
         return
     started = time.monotonic()
     try:
-        run(args.mode, args.orientation)
+        run(
+            args.mode,
+            args.orientation,
+            AppleOptions(args.protocol, args.alone, args.pressure),
+        )
     finally:
         print(
             json.dumps(
