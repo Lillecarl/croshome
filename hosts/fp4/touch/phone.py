@@ -123,6 +123,8 @@ def shot(name: str | None, settle: float = 1.0) -> None:
     if not name:
         return
     time.sleep(settle)
+    # The compositor never answers a screenshot while the screens are dark.
+    wake()
     # domicile refuses a screenshot while locked; a leftover file would pass
     # for a fresh one.
     said = adb("rm -f /tmp/s.png; " + DESK.format("screenshot /tmp/s.png") + " 2>&1")
