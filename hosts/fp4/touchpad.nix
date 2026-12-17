@@ -8,6 +8,7 @@ let
     flakeIgnore = [
       "E203"
       "E501"
+      "E704"
       "W503"
     ];
   } (builtins.readFile ./touchpad.py);
