@@ -11,6 +11,7 @@ let
     "3" = "sg1-n3";
     "4" = "gx10-1759";
     "5" = "gx10-1a5f";
+    "6" = "p360-8974";
   };
   # The host keys pynixd pins, by host name ("<type> <key> root@<name>").
   hostKeys = lib.listToAttrs (
@@ -21,7 +22,12 @@ let
       in
       lib.nameValuePair (lib.removePrefix "root@" (lib.elemAt f 2)) "${lib.elemAt f 0} ${lib.elemAt f 1}"
     ) (lib.filter (l: l != "") (lib.splitString "\n" (builtins.readFile ./sg1-builders.pub)))
-  );
+  )
+  # Not a pynixd builder, so not in ./sg1-builders.pub. Read from the host
+  # on first contact over its /128, 2026-12-17.
+  // {
+    p360-8974 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMIQ0qFWEKGpabNTJ4Pn+sYYMLDATmcGSdtN4eGwPXAl";
+  };
 in
 {
   programs.ssh.knownHosts = lib.mapAttrs' (
