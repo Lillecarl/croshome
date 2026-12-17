@@ -6,6 +6,7 @@ in
 {
   imports = [
     ./healthcheck.nix
+    ./touchpad.nix
     ./waydroid-camera.nix
   ];
 
