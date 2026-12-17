@@ -99,6 +99,10 @@ def test_pad_states_start_active_stop() -> None:
     pad.slots[0].tracking = -1
     assert pad.mt2_fingers({0})[0].state is t.TouchState.STOP
     assert pad.mt2_fingers(set()) == []
+    # The same slot touching again is a new touch with the next id.
+    pad.slots[0].tracking = 2
+    pad.reported = set()
+    assert pad.mt2_fingers(set())[0].ident == 2
 
 
 def feature(
@@ -195,3 +199,46 @@ def test_pad_buttons_follow_the_volume_keys() -> None:
     apple = t.Pad(t.Mode.APPLE, SURFACE, [t.Contact()])
     apple.key(t.KEY_VOLUMEUP, 1)
     assert apple.buttons == 1
+
+
+def finger_at(state: t.TouchState, x: int = 0, ident: int = 1) -> t.Mt2Finger:
+    return t.Mt2Finger(x, 0, state, ident)
+
+
+def test_a_short_still_touch_is_a_tap() -> None:
+    watch = t.TapWatch()
+    assert watch.see([finger_at(t.TouchState.START)], 0.0) == 0
+    assert watch.see([finger_at(t.TouchState.ACTIVE, 20)], 0.05) == 0
+    assert watch.see([finger_at(t.TouchState.STOP, 20)], 0.1) == 1
+
+
+def test_two_finger_tap_counts_both() -> None:
+    watch = t.TapWatch()
+    two = [finger_at(t.TouchState.START), finger_at(t.TouchState.START, 500, 2)]
+    watch.see(two, 0.0)
+    stopped = [dataclasses.replace(f, state=t.TouchState.STOP) for f in two]
+    assert watch.see(stopped, 0.1) == 2
+
+
+def test_long_or_moving_touches_are_not_taps() -> None:
+    slow = t.TapWatch()
+    slow.see([finger_at(t.TouchState.START)], 0.0)
+    assert slow.see([finger_at(t.TouchState.STOP)], 0.3) == 0
+    moving = t.TapWatch()
+    moving.see([finger_at(t.TouchState.START)], 0.0)
+    moving.see([finger_at(t.TouchState.ACTIVE, 200)], 0.05)
+    assert moving.see([finger_at(t.TouchState.STOP, 200)], 0.1) == 0
+    # The watch starts over after each touch.
+    moving.see([finger_at(t.TouchState.START)], 1.0)
+    assert moving.see([finger_at(t.TouchState.STOP)], 1.1) == 1
+
+
+def test_click_tail_presses_then_lifts() -> None:
+    stopped = [finger_at(t.TouchState.STOP)]
+    frames = t.click_tail(10.0, stopped)
+    pressed = [f for _, f, button in frames if button]
+    assert len(pressed) == 3
+    assert all(f[0].pressure == t.MT2_CLICK_PRESSURE for f in pressed)
+    assert all(f[0].state is t.TouchState.ACTIVE for f in pressed)
+    assert frames[3][2] is False and frames[4][1] == stopped
+    assert [due for due, _, _ in frames] == sorted(due for due, _, _ in frames)

@@ -24,6 +24,7 @@ import enum
 import fcntl
 import json
 import logging
+import math
 import os
 import pathlib
 import queue
@@ -254,12 +255,20 @@ MT2_FINGER_SHAPE: Final = bytes.fromhex("665817")
 # A real trackpad's resting finger; macOS reads less than 0x19 as hovering.
 MT2_LIGHT_PRESSURE: Final = 0x25
 MT2_FINGER_INDEX: Final = 2
-# Index, middle, ring, little, thumb; ids from 5, as the reference sends them.
+# Index, middle, ring, little, thumb.
 MT2_FINGER_KINDS: Final = (2, 3, 4, 5, 1)
-MT2_FIRST_ID: Final = 5
+MT2_MAX_ID: Final = 15
 # A finger held still: the touchscreen sends nothing, the reference repeats
 # its frame about every 10 ms.
 MT2_HOLD_EVERY: Final = 0.010
+# A press, as VoodooInput reports one under the button.
+MT2_CLICK_PRESSURE: Final = 120
+# Taps, from ELAN-Magic-Trackpad's tap engine: the phone clicks on a tap
+# itself, so the Mac needs no "Tap to click", which its own trackpad shares.
+TAP_MAX: Final = 0.180
+TAP_TOTAL: Final = 0.300
+TAP_MAX_MOVE_MM: Final = 1.5
+TAP_PRESS: Final = 0.030
 MT2_IDLE_EVERY: Final = 0.020
 
 # Magic Trackpad 2 surface, from hid-magicmouse: 160 x 114.9 mm.
@@ -352,6 +361,65 @@ def lift_tail(
     ]
     tail += [(now + 0.020 + 0.008 * k, []) for k in range(1, 31)]
     return tail
+
+
+Scheduled = tuple[float, list[Mt2Finger], bool | None]
+"""A frame due at a time; its button, or None for the pad's button then."""
+
+
+@dataclasses.dataclass(slots=True)
+class TapWatch:
+    """Tells a tap from the frames of one touch, first finger down to last up."""
+
+    started: float | None = None
+    last_down: float = 0.0
+    most: int = 0
+    moved: bool = False
+    origins: dict[int, tuple[int, int]] = dataclasses.field(default_factory=dict)
+
+    def see(self, fingers: list[Mt2Finger], now: float) -> int:
+        """The fingers of a tap this frame ends, else 0."""
+        limit = TAP_MAX_MOVE_MM * (APPLE_X[1] - APPLE_X[0]) / APPLE_MM[0]
+        for f in fingers:
+            if f.state is TouchState.START:
+                if self.started is None:
+                    self.started = now
+                self.last_down = now
+                self.origins[f.ident] = (f.x, f.y)
+            ox, oy = self.origins.get(f.ident, (f.x, f.y))
+            if math.hypot(f.x - ox, f.y - oy) > limit:
+                self.moved = True
+        down = [f for f in fingers if f.state is not TouchState.STOP]
+        self.most = max(self.most, len(down))
+        if down or self.started is None:
+            return 0
+        tap = (
+            not self.moved
+            and now - self.last_down <= TAP_MAX
+            and now - self.started <= TAP_TOTAL
+            and self.most <= 2
+        )
+        most = self.most
+        self.started, self.most, self.moved = None, 0, False
+        self.origins.clear()
+        return most if tap else 0
+
+
+def click_tail(now: float, stopped: list[Mt2Finger]) -> list[Scheduled]:
+    """A tap's fingers pressed down at their last place, let go, then lifted."""
+    pressed = [
+        dataclasses.replace(f, state=TouchState.ACTIVE, pressure=MT2_CLICK_PRESSURE)
+        for f in stopped
+    ]
+    resting = [dataclasses.replace(f, state=TouchState.ACTIVE) for f in stopped]
+    frames: list[Scheduled] = [
+        (now + step, pressed, True) for step in (0.0, 0.010, 0.020)
+    ]
+    frames.append((now + TAP_PRESS, resting, False))
+    lift_at = now + TAP_PRESS + 0.010
+    frames.append((lift_at, stopped, False))
+    frames += [(due, f, None) for due, f in lift_tail(lift_at, stopped)]
+    return frames
 
 
 @dataclasses.dataclass(slots=True)
@@ -779,6 +847,9 @@ class Pad:
     reported: set[int] = dataclasses.field(default_factory=set)
     # apple: each finger's type, kept from its START to its STOP.
     kinds: dict[int, int] = dataclasses.field(default_factory=dict)
+    # apple: each touch's id, 1 to 15 in turn, as VoodooInput and ELAN hand out.
+    ids: dict[int, int] = dataclasses.field(default_factory=dict)
+    next_id: int = 1
     pressure: int = MT2_LIGHT_PRESSURE
 
     def touch(self, code: int, value: int) -> None:
@@ -808,6 +879,13 @@ class Pad:
             if c.tracking >= 0 or index in lifted
         ]
 
+    def take_id(self) -> int:
+        for _ in range(MT2_MAX_ID):
+            ident, self.next_id = self.next_id, self.next_id % MT2_MAX_ID + 1
+            if ident not in self.ids.values():
+                return ident
+        return self.next_id
+
     def mt2_fingers(self, lifted: set[int]) -> list[Mt2Finger]:
         fingers = []
         for slot, x, y, contact in self.contacts(lifted)[:MAX_FINGERS]:
@@ -820,15 +898,13 @@ class Pad:
             if slot not in self.kinds:
                 free = [k for k in MT2_FINGER_KINDS if k not in self.kinds.values()]
                 self.kinds[slot] = free[0] if free else MT2_FINGER_INDEX
-            kind = self.kinds[slot]
+            if slot not in self.ids:
+                self.ids[slot] = self.take_id()
+            kind, ident = self.kinds[slot], self.ids[slot]
             if state is TouchState.STOP:
-                del self.kinds[slot]
+                del self.kinds[slot], self.ids[slot]
             ax, ay = apple_point(self.surface, x, y)
-            fingers.append(
-                Mt2Finger(
-                    ax, -ay, state, slot + MT2_FIRST_ID & 0xF, kind, self.pressure
-                )
-            )
+            fingers.append(Mt2Finger(ax, -ay, state, ident, kind, self.pressure))
         return fingers
 
 
@@ -870,28 +946,38 @@ class HidSink:
 class Mt2Sink:
     usb: Mt2Usb
     button: bool = False
-    tail: collections.deque[tuple[float, list[Mt2Finger]]] = dataclasses.field(
+    tap_click: bool = True
+    tail: collections.deque[Scheduled] = dataclasses.field(
         default_factory=collections.deque
     )
     held: list[Mt2Finger] = dataclasses.field(default_factory=list)
+    taps: TapWatch = dataclasses.field(default_factory=TapWatch)
 
-    def emit(self, fingers: list[Mt2Finger]) -> None:
-        self.usb.send(
-            mt2_frame(mt2_timestamp(time.monotonic_ns()), self.button, fingers)
-        )
+    def emit(self, fingers: list[Mt2Finger], button: bool | None = None) -> None:
+        pressed = self.button if button is None else button
+        frame = mt2_frame(mt2_timestamp(time.monotonic_ns()), pressed, fingers)
+        if any(f.state is not TouchState.ACTIVE for f in fingers):
+            LOG.debug("touch frame %s", frame.hex())
+        self.usb.send(frame)
 
     def frame(self, pad: Pad, lifted: set[int], scan: int) -> None:
         fingers = pad.mt2_fingers(lifted)
         self.button = bool(pad.buttons)
         self.tail.clear()
-        self.emit(fingers)
+        now = time.monotonic()
+        tapped = self.taps.see(fingers, now)
         self.held = [
             dataclasses.replace(f, state=TouchState.ACTIVE)
             for f in fingers
             if f.state is not TouchState.STOP
         ]
+        if tapped and self.tap_click and not self.button:
+            self.tail.extend(click_tail(now, fingers))
+            self.tick(now)
+            return
+        self.emit(fingers)
         if lifted and all(f.state is TouchState.STOP for f in fingers):
-            self.tail.extend(lift_tail(time.monotonic(), fingers))
+            self.tail.extend((due, f, None) for due, f in lift_tail(now, fingers))
 
     def fds(self) -> list[int]:
         return [self.usb.ep0]
@@ -916,7 +1002,8 @@ class Mt2Sink:
 
     def tick(self, now: float) -> None:
         while self.tail and self.tail[0][0] <= now:
-            self.emit(self.tail.popleft()[1])
+            _, fingers, button = self.tail.popleft()
+            self.emit(fingers, button)
         if self.holding() and now - self.usb.last_sent >= MT2_HOLD_EVERY:
             self.emit(self.held)
         if self.idling() and now - self.usb.last_sent >= MT2_IDLE_EVERY:
@@ -944,7 +1031,7 @@ def start_ptp(surface: Surface) -> HidSink:
     return HidSink(hidg)
 
 
-def start_apple(protocol: int, alone: bool) -> Mt2Sink:
+def start_apple(options: AppleOptions) -> Mt2Sink:
     gadget_identity(IDENTITIES[Mode.APPLE])
     function = GADGET / "functions" / FFS_FUNCTION
     function.mkdir()
@@ -955,13 +1042,13 @@ def start_apple(protocol: int, alone: bool) -> Mt2Sink:
         f"mount {FFS_MOUNT}",
     )
     ep0 = os.open(FFS_MOUNT / "ep0", os.O_RDWR)
-    os.write(ep0, ffs_descriptors(protocol))
+    os.write(ep0, ffs_descriptors(options.protocol))
     os.write(ep0, ffs_strings())
     ep_in = os.open(FFS_MOUNT / "ep1", os.O_RDWR)
     ep_out = os.open(FFS_MOUNT / "ep2", os.O_RDWR)
     # ep3, the Actuator's IN endpoint, never sends.
-    gadget_bind(function, alone)
-    return Mt2Sink(Mt2Usb(ep0, ep_in, ep_out))
+    gadget_bind(function, options.alone)
+    return Mt2Sink(Mt2Usb(ep0, ep_in, ep_out), tap_click=options.tap_click)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -969,6 +1056,7 @@ class AppleOptions:
     protocol: int = MT2_TRACKPAD_PROTOCOL
     alone: bool = False
     pressure: int = MT2_LIGHT_PRESSURE
+    tap_click: bool = True
 
 
 def run(mode: Mode, orientation: Orientation, apple: AppleOptions) -> None:
@@ -988,11 +1076,7 @@ def run(mode: Mode, orientation: Orientation, apple: AppleOptions) -> None:
     signal.signal(signal.SIGINT, on_signal)
     sink: Sink | None = None
     try:
-        sink = (
-            start_ptp(surface)
-            if mode is Mode.PTP
-            else start_apple(apple.protocol, apple.alone)
-        )
+        sink = start_ptp(surface) if mode is Mode.PTP else start_apple(apple)
         for fd in [touch_fd, *key_fds]:
             fcntl.ioctl(fd, EVIOCGRAB, 1)
         pad = Pad(mode, surface, [Contact() for _ in range(nslots)])
@@ -1070,6 +1154,11 @@ def main() -> None:
         help="apple: the pressure each finger reports (0-255)",
     )
     run_parser.add_argument(
+        "--no-tap-click",
+        action="store_true",
+        help="apple: leave taps to the Mac's own Tap to click",
+    )
+    run_parser.add_argument(
         "--alone", action="store_true", help="apple: leave adb out while it runs"
     )
     run_parser.add_argument(
@@ -1089,7 +1178,9 @@ def main() -> None:
         run(
             args.mode,
             args.orientation,
-            AppleOptions(args.protocol, args.alone, args.pressure),
+            AppleOptions(
+                args.protocol, args.alone, args.pressure, not args.no_tap_click
+            ),
         )
     finally:
         print(
