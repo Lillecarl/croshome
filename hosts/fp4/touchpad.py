@@ -34,7 +34,10 @@ import struct
 import sys
 import threading
 import time
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 GADGET: Final = pathlib.Path("/sys/kernel/config/usb_gadget/g1")
 CONFIG: Final = GADGET / "configs/c.1"
@@ -1059,7 +1062,28 @@ class AppleOptions:
     tap_click: bool = True
 
 
-def run(mode: Mode, orientation: Orientation, apple: AppleOptions) -> None:
+BACKLIGHTS: Final = pathlib.Path("/sys/class/backlight")
+
+
+@contextlib.contextmanager
+def darkened() -> Iterator[None]:
+    """Backlight 0 inside, its level back after, however the run ends.
+
+    Here and not in the shell: a locked desk refuses the shell's logind
+    call, and the lock is what ends the run.
+    """
+    lights = [light / "brightness" for light in BACKLIGHTS.iterdir()]
+    levels = [light.read_text().strip() for light in lights]
+    try:
+        for light in lights:
+            write(light, "0")
+        yield
+    finally:
+        for light, level in zip(lights, levels, strict=True):
+            write(light, level)
+
+
+def run(mode: Mode, orientation: Orientation, apple: AppleOptions, dark: bool) -> None:
     touch_path = find_event("himax-touchscreen")
     keys = [find_event("pm8941_resin"), find_event("gpio-keys")]
     touch_fd = os.open(touch_path, os.O_RDONLY | os.O_NONBLOCK)
@@ -1075,7 +1099,10 @@ def run(mode: Mode, orientation: Orientation, apple: AppleOptions) -> None:
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
     sink: Sink | None = None
+    stack = contextlib.ExitStack()
     try:
+        if dark:
+            stack.enter_context(darkened())
         sink = start_ptp(surface) if mode is Mode.PTP else start_apple(apple)
         for fd in [touch_fd, *key_fds]:
             fcntl.ioctl(fd, EVIOCGRAB, 1)
@@ -1103,6 +1130,7 @@ def run(mode: Mode, orientation: Orientation, apple: AppleOptions) -> None:
         for fd in [touch_fd, *key_fds]:
             os.close(fd)
         gadget_down()
+        stack.close()
 
 
 def pump(fd: int, is_touch: bool, pad: Pad, sink: Sink) -> None:
@@ -1162,6 +1190,11 @@ def main() -> None:
         "--alone", action="store_true", help="apple: leave adb out while it runs"
     )
     run_parser.add_argument(
+        "--dark",
+        action="store_true",
+        help="backlight off while it runs, back to its level after",
+    )
+    run_parser.add_argument(
         "--verbose", action="store_true", help="log USB requests to stderr"
     )
     sub.add_parser("down", help="remove a touchpad a crashed run left behind")
@@ -1181,6 +1214,7 @@ def main() -> None:
             AppleOptions(
                 args.protocol, args.alone, args.pressure, not args.no_tap_click
             ),
+            args.dark,
         )
     finally:
         print(
