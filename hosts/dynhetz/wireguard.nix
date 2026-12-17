@@ -232,8 +232,11 @@ let
   # wg-dynhetz sits in oobtik's VRF oob, whose only other route leads to
   # sg1-router, so nothing else is reachable this way. The fabric, the API
   # VIP and the pods come over wg-sg1-n9 by BGP (./sg1-uplink.nix).
+  # 10.247.98.0/28: the GX10s' oob0, which 10gtik routes into VLAN 99
+  # (solid-kubernetes environments/sg1/oob.nix, RFC-021 P14).
   oobtikNets = [
     "10.247.99.0/24"
+    "10.247.98.0/28"
   ];
 
   # Peers of the account that owns this machine reach every port on it, so a
