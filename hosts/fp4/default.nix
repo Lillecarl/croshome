@@ -358,6 +358,12 @@ in
     # Android's watchdog restarted it. The composer that came back had no task
     # service, so a closed app's window stayed open as a black window
     # (Lillecarl/domicile#65).
+    # debug.renderengine.backend=gles: Mesa's GBM cannot allocate YUV, so a
+    # camera preview or video buffer reaches SurfaceFlinger as a 1-plane
+    # blob it cannot texture. Skia's RenderEngine then aborts SurfaceFlinger
+    # ("Unable to generate SkImage", waydroid/waydroid#2510); GLES skips the
+    # layer, so the preview is black but apps still get their frames (BankID
+    # read a QR code, 2026-12-17). The fix is minigbm PR #4 in a vendor image.
     systemd.services.waydroid-properties = {
       description = "Apply Waydroid's Android properties";
       before = [ "waydroid-container.service" ];
@@ -367,6 +373,7 @@ in
       script = ''
         ${lib.getExe pkgs.crudini} --set /var/lib/waydroid/waydroid.cfg properties qemu.hw.mainkeys 1
         ${lib.getExe pkgs.crudini} --set /var/lib/waydroid/waydroid.cfg properties persist.waydroid.suspend false
+        ${lib.getExe pkgs.crudini} --set /var/lib/waydroid/waydroid.cfg properties debug.renderengine.backend gles
         ${pkgs.waydroid}/bin/waydroid upgrade --offline
       '';
     };
