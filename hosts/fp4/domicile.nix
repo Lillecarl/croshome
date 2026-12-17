@@ -164,7 +164,10 @@ in
   # with a phone's thin bar that fades, not the desktop's bar and arrows.
   # mode/overlay: its default mode follows the OS, which here says classic.
   # Chromium reads only the last --enable-features, so all go in one.
-  environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera,OverlayScrollbar:mode/overlay --use-mobile-user-agent";
+  # --domicile-debug-insecure: `domicile devtools` may send Runtime.evaluate,
+  # so agents can debug the phone's shell remotely. Not secure: any program
+  # on the phone can run script in its pages.
+  environment.sessionVariables.DOMICILE_ENGINE_ARGS = "--enable-features=WebRtcPipeWireCamera,OverlayScrollbar:mode/overlay --use-mobile-user-agent --domicile-debug-insecure";
   # The engine reaches a PipeWire camera through the Camera portal; domicile
   # adds itself as the backend once the frontend is on.
   xdg.portal.enable = true;
