@@ -441,11 +441,11 @@
     "nixidae": {
       "flake": false,
       "locked": {
-        "lastModified": 1797442579,
-        "narHash": "sha256-WQWauFpamxAbX4uF5D/KIHXRU+u7TqoMdORDPw6DhQE=",
+        "lastModified": 1797520441,
+        "narHash": "sha256-gqKYbG+J9RYHaao6+Wg11gXy4pKDLBg4/IjwxA3rZaU=",
         "owner": "nixidae",
         "repo": "nixidae",
-        "rev": "10093d82dd2048feb60cce955a72e2550dddd2ce",
+        "rev": "7a4b568e8333050e0bda3766ca4341f2ee0f5cba",
         "type": "github"
       },
       "original": {
