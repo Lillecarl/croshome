@@ -80,11 +80,17 @@ in
           "x86_64-linux"
           "aarch64-linux"
         ];
+        # dynhetz's own `system-features` (../dynhetz/default.nix). pydd's
+        # jj-hunk needs recursive-nix and ca-derivations, which only it has.
         system_features = [
           "nixos-test"
           "benchmark"
           "big-parallel"
           "kvm"
+          "uid-range"
+          "recursive-nix"
+          "ca-derivations"
+          "dynamic-derivations"
         ];
         # Its load is its own pynixd's to place.
         monitor = false;
