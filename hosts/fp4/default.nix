@@ -50,6 +50,11 @@ in
             rev = "v0.7.2";
             hash = "sha256-vhFkeT1j2KKm+CVvGrtH5BEYJSEdaX7N7DRdA0a9EWk=";
           };
+          # Without a helper the software ISP takes the raw gain code as the
+          # gain and guesses the black level from each frame.
+          patches = (old.patches or [ ]) ++ [
+            ./patches/libcamera-add-imx576-and-imx582-sensor-helpers.patch
+          ];
           # The package enables every feature, and 0.7.2 has more: the flags
           # newer nixpkgs sets for them (libcamera 0.8.0's package).
           # libGL: the software ISP debayers on the GPU (EGL, GLES 3). Its CPU

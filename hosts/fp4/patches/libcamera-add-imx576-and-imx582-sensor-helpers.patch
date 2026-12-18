@@ -1,0 +1,39 @@
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -642,6 +642,36 @@
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx477", CameraSensorHelperImx477)
+ 
++class CameraSensorHelperImx576 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx576()
++	{
++		/*
++		 * No public datasheet: 0x40 at 10bits as on other Sony
++		 * sensors. The driver's gain code range is 0 to 978.
++		 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 0, 1024, -1, 1024 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx576", CameraSensorHelperImx576)
++
++class CameraSensorHelperImx582 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx582()
++	{
++		/*
++		 * No public datasheet: 0x40 at 10bits as on other Sony
++		 * sensors. The driver's gain code range is 0 to 978.
++		 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 0, 1024, -1, 1024 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx582", CameraSensorHelperImx582)
++
+ class CameraSensorHelperImx678 : public CameraSensorHelper
+ {
+ public:
