@@ -341,7 +341,7 @@ in
       # crccheck 1.3.1 is pure Python, but nixpkgs says platforms = linux, so
       # agent-python does not evaluate on darwin. There it builds, its tests
       # pass and CRC-32 of "123456789" is 0xcbf43926. Drop when nixpkgs widens
-      # it (Lillecarl/nixpkgs PR, crccheck-all-platforms).
+      # it (Lillecarl/nixpkgs#2317).
       crccheck = pprev.crccheck.overridePythonAttrs (old: {
         meta = old.meta // {
           platforms = final.lib.platforms.all;
