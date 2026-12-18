@@ -50,6 +50,10 @@ class Feed:
     width: int
     height: int
     fps: int
+    # Android's external camera HAL gives every camera the same sensor
+    # orientation (90, for the back sensors). The front sensor needs a turn
+    # the other way, so its frames arrive turned 180 degrees.
+    rotate: bool = False
 
     @property
     def buffer_size(self) -> int:
@@ -140,6 +144,7 @@ def encode(feed: Feed, source: list[str]) -> list[str]:
         "--quiet",
         *source,
         "!",
+        *(["videoflip", "method=rotate-180", "!"] if feed.rotate else []),
         # Not videorate: after libcamerasrc it crashed gst-launch with
         # SIGSEGV (GStreamer 1.28.4, libcamera 0.7.0, measured on the FP4).
         "videoconvert",
@@ -265,6 +270,9 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--fps", type=int, default=30)
+    parser.add_argument(
+        "--rotate", action="store_true", help="turn the frames 180 degrees"
+    )
     args = parser.parse_args()
     run(
         Feed(
@@ -273,6 +281,7 @@ def main() -> None:
             width=args.width,
             height=args.height,
             fps=args.fps,
+            rotate=args.rotate,
         )
     )
 
