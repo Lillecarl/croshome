@@ -29,13 +29,15 @@ in
 
     # libssc mishandles the GError when a sensor request fails, so
     # iio-sensor-proxy crashed on every ADSP restart. Both bugs are
-    # still in upstream main (v0.4.4) as of 2026-10-11.
+    # still in upstream main (v0.4.4) as of 2026-10-11. Its sample-rate
+    # property is declared a string but holds a float (also in 0.4.4).
     nixpkgs.overlays = [
       (final: prev: {
         libssc = prev.libssc.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             ./patches/libssc-log-the-error-before-handing-it-to-the-task.patch
             ./patches/libssc-return-the-error-when-open-or-close-fails.patch
+            ./patches/libssc-declare-sample-rate-as-a-float.patch
           ];
         });
         # 0.7.0's software ISP indexes past its gamma table when a camera's

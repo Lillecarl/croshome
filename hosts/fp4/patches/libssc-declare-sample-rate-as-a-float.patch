@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: sensor: declare the sample-rate property as a float
+
+get_property stores the rate with g_value_set_float(), but the property
+is installed with g_param_spec_string(). GLib then hands the caller a
+string: g_object_get(sensor, "sample-rate", &rate) with a gfloat rate,
+as the getter implies, writes a pointer over a 4-byte float and smashes
+the caller's stack. waydroid-sensord aborted with __stack_chk_fail this
+way.
+---
+--- a/src/libssc-sensor.c
++++ b/src/libssc-sensor.c
+@@ -840,10 +840,10 @@
+ 	g_object_class_install_property (object_class, PROP_AVAILABLE, properties[PROP_AVAILABLE]);
+ 
+ 	properties[PROP_SAMPLE_RATE] = 
+-		g_param_spec_string (SSC_SENSOR_SAMPLE_RATE,
++		g_param_spec_float (SSC_SENSOR_SAMPLE_RATE,
+ 				     "Sample rate",
+ 				     "The sample rate in Hz supported by the sensor.",
+-				     NULL,
++				     0.0, G_MAXFLOAT, 0.0,
+ 				     G_PARAM_READABLE);
+ 	g_object_class_install_property (object_class, PROP_SAMPLE_RATE, properties[PROP_SAMPLE_RATE]);
+ 
