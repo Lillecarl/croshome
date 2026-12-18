@@ -34,9 +34,9 @@
 #
 #   2a01:4f9:3071:11d7:0090::/80  -- wg-dynhetz (this file). Only the
 #                                    /112 at ::90:: is actually in use.
-#   2a01:4f9:3071:11d7:00a0::/76  -- free. SG1 numbered here until it
-#                                    moved to its own floating /64 on
-#                                    sg1-router (solid-kubernetes
+#   2a01:4f9:3071:11d7:00a0::/76  -- free. SG1 numbered here once; its
+#                                    IPv6 is in its own ULA now
+#                                    (solid-kubernetes
 #                                    environments/sg1/ipv6.nix).
 #   2a01:4f9:3071:11d7:00b0::/80  -- pods of the single-node Kubernetes
 #                                    cluster on this host, on cni0. In
@@ -229,8 +229,8 @@ let
 
   # sg1's out-of-band network behind oobtik: VLAN 99 holds the nodes' eno1,
   # the BMCs, sg1-wgt's management and the switches' management (.1-.3).
-  # wg-dynhetz sits in oobtik's VRF oob, whose only other routes lead to
-  # SG1's edge and sg1-router, so nothing else is reachable this way. The
+  # wg-dynhetz sits in oobtik's VRF oob, whose only other route leads to
+  # SG1's edge, so nothing else is reachable this way. The
   # API and the hosts' SSH are public (./sg1-ssh.nix).
   # 10.247.98.0/28: the GX10s' oob0, which 10gtik routes into VLAN 99
   # (solid-kubernetes environments/sg1/oob.nix, RFC-021 P14).
