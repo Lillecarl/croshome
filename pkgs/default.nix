@@ -336,12 +336,21 @@ in
   # streaming/daemon/media-control features, only the sink moves.
   spotify-player = prev.spotify-player.override { withAudioBackend = "pulseaudio"; };
 
-  # libtmux 0.70.0 fails four tests on darwin, so tmuxp does not build. The
-  # build directory, /nix/var/nix/builds/nix-<id>/pytest-of-<user>, makes three
-  # tests' sockets 125-128 bytes; macOS caps the path at 103. The fourth
-  # expects /tmp, and gets /private/tmp. Drop when nixpkgs disables them.
   pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
     (_: pprev: {
+      # crccheck 1.3.1 is pure Python, but nixpkgs says platforms = linux, so
+      # agent-python does not evaluate on darwin. There it builds, its tests
+      # pass and CRC-32 of "123456789" is 0xcbf43926. Drop when nixpkgs widens
+      # it (Lillecarl/nixpkgs PR, crccheck-all-platforms).
+      crccheck = pprev.crccheck.overridePythonAttrs (old: {
+        meta = old.meta // {
+          platforms = final.lib.platforms.all;
+        };
+      });
+      # libtmux 0.70.0 fails four tests on darwin, so tmuxp does not build. The
+      # build directory, /nix/var/nix/builds/nix-<id>/pytest-of-<user>, makes three
+      # tests' sockets 125-128 bytes; macOS caps the path at 103. The fourth
+      # expects /tmp, and gets /private/tmp. Drop when nixpkgs disables them.
       libtmux = pprev.libtmux.overridePythonAttrs (old: {
         disabledTests =
           (old.disabledTests or [ ])
