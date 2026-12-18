@@ -40,10 +40,16 @@ in
     "/var" = subvol "/var" [ "defaults" ];
     # Build caches (domicile's engine tree, cargo's build directories) on a
     # volume of their own, so they cannot fill the pool / and /nix share.
+    # atime, unlike the rest of the pool: a cleaner tells an idle cache by
+    # it (Lillecarl/domicile#72). relatime writes it at most once a day per
+    # file, lazytime only when the inode is written anyway.
     "/srv" = {
       device = "/dev/pool/srv";
       fsType = "btrfs";
-      options = [ "noatime" ];
+      options = [
+        "relatime"
+        "lazytime"
+      ];
     };
     "/boot" = {
       device = "/dev/disk/by-partlabel/USBEFI2";
