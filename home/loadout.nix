@@ -64,6 +64,14 @@
             "gitlab.com"
           ];
         };
+        # phorge_* tools and /phorge; tokens and cookies come from ~/.arcrc.
+        dynamcp.plugins.phorge = {
+          enable = true;
+          config.instances = [
+            "https://dynamist.phacility.com"
+            "https://phorge.sg1.dynamist.cloud"
+          ];
+        };
         salesGrammar.enable = true;
         standup = {
           enable = true;
