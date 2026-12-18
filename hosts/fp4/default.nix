@@ -327,6 +327,13 @@ in
     # needed: binder/binderfs/PSI already in the FP4 kernel.
     virtualisation.waydroid.enable = true;
 
+    # The container manager starts waydroid-sensord when it is on PATH.
+    # Without it, Android gets a stub sensors HAL: no accelerometer, so
+    # apps never rotate and cameras write no EXIF orientation.
+    systemd.services.waydroid-container.path = [
+      (pkgs.callPackage ./waydroid-sensord.nix { })
+    ];
+
     # One-shot image setup: downloads GAPPS system+vendor images
     # (~1.5GB over wifi) on first boot, no-ops after. `-f` avoids
     # the interactive prompt; requires network (wifi/NM online).
