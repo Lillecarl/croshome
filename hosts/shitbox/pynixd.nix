@@ -92,6 +92,10 @@ in
           "ca-derivations"
           "dynamic-derivations"
         ];
+        # Under the MacBook for aarch64-linux: dynhetz sends that system on to
+        # sg1's build pods, where a build that runs bwrap with its own pid
+        # namespace fails (nixidae/nixidae#1965).
+        system_score_penalty."aarch64-linux" = 5000;
         # Its load is its own pynixd's to place.
         monitor = false;
         probe = false;
