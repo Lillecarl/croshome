@@ -41,7 +41,7 @@ in
       wg set ${dev} private-key private.key listen-port ${toString port}
       ${lib.optionalString (hetztopKey != null) ''
         wg set ${dev} peer ${hetztopKey} endpoint 65.108.150.98:${toString port} \
-          persistent-keepalive 25 allowed-ips 10.44.34.1/32,10.44.0.2/32,10.44.0.3/32,10.44.0.4/32
+          persistent-keepalive 25 allowed-ips 10.44.34.1/32,10.44.0.2/32,10.44.0.3/32,10.44.0.4/32,10.44.0.5/32
       ''}
       ip link set ${dev} mtu 1420
       ip addr replace 10.44.34.2/24 dev ${dev}
@@ -64,6 +64,7 @@ in
         "10.44.0.2/32"
         "10.44.0.3/32"
         "10.44.0.4/32"
+        "10.44.0.5/32"
       ];
     };
   };

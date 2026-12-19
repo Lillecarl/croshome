@@ -11,6 +11,10 @@ let
   macbookPort = 51822;
   # wg-dynhetz's key: two interfaces may share one, and the macbook pins it.
   macbookKey = key;
+  fp4Port = 51823;
+  # /var/lib/wireguard/backbone.key.pub on the phone, which makes its key on
+  # first boot. No peer until it is filled in.
+  fp4Key = null;
   names = import ../../modules/backbone-hosts.nix;
 in
 {
@@ -49,6 +53,19 @@ in
     ];
   };
 
+  # The phone dials in over mobile data or whatever WiFi it is on: a leaf, as
+  # the macbook is. It pins the same server key (../fp4/backbone.nix).
+  networking.wireguard.interfaces.wg-fp4 = {
+    listenPort = fp4Port;
+    privateKeyFile = key;
+    allowedIPsAsRoutes = false;
+    peers = lib.optional (fp4Key != null) {
+      name = "fp4";
+      publicKey = fp4Key;
+      allowedIPs = [ "${names.hosts.fp4.address}/32" ];
+    };
+  };
+
   # macOS has no /etc/hosts option, so the macbook asks here for
   # `*.bb.internal` (/etc/resolver). Only on the loopback, only from the tunnel.
   services.dnsmasq = {
@@ -71,12 +88,17 @@ in
   networking.firewall.allowedUDPPorts = [
     port
     macbookPort
+    fp4Port
   ];
 
   croshome.backbone = {
     leaves.macbook = {
       interface = "wg-macbook";
       inherit (names.hosts.macbook) address;
+    };
+    leaves.fp4 = {
+      interface = "wg-fp4";
+      inherit (names.hosts.fp4) address;
     };
     enable = true;
     asn = 4200000002;

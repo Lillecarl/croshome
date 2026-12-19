@@ -5,6 +5,7 @@ let
 in
 {
   imports = [
+    ./backbone.nix
     ./healthcheck.nix
     ./touchpad.nix
     ./waydroid-camera.nix

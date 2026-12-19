@@ -22,5 +22,10 @@
       address = "10.44.0.4";
       hostKey = null;
     };
+    # A leaf behind hetztop, no BGP: hosts/fp4/backbone.nix.
+    fp4 = {
+      address = "10.44.0.5";
+      hostKey = null;
+    };
   };
 }
