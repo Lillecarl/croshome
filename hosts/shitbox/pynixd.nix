@@ -54,7 +54,16 @@ in
         last_resort_systems = [ "aarch64-linux" ];
         # domicile-build-runner among them: the fork's runner builds stay here.
         system_features = features;
+        # Without these pynixd only plans, and nothing collected: on
+        # 2026-12-19 the root filled to 497 of 500G with 126 GiB dead.
+        # Dead and unreferenced for three days may go; over the target every
+        # dead path may, heaviest and longest idle first. Rooted paths stay.
+        gc_max_age = 3 * 86400;
+        gc_allow_execute = true;
+        gc_target_usage = 0.8;
       };
+      # Starts a bounded pass between the hourly ones; the target above ends it.
+      gc_high_watermark = 0.85;
 
       # The MacBook registers here over the backbone (../macbook/pynixd.nix)
       # and builds aarch64-linux natively in its VZ guest.
