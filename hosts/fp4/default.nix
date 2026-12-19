@@ -8,6 +8,7 @@ in
     ./healthcheck.nix
     ./touchpad.nix
     ./waydroid-camera.nix
+    ./waydroid-nfc.nix
   ];
 
   # Mobile NixOS evaluates this with its own nixpkgs pin, not croshome's
@@ -77,6 +78,7 @@ in
           patches = (old.patches or [ ]) ++ [
             ./patches/waydroid-hide-the-host-boot-mode.patch
             ./patches/waydroid-leave-video-permissions-to-udev.patch
+            ./patches/waydroid-bind-the-nci-raw-devices.patch
           ];
         });
         # From nixpkgs after this pin (pkgs/by-name).

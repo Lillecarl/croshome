@@ -1,0 +1,18 @@
+The FP4's ST21NFCD runs RF without the NFC-mode switch: its kernel driver
+skips it ("ST21NFCD has no NDLC proprietary SET_NFC_MODE") and polls
+cards. A controller that does not restart after the switch is in NFC
+mode already, not failed.
+
+--- a/nfc/Quirks.cpp
++++ b/nfc/Quirks.cpp
+@@ -25,8 +25,8 @@
+ // has seen CORE_INIT again. ST's own HAL does the same after CORE_INIT.
+ bool stNfcMode(Nfc& nfc) {
+     if (!nfc.exchange({0x2F, 0x02, 0x02, 0x02, 0x01}, isCoreResetNtf, kTimeoutMs)) {
+-        LOG(ERROR) << "ST: no reset after NFC mode on";
+-        return false;
++        LOG(WARNING) << "ST: no reset after NFC mode on; taking it as in NFC mode already";
++        return true;
+     }
+     if (!nfc.exchange({0x20, 0x01, 0x02, 0x00, 0x00}, isCoreInitRsp, kTimeoutMs)) {
+         LOG(ERROR) << "ST: no CORE_INIT_RSP after the mode switch";

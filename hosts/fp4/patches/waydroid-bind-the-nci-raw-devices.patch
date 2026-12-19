@@ -1,0 +1,17 @@
+From: Waydroid NFC through the kernel's NCI raw device
+Subject: lxc: bind the NCI raw devices into the container
+
+Android's NFC HAL hands NCI packets to the controller through /dev/nciN.
+
+---
+--- a/tools/helpers/lxc.py
++++ b/tools/helpers/lxc.py
+@@ -70,6 +70,8 @@
+         make_entry(n)
+     for n in glob.glob("/dev/dma_heap/*"):
+         make_entry(n)
++    for n in glob.glob("/dev/nci[0-9]*"):
++        make_entry(n)
+
+     # Binder dev nodes
+     make_entry("/dev/" + args.BINDER_DRIVER, "dev/binder", check=False)
