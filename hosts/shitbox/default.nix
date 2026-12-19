@@ -57,6 +57,13 @@
       enable = true;
       sudo.users = [ "lillecarl" ];
     };
+    # 2026-12-19 the root had every chunk allocated and its metadata full, so
+    # writes failed with 10G of data free. The guard balances before that.
+    services.btrfs-housekeeping = {
+      enable = true;
+      headroomGuard.enable = true;
+      sudoUsers = [ "lillecarl" ];
+    };
 
     # Installed as 20.09; stateful defaults (home-manager included) follow it.
     system.stateVersion = "20.09";
