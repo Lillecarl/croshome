@@ -23,6 +23,13 @@ let
   '';
 in
 {
+  # Tests /dev/nci0 without Android: reads an ID card's eMRTD SELECT answer.
+  environment.systemPackages = [
+    (pkgs.writers.writePython3Bin "nci-probe" {
+      flakeIgnore = [ "E501" ];
+    } (builtins.readFile ./nci_probe.py))
+  ];
+
   # Android's NFC stack runs NCI itself: the kernel hands it the ST21NFCD
   # through /dev/nci0 (kernel patch in the Mobile NixOS fork), and Waydroid
   # binds the node into the container. While Android holds it, the host's
