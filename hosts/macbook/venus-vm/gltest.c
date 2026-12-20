@@ -449,6 +449,76 @@ static void uniform_buffers(void)
    glDeleteProgram(p);
 }
 
+/* One program, its colour stored in another way for each draw. The layout is
+ * compiled into the host's shader, so each one needs a shader of its own. */
+static void vertex_layouts(void)
+{
+   static const char *vs =
+      "#version 300 es\nlayout(location=0) in vec4 pos;\nlayout(location=1) in vec4 attr;\n"
+      "out vec4 c;\nvoid main() { c = attr; gl_Position = pos; }\n";
+   static const char *fs =
+      "#version 300 es\nprecision highp float;\nin vec4 c;\nout vec4 o;\nvoid main() { o = c; }\n";
+   static const GLubyte u8[3][4] = {{0, 255, 0, 255}, {0, 255, 0, 255}, {0, 255, 0, 255}};
+   static const GLfloat f32[3][4] = {{0, 1, 0, 1}, {0, 1, 0, 1}, {0, 1, 0, 1}};
+   /* Blue before each green: what a wrong offset or stride reads. */
+   static const GLubyte pairs[6][4] = {{0, 0, 255, 255}, {0, 255, 0, 255}, {0, 0, 255, 255},
+                                       {0, 255, 0, 255}, {0, 0, 255, 255}, {0, 255, 0, 255}};
+   GLuint p = program(vs, fs);
+
+   glBindBuffer(GL_ARRAY_BUFFER, 0);
+   glEnableVertexAttribArray(0);
+   glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, tri);
+   glEnableVertexAttribArray(1);
+
+   glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, 4, u8);
+   clear_red();
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+   check("one program, ubyte4 norm", 0, 255, 0);
+
+   glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 16, f32);
+   clear_red();
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+   check("one program, then float4", 0, 255, 0);
+
+   glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, 8, pairs[1]);
+   clear_red();
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+   check("one program, then another stride", 0, 255, 0);
+
+   glDisableVertexAttribArray(1);
+   glDeleteProgram(p);
+}
+
+/* zink sets the topology at draw time, so one host pipeline can serve strips
+ * and lists alike. The first draw picks the topology the host compiles for.
+ * The second is six vertices: an empty triangle, then one over the pixel
+ * checked, which the list draws as its second triangle and the strip as its
+ * fourth. */
+static void topology_change(const char *name, GLenum first, GLenum second)
+{
+   static const GLfloat verts[] = {
+      0.9f, 0.9f, 0, 1, 0.9f, 0.9f, 0, 1, 0.9f, 0.9f, 0, 1,
+      -3, -1, 0.5f, 1,  3, -1, 0.5f, 1,   0, 3, 0.5f, 1,
+   };
+   char vs[256];
+   /* A source of its own, so the host pipeline is new. */
+   snprintf(vs, sizeof(vs), "// %s\nattribute vec4 pos;\nvoid main() { gl_Position = pos; }\n", name);
+   GLuint p = program(vs, fs_green);
+
+   glBindBuffer(GL_ARRAY_BUFFER, 0);
+   glEnableVertexAttribArray(0);
+   glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, verts);
+   clear_red();
+   glDrawArrays(first, 3, 3);
+   check(name, 0, 255, 0);
+   clear_red();
+   glDrawArrays(second, 0, 6);
+   char then[64];
+   snprintf(then, sizeof(then), "%s, then the other", name);
+   check(then, 0, 255, 0);
+   glDeleteProgram(p);
+}
+
 static void webrender(void)
 {
    static const GLfloat ftexels[] = {1, 0, 0, 1, 0, 1, 0, 1};
@@ -646,6 +716,9 @@ int main(void)
    buffer_uploads();
    lines();
    uniform_buffers();
+   vertex_layouts();
+   topology_change("strip first", GL_TRIANGLE_STRIP, GL_TRIANGLES);
+   topology_change("list first", GL_TRIANGLES, GL_TRIANGLE_STRIP);
 
    return 0;
 }

@@ -232,13 +232,26 @@ Open:
   /.vol/<device>/<inode>: libkrun does.
 - An app run over ssh needs MESA_LOADER_DRIVER_OVERRIDE=zink, or it is the
   virgl client above and ends the session.
-- domicile paints a box solid blue when it has a 1px border, rounded corners
-  and `overflow: auto` together, such as the bar's panels and power menu. Any
-  two of the three are fine, a shadow does not matter, and the host logs no
-  error. nixpkgs' Chromium 159 drew the box right, but not proven on the GPU.
-  Next: record a desk of its own, as domicile-svelte's scripts/screens-probe.py
-  starts one. The engine aborts with `--headless`, and apitrace on headless
-  Chromium records nothing.
+- domicile paints a box blue when it has a 1px border, rounded corners and
+  `overflow: auto` together, such as the bar's panels and power menu. The
+  box's fill is not drawn at all: what lies behind shows through, under a blue
+  ring as wide as the radius, the shape of Skia's rounded-rectangle geometry.
+  Measured 2026-12-20:
+  - It is a property of one desktop session: about one restart of greetd in
+    four comes up blue, and stays blue until the next. Host CPU load at start
+    makes it likelier. Firefox or other apps are not needed.
+  - Still with ZINK_DEBUG=nobgc (2 of 10) and noopt. Metal API and shader
+    validation (MTL_SHADER_VALIDATION=1) report nothing, and the host logs no
+    error.
+  - Not the cause: MoltenVK's shader cache confusing vertex layouts, or a
+    pipeline used for strips and lists (gltest has steps for both).
+  - lavapipe cannot test it: zink on it cannot export a scanout buffer, and
+    the desk stays dark. Killing the engine's GPU process leaves the desk
+    black for good.
+  - Reproducer: boot `macdesk --window`, then per try restart greetd, open a
+    page with the box, open the power menu, and count pure-blue pixels.
+  Next: record the GPU process's Vulkan stream in a blue session and in a
+  good one, and compare.
 - Not tried by hand: Cmd+Tab and Cmd+Space capture, which needs Accessibility.
 - Scrolling was tested with synthetic precise events, not with fingers. The
   guest sees a wheel, so it gets no finger-lift and no pinch.
