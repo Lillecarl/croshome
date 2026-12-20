@@ -1,0 +1,30 @@
+The post-init quirk ends on the ST21NFCD's CORE_INIT_RSP, and the
+controller follows it with CORE_CONN_CREDITS_NTF for the static HCI
+connection within a millisecond. libnfc zeroes that connection's
+credits when it handles POST_INIT_CPLT. A credit notice dropped with
+the quirk queue, or forwarded before the event, leaves libnfc at
+`hci num_buf=0`: HCI never opens its admin pipe and NFC stays
+"turning on". Queue until the event is sent, then forward what is left.
+
+--- a/nfc/Nfc.cpp
++++ b/nfc/Nfc.cpp
+@@ -179,12 +179,17 @@
+         mQuirkQueue.clear();
+     }
+     bool ok = runPostInitQuirks(*this, manufacturer);
++    callback->sendEvent(NfcEvent::POST_INIT_CPLT, ok ? NfcStatus::OK : NfcStatus::FAILED);
++    // The read thread queues under mQuirkLock while mQuirkActive holds, so
++    // packets forwarded here keep their order against later ones.
+     {
+         std::lock_guard<std::mutex> lock(mQuirkLock);
++        while (!mQuirkQueue.empty()) {
++            callback->sendData(mQuirkQueue.front());
++            mQuirkQueue.pop_front();
++        }
+         mQuirkActive = false;
+-        mQuirkQueue.clear();
+     }
+-    callback->sendEvent(NfcEvent::POST_INIT_CPLT, ok ? NfcStatus::OK : NfcStatus::FAILED);
+     return ndk::ScopedAStatus::ok();
+ }
+ 

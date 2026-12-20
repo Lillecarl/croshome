@@ -81,6 +81,7 @@ stdenv.mkDerivation {
     patch -p1 < ${deckardHal}
     patch -p1 < ${./aidl-v1.patch}
     patch -p1 < ${./st-nfc-mode-without-reset.patch}
+    patch -p1 < ${./post-init-credits.patch}
 
     api=${interfaces}/nfc/aidl/aidl_api/android.hardware.nfc/1
     mkdir -p gen/include gen/src obj stub
