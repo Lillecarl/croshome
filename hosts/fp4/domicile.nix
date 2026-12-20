@@ -89,11 +89,11 @@ let
     "domicile://app-" + builtins.substring 0 32 (builtins.hashString "sha256" "${drv}/share/domicile-${name}");
 
   # The desktop's Bitwarden and Ghostery, from their release zips (see
-  # ../shitbox/home/domicile/extensions.nix). Loaded from writable copies:
+  # ../../home/linux/domicile/extensions.nix). Loaded from writable copies:
   # Chromium writes an unpacked extension's indexed rules into its directory.
   # A copy is named after its store path, so a new version is a new copy.
   extensions = {
-    inherit (import ../shitbox/home/domicile/extensions.nix { inherit pkgs; }) bitwarden ghostery;
+    inherit (import ../../home/linux/domicile/extensions.nix { inherit pkgs; }) bitwarden ghostery;
   };
   extensionDirs = lib.mapAttrs (
     _: source: ".local/share/domicile/extensions/${builtins.baseNameOf source}"

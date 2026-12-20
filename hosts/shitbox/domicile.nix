@@ -24,7 +24,7 @@
   services.domicile-greeter = {
     enable = true;
     username = "lillecarl";
-    settings.input.keyboard.keymaps = import ./keymaps.nix;
+    settings.input.keyboard.keymaps = import ../../home/linux/domicile/keymaps.nix;
     # The session script below turns it into --domicile-debug-insecure.
     debugEnv = [ "DOMICILE_DEBUG_INSECURE=1" ];
     command = [
