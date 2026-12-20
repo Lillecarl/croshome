@@ -80,6 +80,9 @@
       qemu.options = [
         "-audiodev coreaudio,id=snd"
         "-device virtio-sound-pci,audiodev=snd"
+        # QEMU sends the pointer here, not to nixpkgs' usb-tablet, once the
+        # guest's driver is up. Only this one scrolls finer than a wheel notch.
+        "-device virtio-tablet-pci"
         # full-grab takes the Command chords macOS keeps for itself (Cmd+Tab,
         # Cmd+Space). It needs the Accessibility permission; without it QEMU
         # warns and carries on.

@@ -204,6 +204,10 @@ let
           # and forced the window's size, and there was no chord to leave it:
           # Ctrl+Option+F does, also while the guest has the keyboard.
           ./qemu-cocoa-fullscreen.patch
+          # A trackpad's scroll reached the guest as one wheel notch for each
+          # event, vertical only. This carries its distance, through
+          # virtio-tablet and virtio-mouse.
+          ./qemu-fine-scroll.patch
         ];
       });
 

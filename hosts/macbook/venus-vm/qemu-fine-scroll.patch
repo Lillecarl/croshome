@@ -1,0 +1,480 @@
+diff -ru a/hw/input/virtio-input-hid.c b/hw/input/virtio-input-hid.c
+--- a/hw/input/virtio-input-hid.c	2026-12-20 17:09:39
++++ b/hw/input/virtio-input-hid.c	2026-12-20 17:11:15
+@@ -34,6 +34,27 @@
+     [INPUT_BUTTON_TOUCH]             = BTN_TOUCH,
+ };
+ 
++/* Without BTN_TOUCH, which makes guests take the device for a touchscreen. */
++static const unsigned short keymap_mouse_button[INPUT_BUTTON__MAX] = {
++    [INPUT_BUTTON_LEFT]              = BTN_LEFT,
++    [INPUT_BUTTON_RIGHT]             = BTN_RIGHT,
++    [INPUT_BUTTON_MIDDLE]            = BTN_MIDDLE,
++    [INPUT_BUTTON_WHEEL_UP]          = BTN_GEAR_UP,
++    [INPUT_BUTTON_WHEEL_DOWN]        = BTN_GEAR_DOWN,
++    [INPUT_BUTTON_SIDE]              = BTN_SIDE,
++    [INPUT_BUTTON_EXTRA]             = BTN_EXTRA,
++};
++
++static const unsigned short axismap_wheel[INPUT_AXIS__MAX] = {
++    [INPUT_AXIS_X]                   = REL_HWHEEL,
++    [INPUT_AXIS_Y]                   = REL_WHEEL,
++};
++
++static const unsigned short axismap_wheel_hi_res[INPUT_AXIS__MAX] = {
++    [INPUT_AXIS_X]                   = REL_HWHEEL_HI_RES,
++    [INPUT_AXIS_Y]                   = REL_WHEEL_HI_RES,
++};
++
+ static const unsigned short axismap_rel[INPUT_AXIS__MAX] = {
+     [INPUT_AXIS_X]                   = REL_X,
+     [INPUT_AXIS_Y]                   = REL_Y,
+@@ -78,6 +99,75 @@
+     virtio_input_add_config(vinput, &ext);
+ }
+ 
++static void virtio_input_send_rel(VirtIOInput *vinput, uint16_t code, int value)
++{
++    virtio_input_event event = {
++        .type  = cpu_to_le16(EV_REL),
++        .code  = cpu_to_le16(code),
++        .value = cpu_to_le32(value),
++    };
++
++    virtio_input_send(vinput, &event);
++}
++
++/*
++ * Linux wants both axes from a high resolution wheel: every step on the high
++ * resolution one, and on the other each whole notch they add up to.
++ */
++static void virtio_input_scroll(VirtIOInputHID *vhid, InputAxis axis, int value)
++{
++    VirtIOInput *vinput = VIRTIO_INPUT(vhid);
++    int *partial = &vhid->wheel_partial[axis];
++    int notches;
++
++    if ((*partial > 0 && value < 0) || (*partial < 0 && value > 0)) {
++        *partial = 0;
++    }
++    *partial += value;
++    notches = *partial / INPUT_EVENT_SCROLL_NOTCH;
++    *partial -= notches * INPUT_EVENT_SCROLL_NOTCH;
++
++    virtio_input_send_rel(vinput, axismap_wheel_hi_res[axis], value);
++    if (notches) {
++        virtio_input_send_rel(vinput, axismap_wheel[axis], notches);
++    }
++}
++
++static bool virtio_input_wheel_button(VirtIOInputHID *vhid, InputButton button,
++                                      bool down)
++{
++    InputAxis axis;
++    int value;
++
++    switch (button) {
++    case INPUT_BUTTON_WHEEL_UP:
++        axis = INPUT_AXIS_Y;
++        value = INPUT_EVENT_SCROLL_NOTCH;
++        break;
++    case INPUT_BUTTON_WHEEL_DOWN:
++        axis = INPUT_AXIS_Y;
++        value = -INPUT_EVENT_SCROLL_NOTCH;
++        break;
++    case INPUT_BUTTON_WHEEL_LEFT:
++        axis = INPUT_AXIS_X;
++        value = -INPUT_EVENT_SCROLL_NOTCH;
++        break;
++    case INPUT_BUTTON_WHEEL_RIGHT:
++        axis = INPUT_AXIS_X;
++        value = INPUT_EVENT_SCROLL_NOTCH;
++        break;
++    default:
++        return false;
++    }
++    if (!vhid->wheel_axis) {
++        return false;
++    }
++    if (down) {
++        virtio_input_scroll(vhid, axis, value);
++    }
++    return true;
++}
++
+ static void virtio_input_handle_event(DeviceState *dev, QemuConsole *src,
+                                       InputEvent *evt)
+ {
+@@ -89,6 +179,7 @@
+     InputMoveEvent *move;
+     InputBtnEvent *btn;
+     InputMultiTouchEvent *mtt;
++    InputScrollEvent *scroll;
+ 
+     switch (evt->type) {
+     case INPUT_EVENT_KIND_KEY:
+@@ -109,15 +200,8 @@
+         break;
+     case INPUT_EVENT_KIND_BTN:
+         btn = evt->u.btn.data;
+-        if (vhid->wheel_axis &&
+-            (btn->button == INPUT_BUTTON_WHEEL_UP ||
+-             btn->button == INPUT_BUTTON_WHEEL_DOWN) &&
+-            btn->down) {
+-            event.type  = cpu_to_le16(EV_REL);
+-            event.code  = cpu_to_le16(REL_WHEEL);
+-            event.value = cpu_to_le32(btn->button == INPUT_BUTTON_WHEEL_UP
+-                                      ? 1 : -1);
+-            virtio_input_send(vinput, &event);
++        if (virtio_input_wheel_button(vhid, btn->button, btn->down)) {
++            break;
+         } else if (keymap_button[btn->button]) {
+             event.type  = cpu_to_le16(EV_KEY);
+             event.code  = cpu_to_le16(keymap_button[btn->button]);
+@@ -163,6 +247,12 @@
+             virtio_input_send(vinput, &event);
+         }
+         break;
++    case INPUT_EVENT_KIND_SCROLL:
++        scroll = evt->u.scroll.data;
++        if (vhid->wheel_axis) {
++            virtio_input_scroll(vhid, scroll->axis, scroll->value);
++        }
++        break;
+     default:
+         /* keep gcc happy */
+         break;
+@@ -323,7 +413,8 @@
+ 
+ static const QemuInputHandler virtio_mouse_handler = {
+     .name  = VIRTIO_ID_NAME_MOUSE,
+-    .mask  = INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_REL,
++    .mask  = INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_REL |
++             INPUT_EVENT_MASK_SCROLL,
+     .event = virtio_input_handle_event,
+     .sync  = virtio_input_handle_sync,
+ };
+@@ -372,8 +463,9 @@
+         .subsel    = EV_REL,
+         .size      = 2,
+         .u.bitmap  = {
+-            (1 << REL_X) | (1 << REL_Y),
+-            (1 << (REL_WHEEL - 8))
++            (1 << REL_X) | (1 << REL_Y) | (1 << REL_HWHEEL),
++            (1 << (REL_WHEEL - 8)) | (1 << (REL_WHEEL_HI_RES - 8)) |
++            (1 << (REL_HWHEEL_HI_RES - 8))
+         },
+     },
+     { /* end of list */ },
+@@ -399,8 +491,8 @@
+     virtio_input_init_config(vinput, vhid->wheel_axis
+                              ? virtio_mouse_config_v2
+                              : virtio_mouse_config_v1);
+-    virtio_input_extend_config(vinput, keymap_button,
+-                               ARRAY_SIZE(keymap_button),
++    virtio_input_extend_config(vinput, keymap_mouse_button,
++                               ARRAY_SIZE(keymap_mouse_button),
+                                VIRTIO_INPUT_CFG_EV_BITS, EV_KEY);
+ }
+ 
+@@ -416,7 +508,8 @@
+ 
+ static const QemuInputHandler virtio_tablet_handler = {
+     .name  = VIRTIO_ID_NAME_TABLET,
+-    .mask  = INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_ABS,
++    .mask  = INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_ABS |
++             INPUT_EVENT_MASK_SCROLL,
+     .event = virtio_input_handle_event,
+     .sync  = virtio_input_handle_sync,
+ };
+@@ -484,8 +577,9 @@
+         .subsel    = EV_REL,
+         .size      = 2,
+         .u.bitmap  = {
+-            0,
+-            (1 << (REL_WHEEL - 8))
++            (1 << REL_HWHEEL),
++            (1 << (REL_WHEEL - 8)) | (1 << (REL_WHEEL_HI_RES - 8)) |
++            (1 << (REL_HWHEEL_HI_RES - 8))
+         },
+     },{
+         .select    = VIRTIO_INPUT_CFG_ABS_INFO,
+@@ -523,8 +617,8 @@
+     virtio_input_init_config(vinput, vhid->wheel_axis
+                              ? virtio_tablet_config_v2
+                              : virtio_tablet_config_v1);
+-    virtio_input_extend_config(vinput, keymap_button,
+-                               ARRAY_SIZE(keymap_button),
++    virtio_input_extend_config(vinput, keymap_mouse_button,
++                               ARRAY_SIZE(keymap_mouse_button),
+                                VIRTIO_INPUT_CFG_EV_BITS, EV_KEY);
+ }
+ 
+diff -ru a/include/hw/virtio/virtio-input.h b/include/hw/virtio/virtio-input.h
+--- a/include/hw/virtio/virtio-input.h	2026-12-20 17:09:39
++++ b/include/hw/virtio/virtio-input.h	2026-12-20 17:11:15
+@@ -90,6 +90,7 @@
+     QemuInputHandlerState             *hs;
+     int                               ledstate;
+     bool                              wheel_axis;
++    int                               wheel_partial[INPUT_AXIS__MAX];
+ };
+ 
+ struct VirtIOInputHost {
+diff -ru a/include/ui/input.h b/include/ui/input.h
+--- a/include/ui/input.h	2026-12-20 17:09:39
++++ b/include/ui/input.h	2026-12-20 17:11:15
+@@ -9,7 +9,11 @@
+ #define INPUT_EVENT_MASK_REL   (1<<INPUT_EVENT_KIND_REL)
+ #define INPUT_EVENT_MASK_ABS   (1<<INPUT_EVENT_KIND_ABS)
+ #define INPUT_EVENT_MASK_MTT   (1<<INPUT_EVENT_KIND_MTT)
++#define INPUT_EVENT_MASK_SCROLL (1<<INPUT_EVENT_KIND_SCROLL)
+ 
++/* InputScrollEvent units in one notch of a wheel */
++#define INPUT_EVENT_SCROLL_NOTCH 120
++
+ #define INPUT_EVENT_ABS_MIN    0x0000
+ #define INPUT_EVENT_ABS_MAX    0x7FFF
+ #define INPUT_EVENT_SLOTS_MIN  0x0
+@@ -66,6 +70,9 @@
+                           int min_in, int max_in);
+ void qemu_input_queue_mtt(QemuConsole *src, InputMultiTouchType type, int slot,
+                           int tracking_id);
++/* Whether the device that takes pointer buttons also takes scroll events. */
++bool qemu_input_has_scroll(QemuConsole *con);
++void qemu_input_queue_scroll(QemuConsole *src, InputAxis axis, int value);
+ void qemu_input_queue_mtt_abs(QemuConsole *src, InputAxis axis, int value,
+                               int min_in, int max_in,
+                               int slot, int tracking_id);
+diff -ru a/qapi/ui.json b/qapi/ui.json
+--- a/qapi/ui.json	2026-12-20 17:09:39
++++ b/qapi/ui.json	2026-12-20 17:11:15
+@@ -1142,6 +1142,22 @@
+               'value'   : 'int' } }
+ 
+ ##
++# @InputScrollEvent:
++#
++# Scroll input event.
++#
++# @axis: Which axis is scrolled.
++#
++# @value: Distance in 1/120 of a wheel notch.  Positive is up for the
++#     y axis and right for the x axis.
++#
++# Since: 10.0
++##
++{ 'struct'  : 'InputScrollEvent',
++  'data'  : { 'axis'    : 'InputAxis',
++              'value'   : 'int' } }
++
++##
+ # @InputMultiTouchEvent:
+ #
+ # MultiTouch input event.
+@@ -1179,10 +1195,12 @@
+ #
+ # @mtt: a multi-touch input event
+ #
++# @scroll: a scroll input event, finer than a wheel button (since 10.0)
++#
+ # Since: 2.0
+ ##
+ { 'enum': 'InputEventKind',
+-  'data': [ 'key', 'btn', 'rel', 'abs', 'mtt' ] }
++  'data': [ 'key', 'btn', 'rel', 'abs', 'mtt', 'scroll' ] }
+ 
+ ##
+ # @InputKeyEventWrapper:
+@@ -1225,6 +1243,16 @@
+   'data': { 'data': 'InputMultiTouchEvent' } }
+ 
+ ##
++# @InputScrollEventWrapper:
++#
++# @data: Scroll input event
++#
++# Since: 10.0
++##
++{ 'struct': 'InputScrollEventWrapper',
++  'data': { 'data': 'InputScrollEvent' } }
++
++##
+ # @InputEvent:
+ #
+ # Input event union.
+@@ -1240,7 +1268,8 @@
+               'btn'     : 'InputBtnEventWrapper',
+               'rel'     : 'InputMoveEventWrapper',
+               'abs'     : 'InputMoveEventWrapper',
+-              'mtt'     : 'InputMultiTouchEventWrapper' } }
++              'mtt'     : 'InputMultiTouchEventWrapper',
++              'scroll'  : 'InputScrollEventWrapper' } }
+ 
+ ##
+ # @input-send-event:
+diff -ru a/replay/replay-input.c b/replay/replay-input.c
+--- a/replay/replay-input.c	2026-12-20 17:09:39
++++ b/replay/replay-input.c	2026-12-20 17:11:15
+@@ -23,6 +23,7 @@
+     InputBtnEvent *btn;
+     InputMoveEvent *move;
+     InputMultiTouchEvent *mtt;
++    InputScrollEvent *scroll;
+     replay_put_dword(evt->type);
+ 
+     switch (evt->type) {
+@@ -67,6 +68,11 @@
+         replay_put_dword(mtt->axis);
+         replay_put_qword(mtt->value);
+         break;
++    case INPUT_EVENT_KIND_SCROLL:
++        scroll = evt->u.scroll.data;
++        replay_put_dword(scroll->axis);
++        replay_put_qword(scroll->value);
++        break;
+     case INPUT_EVENT_KIND__MAX:
+         /* keep gcc happy */
+         break;
+@@ -83,6 +89,7 @@
+     InputMoveEvent rel;
+     InputMoveEvent abs;
+     InputMultiTouchEvent mtt;
++    InputScrollEvent scroll;
+ 
+     evt.type = replay_get_dword();
+     switch (evt.type) {
+@@ -126,6 +133,11 @@
+         evt.u.mtt.data->tracking_id = replay_get_qword();
+         evt.u.mtt.data->axis = (InputAxis)replay_get_dword();
+         evt.u.mtt.data->value = replay_get_qword();
++        break;
++    case INPUT_EVENT_KIND_SCROLL:
++        evt.u.scroll.data = &scroll;
++        evt.u.scroll.data->axis = (InputAxis)replay_get_dword();
++        evt.u.scroll.data->value = replay_get_qword();
+         break;
+     case INPUT_EVENT_KIND__MAX:
+         /* keep gcc happy */
+diff -ru a/ui/cocoa.m b/ui/cocoa.m
+--- a/ui/cocoa.m	2026-12-20 17:10:12
++++ b/ui/cocoa.m	2026-12-20 17:11:15
+@@ -95,6 +95,8 @@
+ static int cursor_hide = 1;
+ static int left_command_key_enabled = 1;
+ static bool swap_opt_cmd;
++/* Guest scroll units (1/120 notch) for each point a trackpad scrolls. */
++static const CGFloat scroll_units_per_point = 1.0;
+ 
+ static bool zoom_interpolation;
+ static NSTextField *pauseLabel;
+@@ -284,6 +286,8 @@
+      */
+     BOOL isMouseGrabbed;
+     BOOL isAbsoluteEnabled;
++    /* What a trackpad scrolled that is not yet a whole guest unit. */
++    CGFloat scrollPartial[INPUT_AXIS__MAX];
+     CFMachPortRef eventsTap;
+     CGColorSpaceRef colorspace;
+     QEMUCursor *cursor;
+@@ -920,6 +924,18 @@
+     });
+ }
+ 
++- (void) queueScroll:(CGFloat)points axis:(InputAxis)axis
++{
++    int value;
++
++    scrollPartial[axis] += points * scroll_units_per_point;
++    value = (int)scrollPartial[axis];
++    if (value) {
++        scrollPartial[axis] -= value;
++        qemu_input_queue_scroll(dcl.con, axis, value);
++    }
++}
++
+ - (bool) handleEventLocked:(NSEvent *)event
+ {
+     /* Return true if we handled the event, false if it should be given to OSX */
+@@ -1137,6 +1153,18 @@
+              * Send wheel events to the guest regardless of window focus.
+              * This is in-line with standard Mac OS X UI behaviour.
+              */
++
++            if ([event hasPreciseScrollingDeltas] &&
++                qemu_input_has_scroll(dcl.con)) {
++                if ([event phase] == NSEventPhaseBegan) {
++                    memset(scrollPartial, 0, sizeof(scrollPartial));
++                }
++                /* Cocoa's x is positive to the left. */
++                [self queueScroll:-[event scrollingDeltaX] axis:INPUT_AXIS_X];
++                [self queueScroll:[event scrollingDeltaY] axis:INPUT_AXIS_Y];
++                qemu_input_event_sync();
++                return true;
++            }
+ 
+             /* Determine if this is a scroll up or scroll down event */
+             if ([event deltaY] != 0) {
+diff -ru a/ui/input.c b/ui/input.c
+--- a/ui/input.c	2026-12-20 17:09:39
++++ b/ui/input.c	2026-12-20 17:11:15
+@@ -182,6 +182,7 @@
+     InputBtnEvent *btn;
+     InputMoveEvent *move;
+     InputMultiTouchEvent *mtt;
++    InputScrollEvent *scroll;
+ 
+     if (src) {
+         idx = qemu_console_get_index(src);
+@@ -225,6 +226,11 @@
+         name = InputAxis_str(mtt->axis);
+         trace_input_event_mtt(idx, name, mtt->value);
+         break;
++    case INPUT_EVENT_KIND_SCROLL:
++        scroll = evt->u.scroll.data;
++        name = InputAxis_str(scroll->axis);
++        trace_input_event_scroll(idx, name, scroll->value);
++        break;
+     case INPUT_EVENT_KIND__MAX:
+         /* keep gcc happy */
+         break;
+@@ -478,6 +484,28 @@
+         return min_out + range_out / 2;
+     }
+     return ((int64_t)value - min_in) * range_out / range_in + min_out;
++}
++
++bool qemu_input_has_scroll(QemuConsole *con)
++{
++    QemuInputHandlerState *s;
++
++    s = qemu_input_find_handler(INPUT_EVENT_MASK_BTN, con);
++    return (s != NULL) && (s->handler->mask & INPUT_EVENT_MASK_SCROLL);
++}
++
++void qemu_input_queue_scroll(QemuConsole *src, InputAxis axis, int value)
++{
++    InputScrollEvent scroll = {
++        .axis = axis,
++        .value = value,
++    };
++    InputEvent evt = {
++        .type = INPUT_EVENT_KIND_SCROLL,
++        .u.scroll.data = &scroll,
++    };
++
++    qemu_input_event_send(src, &evt);
+ }
+ 
+ void qemu_input_queue_rel(QemuConsole *src, InputAxis axis, int value)
+diff -ru a/ui/trace-events b/ui/trace-events
+--- a/ui/trace-events	2026-12-20 17:09:39
++++ b/ui/trace-events	2026-12-20 17:11:15
+@@ -92,6 +92,7 @@
+ input_event_rel(int conidx, const char *axis, int value) "con %d, axis %s, value %d"
+ input_event_abs(int conidx, const char *axis, int value) "con %d, axis %s, value 0x%x"
+ input_event_mtt(int conidx, const char *axis, int value) "con %d, axis %s, value 0x%x"
++input_event_scroll(int conidx, const char *axis, int value) "con %d, axis %s, value %d"
+ input_event_sync(void) ""
+ 
+ # sdl2-input.c

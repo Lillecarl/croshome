@@ -187,6 +187,12 @@ Mesa 26.3.2. domicile is a prebuilt store path copied from shitbox
     an array or 3D texture lands in layer 0.
 15. Full screen: qemu-cocoa-fullscreen.patch. QEMU changed the window's style
     during the transition. Ctrl+Option+F enters and leaves.
+16. Trackpad scrolling: qemu-fine-scroll.patch. QEMU has a `scroll` input event
+    in 1/120 notch, also over QMP. It reaches the guest through virtio-tablet,
+    not usb-tablet. One trackpad point moves a page in domicile by one pixel.
+    Firefox moves about 1.9 vertically: it doubles a mouse wheel
+    (mousewheel.system_scroll_override). virtio-tablet must not offer
+    BTN_TOUCH: domicile then takes it for a touchscreen.
 
 How to debug an app like Firefox here: record with
 `apitrace trace --api=egl`, replay with `eglretrace --headless` on an Xwayland
@@ -206,7 +212,8 @@ Open:
   built 2026-12-15, is in ~/.local/state/macdesk/svelte-bundle on the MacBook.
   Manganese stays until full screen is settled: it can power off from its GUI.
 - Not tried by hand: Cmd+Tab and Cmd+Space capture, which needs Accessibility.
-- Scrolling: cocoa.m sends wheel clicks, not trackpad deltas.
+- Scrolling was tested with synthetic precise events, not with fingers. The
+  guest sees a wheel, so it gets no finger-lift and no pinch.
 - es2gears under niri fell from 120 to about 20 FPS within 15 s, on virgl and
   zink, at two window sizes. Not reproduced in domicile. Cause unknown.
 - `domicile screenshot` writes a blank white image.
