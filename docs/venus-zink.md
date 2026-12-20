@@ -210,6 +210,22 @@ Mesa 26.3.2. domicile is a prebuilt store path copied from shitbox
     | Firefox's first window | 145 s | 4.6 s |
     | read libxul.so, 249 MB | 5.4 s | 0.08 s |
     | `ls -f /nix/store` | 57 s | 0.17 s |
+19. Blue boxes in domicile (2026-12-20): a box with a border and rounded
+    corners came up as a blue box in about one desktop session in four. The
+    cause was a stale program binary. Chromium keeps program binaries on disk
+    and loads them at start, at a time that varies. Mesa accepts a binary when
+    the guest Mesa build and the Vulkan pipelineCacheUUID match. MoltenVK
+    hashes its source revision into that UUID, and our patches do not change
+    the revision. So a binary that Chromium stored under an older host build
+    still loaded. Now the revision is a hash of MoltenVK's output path, which
+    changes with every patch and input. Measured:
+    - Engine shader caches emptied before each session: 0 of 8 blue, against
+      7 of 13 before.
+    - A binary saved under the old host: link status 1 there, 0 under the new
+      one.
+    - New host: 0 blue in 6 sessions with page and menu open.
+    Not found: which host change made the old binaries wrong. gltest's program
+    binary round trip passes on the same build.
 
 How to debug an app like Firefox here: record with
 `apitrace trace --api=egl`, replay with `eglretrace --headless` on an Xwayland
@@ -232,26 +248,7 @@ Open:
   /.vol/<device>/<inode>: libkrun does.
 - An app run over ssh needs MESA_LOADER_DRIVER_OVERRIDE=zink, or it is the
   virgl client above and ends the session.
-- domicile paints a box blue when it has a 1px border, rounded corners and
-  `overflow: auto` together, such as the bar's panels and power menu. The
-  box's fill is not drawn at all: what lies behind shows through, under a blue
-  ring as wide as the radius, the shape of Skia's rounded-rectangle geometry.
-  Measured 2026-12-20:
-  - It is a property of one desktop session: about one restart of greetd in
-    four comes up blue, and stays blue until the next. Host CPU load at start
-    makes it likelier. Firefox or other apps are not needed.
-  - Still with ZINK_DEBUG=nobgc (2 of 10) and noopt. Metal API and shader
-    validation (MTL_SHADER_VALIDATION=1) report nothing, and the host logs no
-    error.
-  - Not the cause: MoltenVK's shader cache confusing vertex layouts, or a
-    pipeline used for strips and lists (gltest has steps for both).
-  - lavapipe cannot test it: zink on it cannot export a scanout buffer, and
-    the desk stays dark. Killing the engine's GPU process leaves the desk
-    black for good.
-  - Reproducer: boot `macdesk --window`, then per try restart greetd, open a
-    page with the box, open the power menu, and count pure-blue pixels.
-  Next: record the GPU process's Vulkan stream in a blue session and in a
-  good one, and compare.
+- Killing the engine's GPU process leaves the desk black for good.
 - Not tried by hand: Cmd+Tab and Cmd+Space capture, which needs Accessibility.
 - Scrolling was tested with synthetic precise events, not with fingers. The
   guest sees a wheel, so it gets no finger-lift and no pinch.

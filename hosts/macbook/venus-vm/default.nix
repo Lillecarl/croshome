@@ -114,7 +114,7 @@ let
       # private properties on MTLMeshRenderPipelineDescriptor, which lacks them.
       enablePrivateAPIUsage = false;
     }).overrideAttrs
-      (old: {
+      (finalAttrs: old: {
         version = "1.4.2-utm";
         src = pkgs.fetchFromGitHub {
           owner = "utmapp";
@@ -140,9 +140,15 @@ let
           ./moltenvk-mesh-fans.patch
         ];
         # nixpkgs renames the SPIRV-Cross namespace; the fork spells it once.
+        # pipelineCacheUUID hashes the source revision, which these patches
+        # leave alone, so guest Mesa accepted program binaries that Chromium
+        # stored under an older build, and drew rounded borders as blue
+        # boxes. The output path changes with every patch and input.
         postPatch = old.postPatch + ''
           substituteInPlace MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm \
             --replace-fail "MVK_spirv_cross::" "spirv_cross::"
+          substituteInPlace Scripts/gen_moltenvk_rev_hdr.sh \
+            --replace-fail 'MVK_GIT_REV=${finalAttrs.src.rev}' 'MVK_GIT_REV=$(printf %s "$out" | sha256sum | cut -c1-40)'
         '';
       });
 
