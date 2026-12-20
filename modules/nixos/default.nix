@@ -6,6 +6,7 @@
     ./ai-reboot.nix
     ./ai-rebuild.nix
     ./boot-guard.nix
+    ./initrd-networkd-state.nix
     ./initrd-wifi.nix
     ./initrd-wireguard.nix
     ./backbone.nix

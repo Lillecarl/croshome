@@ -139,6 +139,7 @@ in
         };
       };
     };
+    dropNetworkdState.enable = true;
     network = {
       enable = true;
       # Stage 2 is NetworkManager; hand it a clean interface.
