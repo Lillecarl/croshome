@@ -170,6 +170,30 @@ Mesa 26.3.2. domicile is a prebuilt store path copied from shitbox
     floats and instanced attributes per vertex. Fix:
     {moltenvk,spirv-cross}-mesh-vertex-formats.patch. MVKFormatType is the
     type a shader sees, not the stored one.
+14. Firefox blank on zink, six causes, all on the mesh path. Fixes are the
+    spirv-cross-* and moltenvk-mesh-* patches of the same name:
+    - base-instance: every WebRender draw has a first instance.
+    - reserve-sampler: Mesa's blit shader names a variable `sampler`.
+    - draw-info-slot: fixed buffer slot 20 collided at eight vertex buffers.
+    - fans: MoltenVK turns a fan into an indirect draw, which the path drops.
+      Mesa's blits are fans.
+    - mask-layer: the vertex half wrote gl_Layer into the payload, the geometry
+      half's struct lacks it. Mesa uploads a texture from a buffer (PBO) that
+      way, so every such upload was lost.
+    - lines: the topology was never passed on.
+    Now 68 of 68 in gltest; Firefox's recording matches llvmpipe in 304 of 306
+    frames, and the other two are its first, where zink is ahead.
+    Limit: a layer set by a vertex shader is dropped, so a buffer upload into
+    an array or 3D texture lands in layer 0.
+15. Full screen: qemu-cocoa-fullscreen.patch. QEMU changed the window's style
+    during the transition. Ctrl+Option+F enters and leaves.
+
+How to debug an app like Firefox here: record with
+`apitrace trace --api=egl`, replay with `eglretrace --headless` on an Xwayland
+started with MESA_LOADER_DRIVER_OVERRIDE=zink (on Xvfb zink falls back to
+llvmpipe), compare with LIBGL_ALWAYS_SOFTWARE=1 on Xvfb. Host reasons:
+MVK_CONFIG_LOG_LEVEL=3, and MVK_CONFIG_SHADER_DUMP_DIR for the MSL. A shader
+the host rejects shows in the guest only as "vkCreateGraphicsPipelines failed".
 
 Frame rate, es2gears on zink in domicile: 120 FPS for 25 s, then 97-100.
 
@@ -178,9 +202,11 @@ Open:
 - A virgl client under a zink compositor kills the compositor. Host: "failed to
   import resource: invalid res_id N". Seen twice, both times as Firefox started
   with MESA_LOADER_DRIVER_OVERRIDE unset.
-- Firefox on zink in domicile shows a blank, see-through page.
-  gfx.webrender.software=true works. Not the cause: partial present, the
-  compositor prefs, widget.dmabuf, or anything gltest covers.
+- The session runs the manganese shell. domicile-svelte is wanted: its bundle,
+  built 2026-12-15, is in ~/.local/state/macdesk/svelte-bundle on the MacBook.
+  Manganese stays until full screen is settled: it can power off from its GUI.
+- Not tried by hand: Cmd+Tab and Cmd+Space capture, which needs Accessibility.
+- Scrolling: cocoa.m sends wheel clicks, not trackpad deltas.
 - es2gears under niri fell from 120 to about 20 FPS within 15 s, on virgl and
   zink, at two window sizes. Not reproduced in domicile. Cause unknown.
 - `domicile screenshot` writes a blank white image.
