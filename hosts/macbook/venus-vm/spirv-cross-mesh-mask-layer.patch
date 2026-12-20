@@ -1,0 +1,28 @@
+diff -ru prev/spirv_msl.cpp b/spirv_msl.cpp
+--- prev/spirv_msl.cpp	2026-12-20 17:02:33
++++ b/spirv_msl.cpp	2026-12-20 17:02:19
+@@ -2390,6 +2390,14 @@
+ 	if (execution.model == ExecutionModelGeometry)
+ 		msl_options.for_mesh_pipeline = true;
+ 
++	// A geometry shader has no input for these, so its payload struct lacks
++	// them. Written by the vertex half, they shift every vertex but the first.
++	if (msl_options.for_mesh_pipeline && execution.model == ExecutionModelVertex)
++	{
++		mask_stage_output_by_builtin(BuiltInLayer);
++		mask_stage_output_by_builtin(BuiltInViewportIndex);
++	}
++
+ 	if (msl_options.for_mesh_pipeline)
+ 	{
+ 		ir.for_each_typed_id<SPIRFunction>([&](uint32_t func_id, SPIRFunction &func) {
+@@ -4718,6 +4726,9 @@
+ 	{
+ 		// If we ignore an output, we must still emit it, since it might be used by app.
+ 		// Instead, just emit it as early declaration.
++		// Expressions name a builtin, not the variable, so the local must match.
++		if (is_builtin)
++			set_name(var.self, builtin_to_glsl(builtin, StorageClassFunction));
+ 		emit_local_masked_variable(var, meta.strip_array);
+ 		return;
+ 	}

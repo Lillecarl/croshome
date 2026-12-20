@@ -96,6 +96,9 @@ let
       # With its MoltenVK half: a triangle fan became an indirect draw, which
       # the mesh path drops. Mesa's blits are fans.
       ./spirv-cross-mesh-fans.patch
+      # Mesa uploads a texture from a buffer with a draw that sets the layer.
+      # The two mesh halves disagreed on its place, and the upload was lost.
+      ./spirv-cross-mesh-mask-layer.patch
     ];
   };
 

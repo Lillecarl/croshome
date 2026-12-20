@@ -7,6 +7,7 @@
 #include <GLES2/gl2ext.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define W 64
 
@@ -282,6 +283,89 @@ static void many_vertex_buffers(void)
    glDeleteBuffers(8, buf);
 }
 
+/* Uploads a 4x4 block into the middle of a 64x64 texture out of a buffer, as
+ * Firefox does for every texture: one long-lived mapping, flushed in pieces.
+ * The last texel of the block is green, everything else red. */
+static void buffer_uploads(void)
+{
+   static const struct {
+      const char *name;
+      GLenum internal, format, type;
+      int texel;
+      unsigned char red[16], green[16];
+   } fmt[] = {
+      {"rgba8", GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, 4, {255, 0, 0, 255}, {0, 255, 0, 255}},
+      {"bgra8", GL_BGRA8_EXT, GL_BGRA_EXT, GL_UNSIGNED_BYTE, 4, {0, 0, 255, 255}, {0, 255, 0, 255}},
+      {"rgba32f", GL_RGBA32F, GL_RGBA, GL_FLOAT, 16, {0, 0, 0x80, 0x3f}, {0, 0, 0, 0, 0, 0, 0x80, 0x3f}},
+      {"rgba32i", GL_RGBA32I, GL_RGBA_INTEGER, GL_INT, 16, {1}, {0, 0, 0, 0, 1}},
+   };
+   static const char *modes[] = {"buffer", "buffer, row length", "persistent mapping"};
+   PFNGLBUFFERSTORAGEEXTPROC buffer_storage = (void *)eglGetProcAddress("glBufferStorageEXT");
+   enum { OFFSET = 4096, ROW = 8 };
+
+   for (unsigned f = 0; f < sizeof(fmt) / sizeof(fmt[0]); f++) {
+      for (int mode = 0; mode < 3; mode++) {
+         char name[64], fs[512];
+         unsigned char *map;
+         GLuint tex, buf, vbo;
+         int row = mode ? ROW : 4, is_int = fmt[f].type == GL_INT;
+         GLsizeiptr bytes = (GLsizeiptr)row * 4 * fmt[f].texel, size = OFFSET + bytes;
+         snprintf(name, sizeof(name), "upload %s, %s", fmt[f].name, modes[mode]);
+         /* Not a NULL check: libglvnd returns a stub for any name. */
+         if (mode == 2 && !strstr((const char *)glGetString(GL_EXTENSIONS), "GL_EXT_buffer_storage")) {
+            printf("SKIP %s: no GL_EXT_buffer_storage\n", name);
+            continue;
+         }
+         glActiveTexture(GL_TEXTURE0);
+         glGenTextures(1, &tex);
+         glBindTexture(GL_TEXTURE_2D, tex);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+         glTexStorage2D(GL_TEXTURE_2D, 1, fmt[f].internal, 64, 64);
+         glGenBuffers(1, &buf);
+         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buf);
+         if (mode == 2) {
+            buffer_storage(GL_PIXEL_UNPACK_BUFFER, size, NULL, GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT);
+            map = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, size,
+                                   GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT_EXT | GL_MAP_FLUSH_EXPLICIT_BIT);
+         } else {
+            glBufferData(GL_PIXEL_UNPACK_BUFFER, size, NULL, GL_STREAM_DRAW);
+            map = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, size, GL_MAP_WRITE_BIT);
+         }
+         for (int i = 0; i < row * 4; i++)
+            for (int b = 0; b < fmt[f].texel; b++)
+               map[OFFSET + i * fmt[f].texel + b] = i == 3 * row + 3 ? fmt[f].green[b] : fmt[f].red[b];
+         if (mode == 2)
+            glFlushMappedBufferRange(GL_PIXEL_UNPACK_BUFFER, OFFSET, bytes);
+         else
+            glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+         glPixelStorei(GL_UNPACK_ROW_LENGTH, row);
+         glTexSubImage2D(GL_TEXTURE_2D, 0, 20, 30, 4, 4, fmt[f].format, fmt[f].type, (void *)OFFSET);
+         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+
+         snprintf(fs, sizeof(fs),
+                  "#version 300 es\nprecision highp float;\nuniform highp %ssampler2D t;\nout vec4 o;\n"
+                  "void main() { o = vec4(vec3(texelFetch(t, ivec2(23, 33), 0).rgb), 1.0); }\n", is_int ? "i" : "");
+         GLuint p = program("#version 300 es\nin vec4 pos;\nvoid main() { gl_Position = pos; }\n", fs);
+         glUniform1i(glGetUniformLocation(p, "t"), 0);
+         glGenBuffers(1, &vbo);
+         glBindBuffer(GL_ARRAY_BUFFER, vbo);
+         glBufferData(GL_ARRAY_BUFFER, sizeof(tri), tri, GL_STATIC_DRAW);
+         glEnableVertexAttribArray(0);
+         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+         clear_red();
+         glDrawArrays(GL_TRIANGLES, 0, 3);
+         check(name, 0, 255, 0);
+         if (mode == 2)
+            glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+         glDeleteBuffers(1, &buf);
+         glDeleteBuffers(1, &vbo);
+         glDeleteTextures(1, &tex);
+      }
+   }
+}
+
 /* Only the fan's second triangle covers the pixel that check reads. The first
  * vertex is a decoy, so the fan starts at an offset. */
 static void fans(void)
@@ -524,6 +608,7 @@ int main(void)
    blits();
    many_vertex_buffers();
    fans();
+   buffer_uploads();
    lines();
 
    return 0;
