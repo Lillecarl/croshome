@@ -8,6 +8,7 @@ in
     ./backbone.nix
     ./healthcheck.nix
     ./touchpad.nix
+    ./voice-call-ucm.nix
     ./waydroid-camera.nix
     ./waydroid-nfc.nix
   ];

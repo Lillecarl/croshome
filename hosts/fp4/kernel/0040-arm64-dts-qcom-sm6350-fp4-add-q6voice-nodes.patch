@@ -1,0 +1,99 @@
+From: Claude Opus 5.5
+Subject: [PATCH] arm64: dts: qcom: sm6350/fp4: add q6voice nodes and the VoiceMMode1 link
+
+The q6mvm/q6cvs/q6cvp APR services as kodiak.dtsi declares them, and
+the FP4 VoiceMMode1 front end that q6voiced opens during a call.
+---
+--- a/arch/arm64/boot/dts/qcom/sm6350.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm6350.dtsi
+@@ -1418,6 +1418,34 @@
+ 							#sound-dai-cells = <0>;
+ 						};
+ 					};
++
++					q6mvm: service@9 {
++						compatible = "qcom,q6mvm";
++						reg = <APR_SVC_ADSP_MVM>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++						status = "disabled";
++
++						q6voicedai: dais {
++							compatible = "qcom,q6voice-dais";
++							#address-cells = <1>;
++							#size-cells = <0>;
++							#sound-dai-cells = <1>;
++						};
++					};
++
++					q6cvs: service@a {
++						compatible = "qcom,q6cvs";
++						reg = <APR_SVC_ADSP_CVS>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++						status = "disabled";
++					};
++
++					q6cvp: service@b {
++						compatible = "qcom,q6cvp";
++						reg = <APR_SVC_ADSP_CVP>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++						status = "disabled";
++					};
+ 				};
+ 
+ 				fastrpc {
+--- a/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
++++ b/arch/arm64/boot/dts/qcom/sm7225-fairphone-fp4.dts
+@@ -21,6 +21,7 @@
+ #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+ #include <dt-bindings/sound/qcom,q6asm.h>
++#include <dt-bindings/sound/qcom,q6voice.h>
+ #include <dt-bindings/usb/pd.h>
+ #include "sm7225.dtsi"
+ #include "pm6150l.dtsi"
+@@ -1526,6 +1527,25 @@
+ 	};
+ };
+ 
++/* Call audio: the modem's voice stream, routed by the ADSP to the codecs. */
++&q6cvp {
++	status = "okay";
++};
++
++&q6cvs {
++	status = "okay";
++};
++
++&q6mvm {
++	status = "okay";
++};
++
++&q6voicedai {
++	dai@1 {
++		reg = <VOICEMMODE1>;
++	};
++};
++
+ &sound {
+ 	compatible = "fairphone,fp4-sndcard";
+ 	model = "Fairphone 4";
+@@ -1579,6 +1599,19 @@
+ 		};
+ 	};
+ 
++	/*
++	 * Call audio. q6voiced opens this PCM while a call runs; downlink goes
++	 * to QUIN_MI2S_RX (the aw882xx earpiece and speaker), uplink comes
++	 * from TX_CODEC_DMA_TX_3 (the wcd938x microphones).
++	 */
++	voicemmode1-dai-link {
++		link-name = "VoiceMMode1";
++
++		cpu {
++			sound-dai = <&q6voicedai VOICEMMODE1>;
++		};
++	};
++
+ 
+ 
+ 	usb-dai-link {
