@@ -87,6 +87,15 @@ let
       ./spirv-cross-mesh-wrapper.patch
       ./spirv-cross-mesh-base-vertex.patch
       ./spirv-cross-mesh-vertex-formats.patch
+      # With its MoltenVK half: the mesh path ignored a draw's first
+      # instance. Every draw Firefox makes has one.
+      ./spirv-cross-mesh-base-instance.patch
+      # Mesa's blit shader names a variable `sampler`, a type in Metal, which
+      # then rejects the shader. Firefox's whole page went through it.
+      ./spirv-cross-reserve-sampler.patch
+      # With its MoltenVK half: a triangle fan became an indirect draw, which
+      # the mesh path drops. Mesa's blits are fans.
+      ./spirv-cross-mesh-fans.patch
     ];
   };
 
@@ -117,6 +126,10 @@ let
           ./moltenvk-depth-no-host-transfer.patch
           ./moltenvk-mesh-base-vertex.patch
           ./moltenvk-mesh-vertex-formats.patch
+          ./moltenvk-mesh-base-instance.patch
+          ./moltenvk-mesh-lines.patch
+          ./moltenvk-mesh-draw-info-slot.patch
+          ./moltenvk-mesh-fans.patch
         ];
         # nixpkgs renames the SPIRV-Cross namespace; the fork spells it once.
         postPatch = old.postPatch + ''

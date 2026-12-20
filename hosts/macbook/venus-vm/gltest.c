@@ -142,6 +142,9 @@ static void vertex_formats(void)
    format_step("ubyte4 norm, divisor 1", GL_UNSIGNED_BYTE, GL_TRUE, 4, u8, 4, "flat", 1);
 }
 
+/* When set, webrender_step draws one instance, starting at this one. */
+static GLuint base_instance;
+
 /* Draws the covering triangle with the given shaders. Attribute 1, when the
  * vertex shader has one, is an ivec4 per instance; the second of two instances
  * must read {0, 1, 0, 1}. */
@@ -181,7 +184,13 @@ static void webrender_step(const char *name, const char *vs_body, const char *io
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buf[2]);
    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(idx), idx, GL_STATIC_DRAW);
    clear_red();
-   if (indexed)
+   PFNGLDRAWELEMENTSINSTANCEDBASEINSTANCEEXTPROC draw_base =
+      (void *)eglGetProcAddress("glDrawElementsInstancedBaseInstanceEXT");
+   if (base_instance && !draw_base)
+      printf("SKIP %s: no GL_EXT_base_instance\n", name);
+   else if (base_instance)
+      draw_base(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, 0, 1, base_instance);
+   else if (indexed)
       glDrawElementsInstanced(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, 0, 2);
    else
       glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 2);
@@ -190,6 +199,134 @@ static void webrender_step(const char *name, const char *vs_body, const char *io
    glDisableVertexAttribArray(1);
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
    glDeleteBuffers(3, buf);
+}
+
+/* Blits a 1x1 green texture over the whole target. Vulkan does the plain ones;
+ * for the rest Mesa draws with a shader of its own, which samples through a
+ * variable it names `sampler`, a type name in Metal. */
+static void blits(void)
+{
+   static const struct {
+      const char *name;
+      GLenum internal, format;
+   } src[] = {
+      {"rgba8", GL_RGBA8, GL_RGBA},
+      {"bgra8", GL_BGRA8_EXT, GL_BGRA_EXT},
+      {"rgb8", GL_RGB8, GL_RGB},
+      {"srgb8", GL_SRGB8_ALPHA8, GL_RGBA},
+   };
+   static const GLubyte green[] = {0, 255, 0, 255};
+   GLint draw;
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+   glActiveTexture(GL_TEXTURE0);
+   for (unsigned i = 0; i < sizeof(src) / sizeof(src[0]); i++) {
+      for (int mode = 0; mode < 3; mode++) {
+         static const char *modes[] = {"plain", "scissored", "mirrored"};
+         char name[64];
+         GLuint tex, fbo;
+         snprintf(name, sizeof(name), "blit %s, %s", src[i].name, modes[mode]);
+         glGenTextures(1, &tex);
+         glBindTexture(GL_TEXTURE_2D, tex);
+         glTexStorage2D(GL_TEXTURE_2D, 1, src[i].internal, 1, 1);
+         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, src[i].format, GL_UNSIGNED_BYTE, green);
+         glGenFramebuffers(1, &fbo);
+         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+         glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+         clear_red();
+         if (mode == 1) {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(W / 4, W / 4, W / 2, W / 2);
+         }
+         glBlitFramebuffer(0, 0, 1, 1, 0, mode == 2 ? W : 0, W, mode == 2 ? 0 : W, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+         glDisable(GL_SCISSOR_TEST);
+         glBindFramebuffer(GL_FRAMEBUFFER, draw);
+         check(name, 0, 255, 0);
+         glDeleteFramebuffers(1, &fbo);
+         glDeleteTextures(1, &tex);
+      }
+   }
+}
+
+/* Eight vertex buffers and a uniform array: the host's own buffers must move
+ * out of their way. */
+static void many_vertex_buffers(void)
+{
+   static const GLfloat part[] = {0, 1.0f / 7, 0, 1, 0, 1.0f / 7, 0, 1, 0, 1.0f / 7, 0, 1};
+   static const GLfloat tint[] = {1, 0, 0, 1, 1, 1, 1, 1};
+   GLuint buf[8];
+   GLuint p = program("#version 300 es\nprecision highp float;\n"
+                      "layout(location=0) in vec4 pos;\n"
+                      "layout(location=1) in vec4 a1;\nlayout(location=2) in vec4 a2;\n"
+                      "layout(location=3) in vec4 a3;\nlayout(location=4) in vec4 a4;\n"
+                      "layout(location=5) in vec4 a5;\nlayout(location=6) in vec4 a6;\n"
+                      "layout(location=7) in vec4 a7;\n"
+                      "uniform vec4 tint[2];\nuniform int which;\nout vec4 c;\n"
+                      "void main() { gl_Position = pos;\n"
+                      "c = (a1 + a2 + a3 + a4 + a5 + a6 + a7) * tint[which]; }\n",
+                      "#version 300 es\nprecision highp float;\nin vec4 c;\nout vec4 o;\n"
+                      "void main() { o = vec4(c.rgb, 1.0); }\n");
+   glUniform4fv(glGetUniformLocation(p, "tint"), 2, tint);
+   glUniform1i(glGetUniformLocation(p, "which"), 1);
+   glGenBuffers(8, buf);
+   for (int i = 0; i < 8; i++) {
+      glBindBuffer(GL_ARRAY_BUFFER, buf[i]);
+      glBufferData(GL_ARRAY_BUFFER, sizeof(tri), i ? part : tri, GL_STATIC_DRAW);
+      glEnableVertexAttribArray(i);
+      glVertexAttribPointer(i, 4, GL_FLOAT, GL_FALSE, 0, 0);
+   }
+   clear_red();
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+   check("8 vertex buffers", 0, 255, 0);
+   for (int i = 1; i < 8; i++)
+      glDisableVertexAttribArray(i);
+   glDeleteBuffers(8, buf);
+}
+
+/* Only the fan's second triangle covers the pixel that check reads. The first
+ * vertex is a decoy, so the fan starts at an offset. */
+static void fans(void)
+{
+   static const GLfloat v[] = {
+      9, 9, 0.5f, 1, -1, -1, 0.5f, 1, 1, -1, 0.5f, 1, 1, -0.5f, 0.5f, 1, -1, 1, 0.5f, 1,
+   };
+   static const GLushort idx[] = {1, 2, 3, 4};
+   GLuint vbo;
+   program(vs_const, fs_green);
+   glGenBuffers(1, &vbo);
+   glBindBuffer(GL_ARRAY_BUFFER, vbo);
+   glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW);
+   glEnableVertexAttribArray(0);
+   glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+   glEnable(GL_CULL_FACE);
+   clear_red();
+   glDrawArrays(GL_TRIANGLE_FAN, 1, 4);
+   check("fan, culled", 0, 255, 0);
+   clear_red();
+   glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_SHORT, idx);
+   check("indexed fan, culled", 0, 255, 0);
+   glDisable(GL_CULL_FACE);
+   glDeleteBuffers(1, &vbo);
+}
+
+/* Horizontal lines through the pixel that check reads. */
+static void lines(void)
+{
+   static const GLfloat y = 1.0f / W;
+   const GLfloat v[] = {-1, y, 0.5f, 1, 1, y, 0.5f, 1};
+   GLuint vbo;
+   program(vs_const, fs_green);
+   glGenBuffers(1, &vbo);
+   glBindBuffer(GL_ARRAY_BUFFER, vbo);
+   glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW);
+   glEnableVertexAttribArray(0);
+   glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+   clear_red();
+   glDrawArrays(GL_LINES, 0, 2);
+   check("lines", 0, 255, 0);
+   clear_red();
+   glDrawArrays(GL_LINE_STRIP, 0, 2);
+   check("line strip", 0, 255, 0);
+   glDeleteBuffers(1, &vbo);
 }
 
 /* What Firefox's WebRender leans on. */
@@ -220,6 +357,12 @@ static void webrender(void)
    webrender_step("texelFetch float in vs", "c = texelFetch(ftex, ivec2(data.y, 0), 0);", "smooth", pass, 1);
    webrender_step("texelFetch int in vs", "c = vec4(texelFetch(itex, ivec2(data.y, 0), 0));", "smooth", pass, 1);
    webrender_step("texelFetch in fs", "c = d;", "flat", "o = texelFetch(ftex, ivec2(int(c.y), 0), 0);", 1);
+
+   /* Firefox starts every instanced draw at an offset into one buffer. */
+   base_instance = 1;
+   webrender_step("base instance", "c = d;", "flat", pass, 1);
+   webrender_step("base instance, gl_InstanceID", "c = d * float(1 - gl_InstanceID);", "flat", pass, 1);
+   base_instance = 0;
 
    glEnable(GL_BLEND);
    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -378,6 +521,10 @@ int main(void)
    /* Last: they leave their own program and attributes bound. */
    vertex_formats();
    webrender();
+   blits();
+   many_vertex_buffers();
+   fans();
+   lines();
 
    return 0;
 }

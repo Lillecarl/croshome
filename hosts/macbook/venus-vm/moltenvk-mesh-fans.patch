@@ -1,0 +1,53 @@
+diff -ru prev/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
+--- prev/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm	2026-12-20 16:49:57
++++ b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm	2026-12-20 16:49:58
+@@ -164,6 +164,7 @@
+ 	int32_t indexed;
+ 	int32_t indexSize;
+ 	uint64_t indexBuffer;
++	/* 0: a list, 1: a strip, 2: a triangle fan. */
+ 	uint8_t topoStrip;
+ 	/* firstVertex, or vertexOffset when indexed. SPIRV-Cross's mesh wrapper
+ 	 * declares the same struct; keep the two in step. */
+@@ -243,7 +244,9 @@
+ 	auto& dvcLimits = cmdEncoder->getDeviceProperties().limits;
+ 
+ 	// Metal doesn't support triangle fans, so encode it as triangles via an indexed indirect triangles command instead.
+-	if (pipeline->getVkPrimitiveTopology() == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN) {
++	// A mesh pipeline assembles its own triangles and takes the fan as it is.
++	bool isFan = pipeline->getVkPrimitiveTopology() == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;
++	if (isFan && !pipeline->isGeometryPipeline()) {
+ 		encodeIndexedIndirect(cmdEncoder);
+ 		return;
+ 	}
+@@ -384,6 +387,9 @@
+ 					} else if (primitiveType == MTLPrimitiveTypeLineStrip) {
+ 						threadCount = _vertexCount - 1;
+ 						drawInfo.topoStrip = true;
++					} else if (isFan) {
++						threadCount = _vertexCount - 2;
++						drawInfo.topoStrip = 2;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangle) {
+ 						threadCount = _vertexCount / 3;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangleStrip) {
+@@ -485,7 +491,9 @@
+ 	auto& dvcLimits = cmdEncoder->getDeviceProperties().limits;
+ 
+ 	// Metal doesn't support triangle fans, so encode it as triangles via an indexed indirect triangles command instead.
+-	if (pipeline->getVkPrimitiveTopology() == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN) {
++	// A mesh pipeline assembles its own triangles and takes the fan as it is.
++	bool isFan = pipeline->getVkPrimitiveTopology() == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;
++	if (isFan && !pipeline->isGeometryPipeline()) {
+ 		encodeIndexedIndirect(cmdEncoder);
+ 		return;
+ 	}
+@@ -672,6 +680,9 @@
+ 					} else if (primitiveType == MTLPrimitiveTypeLineStrip) {
+ 						drawInfo.topoStrip = true;
+ 						threadCount = _indexCount - 1;
++					} else if (isFan) {
++						threadCount = _indexCount - 2;
++						drawInfo.topoStrip = 2;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangle) {
+ 						threadCount = _indexCount / 3;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangleStrip) {

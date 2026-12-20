@@ -1,0 +1,21 @@
+diff -ru prev2/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+--- prev2/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm	2026-12-20 16:46:34
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm	2026-12-20 16:46:34
+@@ -1755,6 +1755,7 @@
+ 	shaderConfig.options.mslOptions.capture_output_to_buffer = false;
+ 	shaderConfig.options.mslOptions.disable_rasterization = !_isRasterizing;
+ 	shaderConfig.options.mslOptions.for_mesh_pipeline = true;
++	shaderConfig.options.mslOptions.draw_info_index = _meshDrawInfoBufferIndex;
+ 	shaderConfig.options.mslOptions.msl_version = getPhysicalDevice()->getMetalFeatures()->mslVersion;
+ 	shaderConfig.options.shouldFlipVertexY = false;
+ 	// Apply per-stage robustness settings
+@@ -2402,6 +2403,9 @@
+ 				// view range buffer as for the tessellation index buffer.
+ 				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::ViewRange] = extra;
+ 				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::Index]     = extra;
++				// A fixed slot collides with the ones above once a mesh pipeline has
++				// enough vertex buffers.
++				_meshDrawInfoBufferIndex = getImplicitBufferIndex(stage, 5);
+ 				break;
+ 			case kMVKShaderStageFragment:
+ 				_stageResources[stage].implicitBuffers.ids[MVKImplicitBuffer::ViewRange] = extra;

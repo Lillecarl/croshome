@@ -1,0 +1,14 @@
+diff -ru prev/spirv_msl.cpp b/spirv_msl.cpp
+--- prev/spirv_msl.cpp	2026-12-20 16:49:56
++++ b/spirv_msl.cpp	2026-12-20 16:49:58
+@@ -2044,7 +2044,9 @@
+ 		statement("uint vertexIndex;");
+ 		// Vulkan orders odd triangles of a strip i, i+2, i+1 so they keep
+ 		// the strip's winding; i, i+1, i+2 flips them and culling drops them.
+-		statement("int k = (drawInfo->topoStrip && vertexCount == 3 && (positionInGrid.x & 1) && i > 0) ? 3 - i : i;");
++		statement("int k = (drawInfo->topoStrip == 1 && vertexCount == 3 && (positionInGrid.x & 1) && i > 0) ? 3 - i : i;");
++		// Triangle p of a fan is p+1, p+2, 0.
++		statement("if (drawInfo->topoStrip == 2) k = i == 2 ? -startingIndex : i + 1;");
+ 
+ 		statement("if (drawInfo->indexed)");
+ 		begin_scope();

@@ -1,0 +1,11 @@
+diff -ru prev/spirv_msl.cpp b/spirv_msl.cpp
+--- prev/spirv_msl.cpp	2026-12-20 16:44:56
++++ b/spirv_msl.cpp	2026-12-20 16:44:57
+@@ -18130,6 +18130,7 @@
+ 		"compute",
+ 		"constant",
+ 		"device",
++		"sampler",
+ 		"bias",
+ 		"level",
+ 		"gradient2d",

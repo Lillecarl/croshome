@@ -1,0 +1,45 @@
+diff -ru prev/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
+--- prev/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm	2026-12-20 16:32:06
++++ b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm	2026-12-20 16:32:54
+@@ -168,6 +168,7 @@
+ 	/* firstVertex, or vertexOffset when indexed. SPIRV-Cross's mesh wrapper
+ 	 * declares the same struct; keep the two in step. */
+ 	int32_t baseVertex;
++	int32_t baseInstance;
+ };
+ 
+ #pragma mark -
+@@ -372,6 +373,7 @@
+                 } else if (pipeline->isGeometryPipeline()) {
+ 					DrawInfo drawInfo = {};
+ 					drawInfo.baseVertex = _firstVertex;
++					drawInfo.baseInstance = _firstInstance;
+ 
+ 					auto primitiveType = cmdEncoder->getMtlGraphics().getPrimitiveType();
+ 					int threadCount = 0;
+@@ -391,8 +393,6 @@
+ 						reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "Unsupported primitive type: %lu", primitiveType);
+ 					}
+ 
+-					if (_firstInstance) reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "First instance not supported yet.");
+-
+ 					// setObjectBytes copies now: only after topoStrip is set.
+ 					[cmdEncoder->_mtlRenderEncoder setObjectBytes: &drawInfo length: sizeof(drawInfo) atIndex: pipeline->getDrawInfoBufferIndex()];
+ 
+@@ -659,6 +659,7 @@
+ 					drawInfo.indexSize = (int)idxSize;
+ 					drawInfo.indexBuffer = ibb.mtlBuffer.gpuAddress + idxBuffOffset;
+ 					drawInfo.baseVertex = _vertexOffset;
++					drawInfo.baseInstance = _firstInstance;
+ 
+ 					[cmdEncoder->_mtlRenderEncoder useResource: ibb.mtlBuffer usage: MTLResourceUsageRead stages: MTLRenderStageObject];
+ 
+@@ -679,8 +680,6 @@
+ 					} else {
+ 						reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "Unsupported primitive type %lu.", primitiveType);
+ 					}
+-
+-					if (_firstInstance) reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "First instance not supported yet.");
+ 
+ 					// setObjectBytes copies now: only after topoStrip is set.
+ 					[cmdEncoder->_mtlRenderEncoder setObjectBytes: &drawInfo length: sizeof(drawInfo) atIndex: pipeline->getDrawInfoBufferIndex()];

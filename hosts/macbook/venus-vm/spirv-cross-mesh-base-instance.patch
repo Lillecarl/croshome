@@ -1,0 +1,44 @@
+diff -ru prev/spirv_msl.cpp b/spirv_msl.cpp
+--- prev/spirv_msl.cpp	2026-12-20 16:32:05
++++ b/spirv_msl.cpp	2026-12-20 16:32:54
+@@ -1957,6 +1957,7 @@
+ 		// firstVertex for draws, vertexOffset for indexed draws. MoltenVK
+ 		// fills the same struct (MVKCmdDraw.mm DrawInfo); keep them in step.
+ 		statement("int32_t baseVertex;");
++		statement("int32_t baseInstance;");
+ 
+ 		end_scope(";");
+ 
+@@ -2031,7 +2032,8 @@
+ 			SPIRV_CROSS_THROW("Input primitive type not supported");
+ 		}
+ 
+-		statement("int instanceIndex = positionInGrid.y;");
++		// Vulkan's InstanceIndex counts from the draw's first instance.
++		statement("int instanceIndex = drawInfo->baseInstance + positionInGrid.y;");
+ 		// The mesh function cannot see the object threadgroup index, so
+ 		// forward the primitive index through the payload for
+ 		// gl_PrimitiveID. Single-thread groups make this race-free.
+@@ -2116,9 +2118,11 @@
+ 			std::string index = "vertexIndex";
+ 			if (variable.per_instance)
+ 			{
+-				index = variable.instance_divisor == 0 ? "0" :
++				// The divisor applies to the instance count alone, not to the
++				// draw's first instance.
++				index = variable.instance_divisor == 0 ? "drawInfo->baseInstance" :
+ 				        variable.instance_divisor == 1 ? "instanceIndex" :
+-				        "(instanceIndex / " + std::to_string(variable.instance_divisor) + ")";
++				        "(drawInfo->baseInstance + int(positionInGrid.y) / " + std::to_string(variable.instance_divisor) + ")";
+ 			}
+ 			std::string load_string = component + "(*(device " + packed + component + " *)(vb" + std::to_string(variable.binding) + " + " + std::to_string(variable.offset) + " + " + index + " * " + std::to_string(variable.stride) + "))";
+ 			if (variable.normalized)
+@@ -2207,7 +2211,7 @@
+ 					break;
+ 				}
+ 				case BuiltInBaseInstance: {
+-					statement(need_comma ? ", " : "", "0");
++					statement(need_comma ? ", " : "", "drawInfo->baseInstance");
+ 					need_comma = true;
+ 					break;
+ 				}
