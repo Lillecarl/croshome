@@ -1,0 +1,119 @@
+{
+  "theme": {
+    "default": "catppuccin-mocha",
+    "kind": "text",
+    "label": "The colour scheme, by tinted-theming's name for it, such as catppuccin-mocha, nord or gruvbox-light-medium; `domicile send-shell theme list` prints every one. Its light or dark goes to pages and apps too"
+  },
+  "font": {
+    "default": "",
+    "kind": "text",
+    "label": "The font family of the bar, the dialogs and the shell's own windows, as CSS names it, such as \"Inter\" or \"Iosevka\", sans-serif. Hack Nerd Font follows it for the icons; empty for Hack Nerd Font alone"
+  },
+  "search": {
+    "default": "https://kagi.com/search?q=%s",
+    "kind": "text",
+    "label": "Search engine, with %s where the words go"
+  },
+  "omitApps": {
+    "default": [],
+    "kind": "list",
+    "label": "Desktop file IDs the launcher leaves out, a glob a line, as manganese's applications.omit: `!` takes one back and the last match wins, such as `domicile-shutdown.desktop`"
+  },
+  "suggest": {
+    "default": "",
+    "kind": "text",
+    "label": "Search suggestions as words are typed, with %s where they go, such as https://kagi.com/api/autosuggest?q=%s; empty for none"
+  },
+  "gio": {
+    "default": "gio",
+    "kind": "text",
+    "label": "The gio program the file browser trashes, renames, copies and moves with: a path, or a name on PATH"
+  },
+  "wallpaper": {
+    "default": "",
+    "kind": "text",
+    "label": "A picture behind the windows, by its absolute path; one an app sets through the Wallpaper portal wins. Empty for none"
+  },
+  "wallpaperFit": {
+    "choices": [
+      "cover",
+      "centred"
+    ],
+    "default": "cover",
+    "kind": "choice",
+    "label": "How `wallpaper` fills a screen: cover crops it to fill the screen, as a photo wants; centred draws it whole in the middle, 60% of the screen's shorter side wide, on the theme's background, as a logo wants"
+  },
+  "chase": {
+    "default": true,
+    "kind": "toggle",
+    "label": "Nix, Python and Chromium icons chase and eat each other on the wallpaper and the lock screen, around the windows"
+  },
+  "floating": {
+    "default": [],
+    "kind": "list",
+    "label": "Client windows that open floating, besides dialogs: an app id pattern, or `APP | TITLE`, each a regular expression"
+  },
+  "nightLight": {
+    "kind": "group",
+    "options": {
+      "schedule": {
+        "choices": [
+          "off",
+          "sunset to sunrise",
+          "custom"
+        ],
+        "default": "off",
+        "kind": "choice",
+        "label": "When the night light comes on by itself: from sunset to sunrise where the time zone's city is, between `from` and `to`, or only by hand"
+      },
+      "from": {
+        "default": "22:00",
+        "kind": "text",
+        "label": "When a custom night starts, as HH:MM; also sunset to sunrise's on a day the sun does not set"
+      },
+      "to": {
+        "default": "07:00",
+        "kind": "text",
+        "label": "When a custom night ends, as HH:MM"
+      },
+      "warmth": {
+        "default": 25,
+        "kind": "number",
+        "label": "How warm the night light is, from 0 to 100; 25 is about 4000K, 50 about 3000K",
+        "min": 0,
+        "max": 100
+      }
+    }
+  },
+  "screens": {
+    "default": [],
+    "kind": "list",
+    "label": "Each monitor's settings: its name, or * for every one, then key=value pairs; a later line wins. role=main gives it the launcher, the dialogs and the full bar, and role=off a bar of its own; each has its own workspaces. bar=a,b lists its bar items, in the order each side shows them, of idle, workspaces, keymap, navigate, title, agents, capturing, microphone, monitor, media, volume, drives, network, bluetooth, battery, power-profile, night-light, downloads, extensions, tray, cast, notifications, clock and power; an off monitor's default is workspaces,title,clock"
+  },
+  "gestures": {
+    "default": [
+      "swipe:3:left focus right",
+      "swipe:3:right focus left",
+      "swipe:3:up workspace down",
+      "swipe:3:down workspace up",
+      "swipe:4:up overview open",
+      "swipe:4:down overview close",
+      "pinch:4:inward overview open",
+      "pinch:4:outward overview close",
+      "pinch:3:outward launcher",
+      "edge:left focus left",
+      "edge:right focus right",
+      "edge:bottom overview",
+      "edge:top notifications"
+    ],
+    "kind": "list",
+    "label": "Touchpad and touchscreen gestures, each a gesture then the shell command it runs once the gesture ends, such as `swipe:4:up overview open`. A gesture is swipe, pinch or hold with a finger count of three or more and directions, as swipe:3:up+left or pinch:4:inward, or edge:left, right, top or bottom for one finger in from a touchscreen's edge"
+  },
+  "tabWidth": {
+    "default": 120,
+    "kind": "number",
+    "label": "Narrowest a stack's tab gets, in pixels, before the strip takes another row",
+    "min": 40,
+    "max": 2000
+  }
+}

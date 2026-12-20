@@ -14,6 +14,8 @@
   pkgs ? import /etc/nixpkgs { system = "aarch64-darwin"; },
   domicileSrc ? fetchTree (builtins.fromJSON (builtins.readFile ../../../flake.lock))
     .nodes.domicile.locked,
+  # This repository's own inputs, overlay and home modules, for `domicile`.
+  croshome ? import ../../..,
 }:
 let
   inherit (pkgs) lib;
@@ -99,6 +101,9 @@ let
       # Mesa uploads a texture from a buffer with a draw that sets the layer.
       # The two mesh halves disagreed on its place, and the upload was lost.
       ./spirv-cross-mesh-mask-layer.patch
+      # The bounds check on an array of uniform buffers took the array of their
+      # sizes for one size, and Metal rejected the shader. Kitty has two.
+      ./spirv-cross-robust-descriptor-index.patch
     ];
   };
 
@@ -293,7 +298,10 @@ let
     };
   niriGuest = desktopGuest ./niri.nix;
   domicileGuest = desktopGuest (
-    import ./domicile.nix { domicileModule = "${domicileSrc}/distro/nix/nixos.nix"; }
+    import ./domicile.nix {
+      domicileModule = "${domicileSrc}/distro/nix/nixos.nix";
+      inherit croshome;
+    }
   );
 
   guest = nixosGuest (
