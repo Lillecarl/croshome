@@ -200,8 +200,9 @@ Mesa 26.3.2. domicile is a prebuilt store path copied from shitbox
     macOS but needs `--enable-vhost-user`, and guest memory from
     memory-backend-shm. virtiofsd is christhomas' port, the source of upstream's
     draft merge request 329, plus virtiofsd-macos-dir-snapshot.patch: the port
-    read a whole directory again for each piece of a listing. macdesk.py starts
-    it. Measured on the same desktop, caches dropped, 162,483 store entries:
+    read a whole directory again for each piece of a listing. The patch is
+    offered to the port: https://github.com/christhomas/virtiofsd/pull/12. Drop
+    it here when a release holds it. macdesk.py starts it. Measured on the same desktop, caches dropped, 162,483 store entries:
 
     | | 9p | virtiofs |
     | --- | --- | --- |

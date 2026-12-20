@@ -12,7 +12,7 @@ index 649b8b7fc5..9dea749a35 100644
          fs.handles
              .write()
 diff --git a/src/passthrough/mod.rs b/src/passthrough/mod.rs
-index c8e7b90dc6..88d309a4e6 100644
+index c8e7b90dc6..0219931d71 100644
 --- a/src/passthrough/mod.rs
 +++ b/src/passthrough/mod.rs
 @@ -36,6 +36,8 @@ pub mod xattrmap;
@@ -44,7 +44,7 @@ index c8e7b90dc6..88d309a4e6 100644
          };
  
          self.handles.write().unwrap().insert(handle, Arc::new(data));
-@@ -2038,15 +2046,34 @@ fn readdir(
+@@ -2038,15 +2046,36 @@ fn readdir(
          }
          let data = self.find_handle(handle, inode)?;
  
@@ -79,16 +79,18 @@ index c8e7b90dc6..88d309a4e6 100644
 +                let dir = data.file.get()?.write().unwrap();
 +                *held = Some(Arc::new(DirSnapshot::read(&*dir)?));
 +            }
-+            Ok(ReadDir::from_snapshot(
-+                held.clone().unwrap_or_default(),
-+                offset,
-+            ))
++            let rd = ReadDir::from_snapshot(held.clone().unwrap_or_default(), offset);
++            if rd.remaining() == 0 {
++                // The listing is over, and the guest may keep the handle open for long.
++                *held = None;
++            }
++            Ok(rd)
 +        };
 +
          match &result {
              Ok(rd) => log::debug!(
                  "readdir: ReadDir::new succeeded, remaining={}",
-@@ -2144,6 +2171,8 @@ fn create(
+@@ -2144,6 +2173,8 @@ fn create(
                      file: self.guest_fds.allocate(file)?.into(),
                      file_type: FileType::from_mode(mode),
                      migration_info: HandleMigrationInfo::new(flags),
@@ -98,7 +100,7 @@ index c8e7b90dc6..88d309a4e6 100644
  
                  self.handles.write().unwrap().insert(handle, Arc::new(data));
 diff --git a/src/read_dir.rs b/src/read_dir.rs
-index d0880ec819..6b109409e0 100644
+index d0880ec819..ed40bb1ded 100644
 --- a/src/read_dir.rs
 +++ b/src/read_dir.rs
 @@ -9,13 +9,19 @@
@@ -176,7 +178,7 @@ index d0880ec819..6b109409e0 100644
      }
  }
  
-@@ -225,73 +232,88 @@ fn __getdirentries64(
+@@ -225,73 +232,91 @@ fn __getdirentries64(
  }
  
  #[cfg(target_os = "macos")]
@@ -262,6 +264,9 @@ index d0880ec819..6b109409e0 100644
 +            starts.push(at);
 +            at += reclen;
 +        }
++        // A handle keeps the snapshot, and `buf` grew by a whole chunk for the last read.
++        buf.shrink_to_fit();
++        starts.shrink_to_fit();
 +        Ok(DirSnapshot { buf, starts })
 +    }
 +}
@@ -311,7 +316,7 @@ index d0880ec819..6b109409e0 100644
      pub fn remaining(&self) -> usize {
          self.end.saturating_sub(self.current)
      }
-@@ -341,54 +363,24 @@ fn next(&mut self) -> Option<DirEntry<'_>> {
+@@ -341,54 +366,24 @@ fn next(&mut self) -> Option<DirEntry<'_>> {
  }
  
  #[cfg(target_os = "macos")]
@@ -383,6 +388,109 @@ index d0880ec819..6b109409e0 100644
      }
  }
  
+diff --git a/src/server.rs b/src/server.rs
+index 63755b057b..f592358dd4 100644
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -1158,24 +1158,32 @@ fn handle_dirent<'d>(
+     ) -> io::Result<(DirEntry<'d>, Entry)> {
+         let parent = in_header.nodeid.into();
+         let name = dir_entry.name.to_bytes();
++        // We use 0 for the inode value to indicate a negative entry.
++        let negative = Entry {
++            inode: 0,
++            generation: 0,
++            attr: Attr {
++                ino: dir_entry.ino,
++                mode: dir_entry.type_ << 12,
++                ..Default::default()
++            },
++            attr_timeout: Duration::from_secs(0),
++            entry_timeout: Duration::from_secs(0),
++        };
+         let entry = if name == CURRENT_DIR_CSTR || name == PARENT_DIR_CSTR {
+-            // We use 0 for the inode value to indicate a negative entry.
+-            Entry {
+-                inode: 0,
+-                generation: 0,
+-                // Don't do lookups on the current directory or the parent directory, i.e. leave
+-                // most fields 0.
+-                attr: Attr {
+-                    ino: dir_entry.ino,
+-                    mode: dir_entry.type_ << 12,
+-                    ..Default::default()
+-                },
+-                attr_timeout: Duration::from_secs(0),
+-                entry_timeout: Duration::from_secs(0),
++            // Don't do lookups on the current directory or the parent directory, i.e. leave
++            // most fields 0.
++            negative
++        } else {
++            match self
++                .fs
++                .lookup(Context::from(*in_header), parent, dir_entry.name)
++            {
++                // The file went away after the directory was read. An error here would end
++                // the guest's whole listing.
++                Err(e) if e.raw_os_error() == Some(libc::ENOENT) => negative,
++                result => result?,
+             }
+-        } else {
+-            self.fs
+-                .lookup(Context::from(*in_header), parent, dir_entry.name)?
+         };
+ 
+         Ok((dir_entry, entry))
+@@ -1894,6 +1902,49 @@ mod tests {
+ 
+     const SUP_GROUPS_EXT_TYPE: u32 = 32;
+ 
++    struct NoEntries;
++
++    impl DirectoryIterator for NoEntries {
++        fn next(&mut self) -> Option<DirEntry<'_>> {
++            None
++        }
++    }
++
++    /// A file system where every lookup fails with the given errno.
++    struct FailingLookup(i32);
++
++    impl FileSystem for FailingLookup {
++        type Inode = u64;
++        type Handle = u64;
++        type DirIter = NoEntries;
++
++        fn lookup(&self, _ctx: Context, _parent: u64, _name: &CStr) -> io::Result<Entry> {
++            Err(io::Error::from_raw_os_error(self.0))
++        }
++    }
++
++    #[test]
++    fn readdirplus_lists_a_file_that_went_away_without_its_attributes() {
++        let name = CString::new("gone").unwrap();
++        let dirent = || DirEntry {
++            ino: 7,
++            offset: 3,
++            type_: u32::from(libc::DT_REG),
++            name: &name,
++        };
++        let header = InHeader::default();
++
++        let (listed, entry) = Server::new(FailingLookup(libc::ENOENT))
++            .handle_dirent(&header, dirent())
++            .unwrap();
++        assert_eq!(listed.offset, 3);
++        assert_eq!(entry.inode, 0);
++        assert_eq!(entry.attr.ino, 7);
++
++        let other = Server::new(FailingLookup(libc::EIO)).handle_dirent(&header, dirent());
++        assert_eq!(other.err().unwrap().raw_os_error(), Some(libc::EIO));
++    }
++
+     fn build_sup_groups_request(extension_size: u32) -> (usize, Vec<u8>) {
+         let name = b"virtiofs-probe.txt\0";
+         let mut request = name.to_vec();
 diff --git a/tests/passthrough_macos.rs b/tests/passthrough_macos.rs
 index efd79ed932..c80dcfe3ac 100644
 --- a/tests/passthrough_macos.rs
