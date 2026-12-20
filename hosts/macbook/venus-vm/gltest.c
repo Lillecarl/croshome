@@ -414,6 +414,41 @@ static void lines(void)
 }
 
 /* What Firefox's WebRender leans on. */
+/* Two uniform buffers, a small one first, as kitty has. zink declares them as
+ * one array, and each read is checked against the size of its own buffer: the
+ * element read from the second lies past the end of the first. */
+static void uniform_buffers(void)
+{
+   static const char *vs =
+      "#version 300 es\nlayout(location=0) in vec4 pos;\nuniform int at;\n"
+      "layout(std140) uniform Small { vec4 s[2]; };\nlayout(std140) uniform Big { vec4 b[64]; };\n"
+      "out vec4 c;\nvoid main() { c = s[at - 39] + b[at]; gl_Position = pos; }\n";
+   static const char *fs =
+      "#version 300 es\nprecision highp float;\nin vec4 c;\nout vec4 o;\nvoid main() { o = c; }\n";
+   GLfloat small[2][4] = {{0}}, big[64][4] = {{0}};
+   GLuint p = program(vs, fs), ubo[2];
+
+   small[1][3] = 1;
+   big[40][1] = 1;
+   glGenBuffers(2, ubo);
+   glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo[0]);
+   glBufferData(GL_UNIFORM_BUFFER, sizeof(small), small, GL_STATIC_DRAW);
+   glBindBufferBase(GL_UNIFORM_BUFFER, 1, ubo[1]);
+   glBufferData(GL_UNIFORM_BUFFER, sizeof(big), big, GL_STATIC_DRAW);
+   glUniformBlockBinding(p, glGetUniformBlockIndex(p, "Small"), 0);
+   glUniformBlockBinding(p, glGetUniformBlockIndex(p, "Big"), 1);
+   glUniform1i(glGetUniformLocation(p, "at"), 40);
+
+   glBindBuffer(GL_ARRAY_BUFFER, 0);
+   glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, tri);
+   glEnableVertexAttribArray(0);
+   clear_red();
+   glDrawArrays(GL_TRIANGLES, 0, 3);
+   check("two uniform buffers", 0, 255, 0);
+   glDeleteBuffers(2, ubo);
+   glDeleteProgram(p);
+}
+
 static void webrender(void)
 {
    static const GLfloat ftexels[] = {1, 0, 0, 1, 0, 1, 0, 1};
@@ -610,6 +645,7 @@ int main(void)
    fans();
    buffer_uploads();
    lines();
+   uniform_buffers();
 
    return 0;
 }
