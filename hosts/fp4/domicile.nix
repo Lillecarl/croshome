@@ -103,6 +103,8 @@ let
     camera = app "camera" "Camera" "accessories-camera";
     phone = app "phone" "Phone" "org.gnome.Calls";
     messages = app "messages" "Messages" "sm.puri.Chatty";
+    # domicile-svelte's shared/terminal; shitbox opens the same file.
+    terminal = app "terminal" "Terminal" "utilities-terminal";
   };
 
   /** An app module from ./apps/<name>.js, with a desktop entry that opens it. */
@@ -204,13 +206,15 @@ in
 
   environment.etc."domicile/phone.json".text = builtins.toJSON desk;
 
-  # The phone's own apps: app modules built in domicile-svelte's mobile/apps/.
+  # The phone's own apps: app modules built in domicile-svelte's mobile/apps/
+  # and shared/terminal.
   # Domicile serves every file in a module's directory, so each gets one
   # of its own, apart from its desktop entry.
   environment.systemPackages = [
     apps.camera
     apps.phone
     apps.messages
+    apps.terminal
     spotify
     pkgs.papirus-icon-theme
     # gio: the Files app trashes, renames, copies and moves with it.

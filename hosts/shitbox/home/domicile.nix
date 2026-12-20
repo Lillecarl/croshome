@@ -16,6 +16,10 @@ let
   # ("dnr-ads.json: Internal error while parsing rules").
   extensionDir = "${config.xdg.dataHome}/domicile/extensions";
 
+  terminalApp = pkgs.runCommand "domicile-terminal" { } ''
+    install -Dm644 ${../../fp4/apps/terminal.js} $out/terminal.js
+  '';
+
   # The desk's colours follow the catppuccin module, as the rest of the system
   # does: the shell wears the flavour's tinted-theming scheme, and domicile's
   # accent, which GTK and the shell read, is the module's accent.
@@ -103,12 +107,26 @@ let
   };
 in
 {
-  xdg.desktopEntries = lib.mapAttrs (id: app: {
-    inherit (app) name icon;
-    # Quoted: `?` is reserved in an Exec.
-    exec = ''domicile open --app --profile ${app.profile} --id ${id} --reuse focus "${app.url}"'';
-    categories = [ "Network" ];
-  }) webApps;
+  xdg.desktopEntries =
+    lib.mapAttrs (id: app: {
+      inherit (app) name icon;
+      # Quoted: `?` is reserved in an Exec.
+      exec = ''domicile open --app --profile ${app.profile} --id ${id} --reuse focus "${app.url}"'';
+      categories = [ "Network" ];
+    }) webApps
+    // {
+      # The phone's Terminal app module, from domicile-svelte's shared/terminal.
+      # Domicile serves every file in a module's directory, so it gets one.
+      domicile-terminal = {
+        name = "Terminal";
+        icon = "utilities-terminal";
+        exec = "domicile open --app ${terminalApp}/terminal.js";
+        categories = [
+          "System"
+          "TerminalEmulator"
+        ];
+      };
+    };
 
   # A copy is replaced only when its store path changes, so the rules Chromium
   # indexed into it stay. A running desktop loads a replaced one on
