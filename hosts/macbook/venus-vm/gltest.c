@@ -450,20 +450,39 @@ static void uniform_buffers(void)
 }
 
 /* One program, its colour stored in another way for each draw. The layout is
- * compiled into the host's shader, so each one needs a shader of its own. */
-static void vertex_layouts(void)
+ * compiled into the host's shader, so each one needs a shader of its own.
+ * A flat varying takes the host's mesh path, which fetches the attributes
+ * itself: Skia colours its rrects so. */
+static void vertex_layouts(const char *interp, int reload)
 {
-   static const char *vs =
-      "#version 300 es\nlayout(location=0) in vec4 pos;\nlayout(location=1) in vec4 attr;\n"
-      "out vec4 c;\nvoid main() { c = attr; gl_Position = pos; }\n";
-   static const char *fs =
-      "#version 300 es\nprecision highp float;\nin vec4 c;\nout vec4 o;\nvoid main() { o = c; }\n";
+   char vs[256], fs[256], name[96];
+   snprintf(vs, sizeof(vs),
+            "#version 300 es\nlayout(location=0) in vec4 pos;\nlayout(location=1) in vec4 attr;\n"
+            "%s out vec4 c;\nvoid main() { c = attr; gl_Position = pos; }\n// %d\n", interp, reload);
+   snprintf(fs, sizeof(fs),
+            "#version 300 es\nprecision highp float;\n%s in vec4 c;\nout vec4 o;\nvoid main() { o = c; }\n",
+            interp);
    static const GLubyte u8[3][4] = {{0, 255, 0, 255}, {0, 255, 0, 255}, {0, 255, 0, 255}};
    static const GLfloat f32[3][4] = {{0, 1, 0, 1}, {0, 1, 0, 1}, {0, 1, 0, 1}};
    /* Blue before each green: what a wrong offset or stride reads. */
    static const GLubyte pairs[6][4] = {{0, 0, 255, 255}, {0, 255, 0, 255}, {0, 0, 255, 255},
                                        {0, 255, 0, 255}, {0, 0, 255, 255}, {0, 255, 0, 255}};
    GLuint p = program(vs, fs);
+   /* Chromium keeps program binaries on disk and loads them at start. */
+   if (reload) {
+      static char bin[1 << 20];
+      GLsizei len = 0;
+      GLenum format = 0;
+      glGetProgramBinary(p, sizeof(bin), &len, &format, bin);
+      glDeleteProgram(p);
+      p = glCreateProgram();
+      glProgramBinary(p, format, bin, len);
+      GLint ok = 0;
+      glGetProgramiv(p, GL_LINK_STATUS, &ok);
+      printf("program binary: %d bytes, format 0x%x, link %d\n", len, format, ok);
+      glUseProgram(p);
+      interp = interp[0] == 'f' ? "flat reloaded" : "smooth reloaded";
+   }
 
    glBindBuffer(GL_ARRAY_BUFFER, 0);
    glEnableVertexAttribArray(0);
@@ -473,17 +492,20 @@ static void vertex_layouts(void)
    glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, 4, u8);
    clear_red();
    glDrawArrays(GL_TRIANGLES, 0, 3);
-   check("one program, ubyte4 norm", 0, 255, 0);
+   snprintf(name, sizeof(name), "one %s program, ubyte4 norm", interp);
+   check(name, 0, 255, 0);
 
    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 16, f32);
    clear_red();
    glDrawArrays(GL_TRIANGLES, 0, 3);
-   check("one program, then float4", 0, 255, 0);
+   snprintf(name, sizeof(name), "one %s program, then float4", interp);
+   check(name, 0, 255, 0);
 
    glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, 8, pairs[1]);
    clear_red();
    glDrawArrays(GL_TRIANGLES, 0, 3);
-   check("one program, then another stride", 0, 255, 0);
+   snprintf(name, sizeof(name), "one %s program, then another stride", interp);
+   check(name, 0, 255, 0);
 
    glDisableVertexAttribArray(1);
    glDeleteProgram(p);
@@ -716,7 +738,10 @@ int main(void)
    buffer_uploads();
    lines();
    uniform_buffers();
-   vertex_layouts();
+   vertex_layouts("smooth", 0);
+   vertex_layouts("flat", 0);
+   vertex_layouts("smooth", 1);
+   vertex_layouts("flat", 1);
    topology_change("strip first", GL_TRIANGLE_STRIP, GL_TRIANGLES);
    topology_change("list first", GL_TRIANGLES, GL_TRIANGLE_STRIP);
 
