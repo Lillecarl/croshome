@@ -214,7 +214,15 @@ let
           # virtio-tablet and virtio-mouse.
           ./qemu-fine-scroll.patch
         ];
+        # For virtiofs. QEMU supports vhost-user on macOS but leaves it out
+        # unless asked. vhost-net includes a Linux header the tarball lacks.
+        configureFlags = old.configureFlags ++ [
+          "--enable-vhost-user"
+          "--disable-vhost-net"
+        ];
       });
+
+  virtiofsd = pkgs.callPackage ./virtiofsd.nix { };
 
   nixosGuest =
     module:
@@ -488,23 +496,21 @@ let
     export ANGLE_DEFAULT_PLATFORM=metal
   '';
 
+  macdesk = pkgs.writers.writePython3Bin "macdesk" {
+    flakeIgnore = [
+      "E501"
+      "W503"
+    ];
+  } (builtins.readFile ./macdesk.py);
+
   # `macdesk` fills the screen; `macdesk --window` does not.
-  # Both sessions boot from the same disk, so run one at a time.
   desktopFor =
     guest:
     pkgs.writeShellApplication {
       name = "macdesk";
       text = ''
-        export MACDESK_FULLSCREEN=on
-        if [ "''${1:-}" = --window ]; then
-          MACDESK_FULLSCREEN=off
-          shift
-        fi
-        export MACDESK_STATE=''${MACDESK_STATE:-$HOME/.local/state/macdesk}
-        mkdir -p "$MACDESK_STATE"
-        export NIX_DISK_IMAGE=$MACDESK_STATE/root.qcow2
         ${hostGpuEnv}
-        exec ${lib.getExe (vmScript guest)} "$@"
+        exec ${lib.getExe macdesk} --vm=${lib.getExe (vmScript guest)} --virtiofsd=${lib.getExe virtiofsd} "$@"
       '';
     };
 
@@ -534,6 +540,7 @@ in
     spirv-cross
     virglrenderer
     qemu
+    virtiofsd
     niriGuest
     domicileGuest
     guest

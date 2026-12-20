@@ -66,9 +66,20 @@
       pkgs.vulkan-tools
     ];
 
+    # The host's store over virtiofs, from the virtiofsd ./macdesk.py starts.
+    # NixOS gives a VM on a macOS host 9p instead. The MacBook's store has over
+    # 160,000 entries, and a GTK app that listed it took a minute to start.
+    boot.initrd.availableKernelModules = [ "virtiofs" ];
     virtualisation = {
       diskSize = 64 * 1024;
       writableStoreUseTmpfs = false;
+      sharedDirectories = lib.mkForce { };
+      fileSystems."/nix/.ro-store" = {
+        device = "nix-store";
+        fsType = "virtiofs";
+        options = [ "ro" ];
+        neededForBoot = true;
+      };
       forwardPorts = [
         {
           from = "host";
@@ -78,6 +89,11 @@
         }
       ];
       qemu.options = [
+        # virtiofsd reads and writes the guest's memory itself.
+        "-object memory-backend-shm,id=ram,size=${toString config.virtualisation.memorySize}M"
+        "-machine memory-backend=ram"
+        "-chardev socket,id=store,path=$MACDESK_STORE_SOCKET"
+        "-device vhost-user-fs-pci,chardev=store,tag=nix-store,queue-size=1024"
         "-audiodev coreaudio,id=snd"
         "-device virtio-sound-pci,audiodev=snd"
         # QEMU sends the pointer here, not to nixpkgs' usb-tablet, once the

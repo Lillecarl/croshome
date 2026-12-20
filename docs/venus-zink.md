@@ -193,6 +193,22 @@ Mesa 26.3.2. domicile is a prebuilt store path copied from shitbox
     Firefox moves about 1.9 vertically: it doubles a mouse wheel
     (mousewheel.system_scroll_override). virtio-tablet must not offer
     BTN_TOUCH: domicile then takes it for a touchscreen.
+17. Kitty blank on zink: spirv-cross-robust-descriptor-index.patch. The bounds
+    check on an array of uniform buffers used the array of their sizes as one
+    size. gltest has a step for it; now 69 of 69.
+18. The store is on virtiofs (2026-12-20), not 9p. QEMU supports vhost-user on
+    macOS but needs `--enable-vhost-user`, and guest memory from
+    memory-backend-shm. virtiofsd is christhomas' port, the source of upstream's
+    draft merge request 329, plus virtiofsd-macos-dir-snapshot.patch: the port
+    read a whole directory again for each piece of a listing. macdesk.py starts
+    it. Measured on the same desktop, caches dropped, 162,483 store entries:
+
+    | | 9p | virtiofs |
+    | --- | --- | --- |
+    | desk lit after boot | 18.4 s | 9.2 s |
+    | Firefox's first window | 145 s | 4.6 s |
+    | read libxul.so, 249 MB | 5.4 s | 0.08 s |
+    | `ls -f /nix/store` | 57 s | 0.17 s |
 
 How to debug an app like Firefox here: record with
 `apitrace trace --api=egl`, replay with `eglretrace --headless` on an Xwayland
@@ -208,9 +224,13 @@ Open:
 - A virgl client under a zink compositor kills the compositor. Host: "failed to
   import resource: invalid res_id N". Seen twice, both times as Firefox started
   with MESA_LOADER_DRIVER_OVERRIDE unset.
-- The session runs the manganese shell. domicile-svelte is wanted: its bundle,
-  built 2026-12-15, is in ~/.local/state/macdesk/svelte-bundle on the MacBook.
-  Manganese stays until full screen is settled: it can power off from its GUI.
+- virtiofsd on macOS holds a descriptor for each file the guest knows, and
+  macOS allows 92,160 in a process. `ls -l /nix/store` in the guest then fails
+  with "Too many open files" until the guest drops its caches. Linux hosts use
+  file handles instead. macOS can open a file by number, as
+  /.vol/<device>/<inode>: libkrun does.
+- An app run over ssh needs MESA_LOADER_DRIVER_OVERRIDE=zink, or it is the
+  virgl client above and ends the session.
 - Not tried by hand: Cmd+Tab and Cmd+Space capture, which needs Accessibility.
 - Scrolling was tested with synthetic precise events, not with fingers. The
   guest sees a wheel, so it gets no finger-lift and no pinch.
