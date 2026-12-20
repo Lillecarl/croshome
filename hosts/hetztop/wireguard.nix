@@ -35,6 +35,14 @@ in
         publicKey = "/p+07NjcAHlrPXOQTIl7K0yVgnnJfJCyFCcEPjyPdh8=";
         allowedIPs = [ "10.44.33.3/32" ];
       }
+      {
+        # The home MikroTik (hAP ac, 192.168.88.1 on the LAN), so its ssh and
+        # a wake-on-LAN for shitbox stay reachable while shitbox is down.
+        # RouterOS side: /interface wireguard wg-hetztop, 10.44.33.4/24.
+        name = "home-router";
+        publicKey = "CqpJCxARjsiqk3IZMiU9fWE0vXcjDa26AY18f7Uu8hg=";
+        allowedIPs = [ "10.44.33.4/32" ];
+      }
     ];
   };
 
