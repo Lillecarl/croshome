@@ -138,7 +138,13 @@ let
         # A2R10G10B10 for a 10-bit EGL config) as MTLPixelFormatBGR10A2Unorm,
         # which ANGLE cannot sample: the window shows opaque black. Wrap it
         # as RGB10A2Unorm with a red/blue sampling swizzle instead.
-        patches = [ ./virglrenderer-metal-bgr10a2-import.patch ];
+        # Without dma_buf on macOS, exported memory is shm. Venus refused to
+        # import it into another Vulkan context, which is how Chromium shares
+        # buffers between its processes, and the failed import wedged the ring.
+        patches = [
+          ./virglrenderer-metal-bgr10a2-import.patch
+          ./virglrenderer-venus-import-shm.patch
+        ];
         mesonFlags = old.mesonFlags ++ [
           (lib.mesonBool "tests" false)
           (lib.mesonBool "check-gl-errors" false)

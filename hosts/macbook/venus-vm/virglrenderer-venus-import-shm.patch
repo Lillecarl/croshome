@@ -1,0 +1,261 @@
+diff -ru a/src/venus/vkr_context.c b/src/venus/vkr_context.c
+--- a/src/venus/vkr_context.c	2026-12-20 16:01:39
++++ b/src/venus/vkr_context.c	2026-12-20 16:02:09
+@@ -189,10 +189,14 @@
+ vkr_context_free_resource(struct hash_entry *entry)
+ {
+    struct vkr_resource *res = entry->data;
+-   if (res->fd_type == VIRGL_RESOURCE_FD_SHM)
+-      munmap(res->u.data, res->size);
+-   else if (res->u.fd >= 0)
++   if (res->fd_type == VIRGL_RESOURCE_FD_SHM) {
++      if (res->u.data)
++         munmap(res->u.data, res->size);
++      if (res->shm_fd >= 0)
++         close(res->shm_fd);
++   } else if (res->u.fd >= 0) {
+       close(res->u.fd);
++   }
+    free(res);
+ }
+ 
+@@ -238,12 +242,15 @@
+    res->fd_type = fd_type;
+    res->size = blob_size;
+ 
+-   /* fd and mmap_ptr cannot be valid at the same time, but allowed to be -1 and NULL */
+-   assert(fd < 0 || !mmap_ptr);
+-   if (mmap_ptr)
++   /* only shm has a mapping; the fd may be -1 and the mapping NULL */
++   assert(fd_type == VIRGL_RESOURCE_FD_SHM || !mmap_ptr);
++   res->shm_fd = -1;
++   if (fd_type == VIRGL_RESOURCE_FD_SHM) {
+       res->u.data = mmap_ptr;
+-   else
++      res->shm_fd = fd;
++   } else {
+       res->u.fd = fd;
++   }
+ 
+    if (!vkr_context_add_resource(ctx, res)) {
+       free(res);
+@@ -265,8 +272,9 @@
+    if (mmap_ptr == MAP_FAILED)
+       return false;
+ 
++   /* keeps the fd: the guest may import the resource as device memory */
+    if (!vkr_context_import_resource_internal(ctx, res_id, blob_size,
+-                                             VIRGL_RESOURCE_FD_SHM, -1, mmap_ptr)) {
++                                             VIRGL_RESOURCE_FD_SHM, fd, mmap_ptr)) {
+       munmap(mmap_ptr, blob_size);
+       return false;
+    }
+diff -ru a/src/venus/vkr_context.h b/src/venus/vkr_context.h
+--- a/src/venus/vkr_context.h	2026-12-20 16:01:39
++++ b/src/venus/vkr_context.h	2026-12-20 16:02:02
+@@ -27,9 +27,12 @@
+    union {
+       /* valid when fd_type is dma_buf or opaque */
+       int fd;
+-      /* valid when fd_type is shm */
++      /* valid when fd_type is shm, NULL when it backs a VkDeviceMemory */
+       uint8_t *data;
+    } u;
++
++   /* when fd_type is shm: the fd to import as device memory, or -1 */
++   int shm_fd;
+ 
+    size_t size;
+ };
+diff -ru a/src/venus/vkr_device_memory.c b/src/venus/vkr_device_memory.c
+--- a/src/venus/vkr_device_memory.c	2026-12-20 16:01:39
++++ b/src/venus/vkr_device_memory.c	2026-12-20 16:02:35
+@@ -11,6 +11,7 @@
+ 
+ #include "vkr_device_memory_gen.h"
+ #include <sys/mman.h>
++#include <sys/stat.h>
+ #include <unistd.h>
+ 
+ #include "util/anon_file.h"
+@@ -274,6 +275,44 @@
+    return shm;
+ }
+ 
++/* Map the shm behind a resource that another allocation, often in another
++ * context, exported. The mapping is separate from the resource's own: the
++ * guest may drop the resource while the VkDeviceMemory lives on.
++ */
++static struct vkr_shm *
++vkr_shm_import(const struct vkr_resource *res, uint64_t size)
++{
++   const size_t page_size = getpagesize();
++   const size_t aligned_size = (size + page_size - 1) & ~(page_size - 1);
++
++   struct stat st;
++   if (res->shm_fd < 0 || fstat(res->shm_fd, &st) || (uint64_t)st.st_size < aligned_size) {
++      vkr_log("failed to import shm resource %u as %zu bytes of memory", res->res_id,
++              aligned_size);
++      return NULL;
++   }
++
++   struct vkr_shm *shm = calloc(1, sizeof(*shm));
++   if (!shm)
++      return NULL;
++
++   shm->fd = os_dupfd_cloexec(res->shm_fd);
++   if (shm->fd < 0) {
++      free(shm);
++      return NULL;
++   }
++
++   shm->ptr = mmap(NULL, aligned_size, PROT_READ | PROT_WRITE, MAP_SHARED, shm->fd, 0);
++   if (shm->ptr == MAP_FAILED) {
++      close(shm->fd);
++      free(shm);
++      return NULL;
++   }
++
++   shm->size = aligned_size;
++   return shm;
++}
++
+ static void
+ vkr_shm_free(struct vkr_shm *shm)
+ {
+@@ -304,16 +343,31 @@
+    /* translate VkImportMemoryResourceInfoMESA into VkImportMemoryFdInfoKHR in place */
+    VkImportMemoryFdInfoKHR local_import_info = { .fd = -1 };
+    VkImportMemoryResourceInfoMESA *res_info = NULL;
++   struct vkr_shm *shm = NULL;
+    VkBaseInStructure *prev_of_res_info = vkr_find_prev_struct(
+       alloc_info, VK_STRUCTURE_TYPE_IMPORT_MEMORY_RESOURCE_INFO_MESA);
+    if (prev_of_res_info) {
+       res_info = (VkImportMemoryResourceInfoMESA *)prev_of_res_info->pNext;
+-      if (!vkr_get_fd_info_from_resource_info(ctx, res_info, &local_import_info)) {
+-         args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
+-         return;
+-      }
++      const struct vkr_resource *res =
++         physical_dev->is_dma_buf_emulated
++            ? vkr_context_get_resource(ctx, res_info->resourceId)
++            : NULL;
++      if (res && res->fd_type == VIRGL_RESOURCE_FD_SHM) {
++         /* an emulated dma_buf, imported as host memory below */
++         shm = vkr_shm_import(res, alloc_info->allocationSize);
++         if (!shm) {
++            args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            return;
++         }
++         prev_of_res_info->pNext = (const struct VkBaseInStructure *)res_info->pNext;
++      } else {
++         if (!vkr_get_fd_info_from_resource_info(ctx, res_info, &local_import_info)) {
++            args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            return;
++         }
+ 
+-      prev_of_res_info->pNext = (const struct VkBaseInStructure *)&local_import_info;
++         prev_of_res_info->pNext = (const struct VkBaseInStructure *)&local_import_info;
++      }
+    }
+ 
+    VkExportMemoryAllocateInfo *export_info =
+@@ -338,7 +392,6 @@
+    uint32_t valid_fd_types = 0;
+    int udmabuf_fd = -1;
+    void *gbm_bo = NULL;
+-   struct vkr_shm *shm = NULL;
+    VkExportMemoryAllocateInfo local_export_info;
+    VkImportMemoryHostPointerInfoEXT local_host_import;
+ 
+@@ -350,9 +403,9 @@
+     * and is otherwise left to fall through to a host that supports no fd handle
+     * type at all.
+     */
+-   const bool force_shm_import = physical_dev->is_dma_buf_emulated && !res_info &&
+-                                 ((property_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) ||
+-                                  might_export);
++   const bool force_shm_import =
++      shm || (physical_dev->is_dma_buf_emulated && !res_info &&
++              ((property_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) || might_export));
+ 
+    if (force_shm_import) {
+       if (export_info) {
+@@ -367,8 +420,9 @@
+          export_info = NULL;
+       }
+ 
+-      /* Allocate shm and import it as host memory. */
+-      shm = vkr_shm_alloc(alloc_info->allocationSize);
++      /* Allocate shm, unless importing one, and import it as host memory. */
++      if (!shm)
++         shm = vkr_shm_alloc(alloc_info->allocationSize);
+       if (!shm) {
+          args->ret = VK_ERROR_OUT_OF_HOST_MEMORY;
+          return;
+@@ -564,25 +618,39 @@
+       return;
+    }
+ 
+-   if (res->fd_type != VIRGL_RESOURCE_FD_DMABUF) {
++   uint32_t memory_type_bits;
++   if (res->fd_type == VIRGL_RESOURCE_FD_SHM && dev->physical_device->is_dma_buf_emulated) {
++      struct vkr_shm *shm = vkr_shm_import(res, res->size);
++      if (!shm) {
++         args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++         return;
++      }
++
++      VkMemoryHostPointerPropertiesEXT host_props = {
++         .sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT,
++      };
++      args->ret = dev->GetMemoryHostPointerPropertiesEXT(
++         dev->base.handle.device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
++         shm->ptr, &host_props);
++      vkr_shm_free(shm);
++      memory_type_bits = host_props.memoryTypeBits;
++   } else if (res->fd_type == VIRGL_RESOURCE_FD_DMABUF) {
++      VkMemoryFdPropertiesKHR mem_fd_props = {
++         .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR,
++      };
++      vn_replace_vkGetMemoryResourcePropertiesMESA_args_handle(args);
++      args->ret = vk->GetMemoryFdPropertiesKHR(
++         args->device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, res->u.fd,
++         &mem_fd_props);
++      memory_type_bits = mem_fd_props.memoryTypeBits;
++   } else {
+       args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
+       return;
+    }
+-
+-   static const VkExternalMemoryHandleTypeFlagBits handle_type =
+-      VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+-   VkMemoryFdPropertiesKHR mem_fd_props = {
+-      .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR,
+-      .pNext = NULL,
+-      .memoryTypeBits = 0,
+-   };
+-   vn_replace_vkGetMemoryResourcePropertiesMESA_args_handle(args);
+-   args->ret =
+-      vk->GetMemoryFdPropertiesKHR(args->device, handle_type, res->u.fd, &mem_fd_props);
+    if (args->ret != VK_SUCCESS)
+       return;
+ 
+-   args->pMemoryResourceProperties->memoryTypeBits = mem_fd_props.memoryTypeBits;
++   args->pMemoryResourceProperties->memoryTypeBits = memory_type_bits;
+ 
+    VkMemoryResourceAllocationSizePropertiesMESA *alloc_size_props =
+       vkr_find_struct(args->pMemoryResourceProperties->pNext,
+diff -ru a/src/venus/vkr_renderer.c b/src/venus/vkr_renderer.c
+--- a/src/venus/vkr_renderer.c	2026-12-20 16:01:39
++++ b/src/venus/vkr_renderer.c	2026-12-20 16:02:11
+@@ -226,7 +226,8 @@
+    TRACE_FUNC();
+ 
+    assert(res_id);
+-   assert(fd_type == VIRGL_RESOURCE_FD_DMABUF || fd_type == VIRGL_RESOURCE_FD_OPAQUE);
++   assert(fd_type == VIRGL_RESOURCE_FD_DMABUF || fd_type == VIRGL_RESOURCE_FD_OPAQUE ||
++          fd_type == VIRGL_RESOURCE_FD_SHM);
+    assert(fd >= 0);
+    assert(size);
+ 
