@@ -142,6 +142,92 @@ static void vertex_formats(void)
    format_step("ubyte4 norm, divisor 1", GL_UNSIGNED_BYTE, GL_TRUE, 4, u8, 4, "flat", 1);
 }
 
+/* Draws the covering triangle with the given shaders. Attribute 1, when the
+ * vertex shader has one, is an ivec4 per instance; the second of two instances
+ * must read {0, 1, 0, 1}. */
+static void webrender_step(const char *name, const char *vs_body, const char *io, const char *fs_body,
+                           int indexed)
+{
+   char vs[1024], fs[1024];
+   snprintf(vs, sizeof(vs),
+            "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+            "precision highp isampler2D;\nprecision highp sampler2D;\n"
+            "layout(location=0) in vec4 pos;\nlayout(location=1) in ivec4 data;\n"
+            "uniform sampler2D ftex;\nuniform isampler2D itex;\nuniform vec4 tint[2];\n"
+            "%s out vec4 c;\nvoid main() { gl_Position = pos; vec4 d = vec4(data); %s }\n", io, vs_body);
+   snprintf(fs, sizeof(fs),
+            "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n"
+            "uniform sampler2D ftex;\n%s in vec4 c;\nlayout(location=0) out vec4 o;\n"
+            "void main() { %s }\n", io, fs_body);
+   GLuint p = program(vs, fs);
+   glUniform1i(glGetUniformLocation(p, "ftex"), 0);
+   glUniform1i(glGetUniformLocation(p, "itex"), 1);
+   static const GLfloat tint[] = {1, 0, 0, 1, 0, 1, 0, 1};
+   glUniform4fv(glGetUniformLocation(p, "tint"), 2, tint);
+
+   static const GLint inst[] = {1, 0, 0, 1, 0, 1, 0, 1};
+   static const GLushort idx[] = {0, 1, 2};
+   GLuint buf[3];
+   glGenBuffers(3, buf);
+   glBindBuffer(GL_ARRAY_BUFFER, buf[0]);
+   glBufferData(GL_ARRAY_BUFFER, sizeof(tri), tri, GL_STATIC_DRAW);
+   glEnableVertexAttribArray(0);
+   glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+   glBindBuffer(GL_ARRAY_BUFFER, buf[1]);
+   glBufferData(GL_ARRAY_BUFFER, sizeof(inst), inst, GL_STREAM_DRAW);
+   glEnableVertexAttribArray(1);
+   glVertexAttribIPointer(1, 4, GL_INT, 0, 0);
+   glVertexAttribDivisor(1, 1);
+   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buf[2]);
+   glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(idx), idx, GL_STATIC_DRAW);
+   clear_red();
+   if (indexed)
+      glDrawElementsInstanced(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, 0, 2);
+   else
+      glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 2);
+   check(name, 0, 255, 0);
+   glVertexAttribDivisor(1, 0);
+   glDisableVertexAttribArray(1);
+   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+   glDeleteBuffers(3, buf);
+}
+
+/* What Firefox's WebRender leans on. */
+static void webrender(void)
+{
+   static const GLfloat ftexels[] = {1, 0, 0, 1, 0, 1, 0, 1};
+   static const GLint itexels[] = {1, 0, 0, 1, 0, 1, 0, 1};
+   GLuint tex[2];
+   glGenTextures(2, tex);
+   for (int i = 0; i < 2; i++) {
+      glActiveTexture(GL_TEXTURE0 + i);
+      glBindTexture(GL_TEXTURE_2D, tex[i]);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      if (i == 0)
+         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 2, 1, 0, GL_RGBA, GL_FLOAT, ftexels);
+      else
+         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32I, 2, 1, 0, GL_RGBA_INTEGER, GL_INT, itexels);
+   }
+
+   static const char pass[] = "o = c;";
+   webrender_step("ivec4 per instance", "c = d;", "smooth", pass, 0);
+   webrender_step("ivec4 per instance, indexed", "c = d;", "smooth", pass, 1);
+   webrender_step("ivec4 per instance, flat", "c = d;", "flat", pass, 1);
+   webrender_step("gl_InstanceID", "c = d * float(gl_InstanceID);", "smooth", pass, 1);
+   webrender_step("gl_VertexID", "c = gl_VertexID < 3 ? d : vec4(1);", "smooth", pass, 1);
+   webrender_step("uniform array in vs", "c = tint[data.y];", "smooth", pass, 1);
+   webrender_step("texelFetch float in vs", "c = texelFetch(ftex, ivec2(data.y, 0), 0);", "smooth", pass, 1);
+   webrender_step("texelFetch int in vs", "c = vec4(texelFetch(itex, ivec2(data.y, 0), 0));", "smooth", pass, 1);
+   webrender_step("texelFetch in fs", "c = d;", "flat", "o = texelFetch(ftex, ivec2(int(c.y), 0), 0);", 1);
+
+   glEnable(GL_BLEND);
+   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+   webrender_step("premultiplied blend", "c = d;", "smooth", pass, 1);
+   glDisable(GL_BLEND);
+   glDeleteTextures(2, tex);
+}
+
 int main(void)
 {
    EGLDisplay dpy = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
@@ -289,8 +375,9 @@ int main(void)
    glDrawArrays(GL_TRIANGLES, 3, 3);
    check("rgb10a2 draw", 0, 0, 255);
 
-   /* Last: it leaves its own program and attributes bound. */
+   /* Last: they leave their own program and attributes bound. */
    vertex_formats();
+   webrender();
 
    return 0;
 }
