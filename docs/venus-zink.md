@@ -231,6 +231,13 @@ Open:
   /.vol/<device>/<inode>: libkrun does.
 - An app run over ssh needs MESA_LOADER_DRIVER_OVERRIDE=zink, or it is the
   virgl client above and ends the session.
+- domicile paints a box solid blue when it has a 1px border, rounded corners
+  and `overflow: auto` together, such as the bar's panels and power menu. Any
+  two of the three are fine, a shadow does not matter, and the host logs no
+  error. nixpkgs' Chromium 159 drew the box right, but not proven on the GPU.
+  Next: record a desk of its own, as domicile-svelte's scripts/screens-probe.py
+  starts one. The engine aborts with `--headless`, and apitrace on headless
+  Chromium records nothing.
 - Not tried by hand: Cmd+Tab and Cmd+Space capture, which needs Accessibility.
 - Scrolling was tested with synthetic precise events, not with fingers. The
   guest sees a wheel, so it gets no finger-lift and no pinch.
