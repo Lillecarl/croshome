@@ -1,6 +1,5 @@
-diff -ru a/ui/cocoa.m b/ui/cocoa.m
---- a/ui/cocoa.m	2026-12-20 16:31:41
-+++ b/ui/cocoa.m	2026-12-20 16:33:21
+--- a/ui/cocoa.m	2026-12-20 22:04:08
++++ b/ui/cocoa.m	2026-12-20 22:13:22
 @@ -307,6 +307,7 @@
  - (void) notifyMouseModeChange;
  - (BOOL) isMouseGrabbed;
@@ -26,7 +25,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
  
          bounds.size.width = cursor->width * scale;
          bounds.size.height = cursor->height * scale;
-@@ -649,17 +651,53 @@
+@@ -649,17 +651,38 @@
      return fixed;
  }
  
@@ -39,21 +38,6 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
 -    size.height -= insets.top + insets.bottom;
 -    return size;
 +    return ([[self window] styleMask] & NSWindowStyleMaskFullScreen) != 0;
- }
- 
-+/* The part of the view the guest may use: all of it, less the camera notch. */
-+- (NSRect) guestArea
-+{
-+    NSRect area = [self bounds];
-+
-+    if ([self isFullScreen]) {
-+        NSEdgeInsets insets = [self safeAreaInsets];
-+        area.origin.x += insets.left;
-+        area.origin.y += insets.bottom;
-+        area.size.width -= insets.left + insets.right;
-+        area.size.height -= insets.top + insets.bottom;
-+    }
-+    return area;
 +}
 +
 +/*
@@ -63,7 +47,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
 + */
 +- (NSRect) guestRect
 +{
-+    NSRect area = [self guestArea];
++    NSRect area = [self bounds];
 +    NSSize fit;
 +
 +    if (screen.width <= 0 || screen.height <= 0) {
@@ -74,8 +58,8 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
 +    area.origin.y += (area.size.height - fit.height) / 2;
 +    area.size = fit;
 +    return [self backingAlignedRect:area options:NSAlignAllEdgesNearest];
-+}
-+
+ }
+ 
  - (void) resizeWindow
  {
 +    /* The screen decides a full-screen window's size; the picture scales. */
@@ -86,7 +70,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
      [[self window] setContentAspectRatio:NSMakeSize(screen.width, screen.height)];
  
      if (!([[self window] styleMask] & NSWindowStyleMaskResizable)) {
-@@ -668,9 +706,6 @@
+@@ -668,9 +691,6 @@
  
          [[self window] setContentSize:NSMakeSize(width, height)];
          [[self window] center];
@@ -96,7 +80,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
      } else {
          [[self window] setContentSize:[self fixAspectRatio:[self frame].size]];
      }
-@@ -680,13 +715,15 @@
+@@ -680,13 +700,15 @@
  {
      if (display_opengl) {
  #ifdef CONFIG_OPENGL
@@ -115,7 +99,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
  #endif
      } else {
          [self setBoundsSize:NSMakeSize(screen.width, screen.height)];
-@@ -713,10 +750,9 @@
+@@ -713,10 +735,9 @@
          CGDirectDisplayID display = [[description objectForKey:@"NSScreenNumber"] unsignedIntValue];
          NSSize screenSize = [[[self window] screen] frame].size;
          CGSize screenPhysicalSize = CGDisplayScreenSize(display);
@@ -123,11 +107,11 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
          CVDisplayLinkRef displayLink;
  
 -        frameSize = isFullscreen ? [self screenSafeAreaSize] : [self frame].size;
-+        frameSize = [self guestArea].size;
++        frameSize = [self bounds].size;
  
          if (!CVDisplayLinkCreateWithCGDisplay(display, &displayLink)) {
              CVTime period = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(displayLink);
-@@ -1044,8 +1080,26 @@
+@@ -1044,8 +1065,26 @@
  
              // default
  
@@ -155,7 +139,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
                  NSString *keychar = [event charactersIgnoringModifiers];
                  if ([keychar length] == 1) {
                      char key = [keychar characterAtIndex:0];
-@@ -1055,11 +1109,6 @@
+@@ -1055,11 +1094,6 @@
                          case '1' ... '9':
                              [self selectConsoleLocked:key - '0' - 1]; /* ascii math */
                              return true;
@@ -167,8 +151,42 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
                      }
                  }
              }
-@@ -1136,12 +1185,15 @@
+@@ -1128,20 +1162,49 @@
+     [self handleMouseEvent:event];
+ }
  
++/*
++ * macOS places a full-screen window below the camera notch, and refuses a
++ * frame over it. So in full screen the pointer goes back inside the view
++ * whenever it leaves: the strip beside the notch is no use to the guest.
++ */
++- (void) keepPointerInside:(NSPoint)p
++{
++    NSRect b = [self bounds];
++    NSPoint q = NSMakePoint(MIN(MAX(p.x, NSMinX(b)), NSMaxX(b) - 1),
++                            MIN(MAX(p.y, NSMinY(b)), NSMaxY(b) - 1));
++    NSPoint s;
++
++    if (NSEqualPoints(p, q)) {
++        return;
++    }
++    s = [[self window] convertPointToScreen:[self convertPoint:q toView:nil]];
++    /* Quartz counts from the top of the first screen, Cocoa from its bottom. */
++    CGWarpMouseCursorPosition(CGPointMake(s.x, NSMaxY([[NSScreen screens][0] frame]) - s.y));
++    /* A warp holds the pointer still for a moment; this lets it go. */
++    CGAssociateMouseAndMouseCursorPosition(TRUE);
++}
++
+ - (void) handleMouseEvent:(NSEvent *)event
+ {
+     if (!isMouseGrabbed) {
+         return;
+     }
+ 
++    if (isAbsoluteEnabled && [self isFullScreen]) {
++        [self keepPointerInside:[self convertPoint:[event locationInWindow] fromView:nil]];
++    }
++
      with_bql(^{
          if (isAbsoluteEnabled) {
 -            CGFloat d = (CGFloat)screen.height / [self frame].size.height;
@@ -187,7 +205,18 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
          } else {
              qemu_input_queue_rel(dcl.con, INPUT_AXIS_X, [event deltaX]);
              qemu_input_queue_rel(dcl.con, INPUT_AXIS_Y, [event deltaY]);
-@@ -1307,7 +1359,7 @@
+@@ -1153,7 +1216,9 @@
+ 
+ - (void) mouseExited:(NSEvent *)event
+ {
+-    if (isAbsoluteEnabled && isMouseGrabbed) {
++    if (isAbsoluteEnabled && isMouseGrabbed && [self isFullScreen]) {
++        [self keepPointerInside:[self convertPoint:[event locationInWindow] fromView:nil]];
++    } else if (isAbsoluteEnabled && isMouseGrabbed) {
+         [self ungrabMouse];
+     }
+ }
+@@ -1307,7 +1372,7 @@
  #ifdef CONFIG_OPENGL
              case QemuCocoaViewScanoutNone:
                  /* in GL mode, 2D surface content is presented via glLayer */
@@ -196,7 +225,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
                  [self.layer addSublayer:self.glLayer];
                  break;
              case QemuCocoaViewScanoutGL: [self.layer addSublayer:self.glLayer]; break;
-@@ -1332,7 +1384,7 @@
+@@ -1332,7 +1397,7 @@
  
      if (metalTexture) {
          CGFloat scale = self.window.backingScaleFactor;
@@ -205,7 +234,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
          CGSize drawableSize = CGSizeMake(size.width, size.height);
          /*
           * A guest may re-emit SET_SCANOUT_BLOB for every scanned-out frame, so
-@@ -1541,6 +1593,8 @@
+@@ -1541,6 +1606,8 @@
  
  - (void)windowDidEnterFullScreen:(NSNotification *)notification
  {
@@ -214,7 +243,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
      [cocoaView grabMouse];
  }
  
-@@ -2363,7 +2417,7 @@
+@@ -2363,7 +2430,7 @@
  
  static void cocoa_gl_render(void)
  {
@@ -223,7 +252,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
      GLint filter = qatomic_read(&zoom_interpolation) ? GL_LINEAR : GL_NEAREST;
  
      glViewport(0, 0, size.width, size.height);
-@@ -2446,7 +2500,7 @@
+@@ -2446,7 +2513,7 @@
          dispatch_async(dispatch_get_main_queue(), ^{
              CGFloat scale = cocoaView.window.backingScaleFactor;
              cocoaView.glLayer.contentsScale = scale;
@@ -232,7 +261,7 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
              cocoaView.scanout = QemuCocoaViewScanoutGL;
          });
      }
-@@ -2575,10 +2629,6 @@
+@@ -2575,10 +2642,6 @@
          dcl.ops = &dcl_ops;
      }
  
@@ -243,15 +272,15 @@ diff -ru a/ui/cocoa.m b/ui/cocoa.m
      if (opts->u.cocoa.has_full_grab && opts->u.cocoa.full_grab) {
          [controller setFullGrab: nil];
      }
-@@ -2596,6 +2646,11 @@
- 
-     if (opts->u.cocoa.has_zoom_to_fit && opts->u.cocoa.zoom_to_fit) {
+@@ -2598,6 +2661,11 @@
          [cocoaView window].styleMask |= NSWindowStyleMaskResizable;
-+    }
-+
+     }
+ 
 +    /* Last: changing the style mask during the transition breaks it. */
 +    if (opts->has_full_screen && opts->full_screen) {
 +        [[cocoaView window] toggleFullScreen: nil];
-     }
- 
++    }
++
      zoom_interpolation = opts->u.cocoa.has_zoom_interpolation &&
+                          opts->u.cocoa.zoom_interpolation;
+ 

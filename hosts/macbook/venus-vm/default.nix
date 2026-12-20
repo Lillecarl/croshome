@@ -211,9 +211,10 @@ let
           # size, as libkrun does. Without it the guest places Venus's
           # ring blob 4K-aligned and QEMU aborts on its first access.
           ./qemu-blob-alignment.patch
-          # zoom-to-fit did nothing under GL, full screen ignored the notch
-          # and forced the window's size, and there was no chord to leave it:
-          # Ctrl+Option+F does, also while the guest has the keyboard.
+          # zoom-to-fit did nothing under GL, full screen forced the window's
+          # size, and there was no chord to leave it: Ctrl+Option+F does, also
+          # while the guest has the keyboard. In full screen the pointer
+          # cannot leave into the strip beside the camera notch.
           ./qemu-cocoa-fullscreen.patch
           # A trackpad's scroll reached the guest as one wheel notch for each
           # event, vertical only. This carries its distance, through

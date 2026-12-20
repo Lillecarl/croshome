@@ -186,7 +186,10 @@ Mesa 26.3.2. domicile is a prebuilt store path copied from shitbox
     Limit: a layer set by a vertex shader is dropped, so a buffer upload into
     an array or 3D texture lands in layer 0.
 15. Full screen: qemu-cocoa-fullscreen.patch. QEMU changed the window's style
-    during the transition. Ctrl+Option+F enters and leaves.
+    during the transition. Ctrl+Option+F enters and leaves. macOS places a
+    full-screen window below the camera notch (guest 3024x1898 on a 3024x1964
+    panel) and refuses a frame over it. So in full screen the pointer stays in
+    the window: it used to leave into the strip, where macOS's cursor showed.
 16. Trackpad scrolling: qemu-fine-scroll.patch. QEMU has a `scroll` input event
     in 1/120 notch, also over QMP. It reaches the guest through virtio-tablet,
     not usb-tablet. One trackpad point moves a page in domicile by one pixel.
