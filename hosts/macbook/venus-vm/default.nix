@@ -197,16 +197,8 @@ let
         boot.kernelPackages = pkgs.linuxPackages_latest;
 
         hardware.graphics.enable = true;
-        # Linux 7.2 rejects blob sizes that are not multiples of the
-        # negotiated blob alignment, and Mesa 26.2.2's Venus does not round
-        # them up. Without this vkCreateInstance fails with OUT_OF_HOST_MEMORY.
         hardware.graphics.package = pkgs.mesa.overrideAttrs (old: {
           patches = old.patches or [ ] ++ [
-            (pkgs.fetchpatch {
-              name = "venus-honor-blob-alignment.patch";
-              url = "https://gitlab.freedesktop.org/mesa/mesa/-/commit/4cf0989083d25b92d02c6fef2bed934ad77b4ecd.patch";
-              hash = "sha256-MYbhodTaJBnPQplr5xGz94QWv4zBdj1bnfRWSc2Kysk=";
-            })
             # Venus presents from its own thread, which can sit in the legacy
             # FIFO wait while the application retires the swapchain on a
             # resize; vkcube under niri deadlocked in about 1 run in 3.
@@ -216,11 +208,6 @@ let
             # without backing storage on Venus, which segfaulted es2gears
             # in discard_attachments. Guard each NULL and log which fired.
             ./mesa-zink-discard-null.patch
-            # vn_GetPipelineCacheData passed vn_get_target_ring's NULL
-            # (a thread without a ring, e.g. zink's disk-cache writeback)
-            # into the submit path and segfaulted. The pipeline-create
-            # paths fail gracefully there; do the same.
-            ./mesa-venus-getpipelinecachedata-null-ring.patch
             # Always create graphics pipelines synchronously. An async
             # create on another ring can reach the host after a command
             # buffer that binds the new pipeline, and the host then fails
