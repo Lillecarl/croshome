@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "diarize"
+version = "0.1.0"
+description = "Speaker diarization with pyannote on Intel (OpenVINO) or NVIDIA (CUDA) GPUs"
+requires-python = ">=3.13"
+dependencies = ["pyannote.audio", "torch", "torchaudio"]
+
+[project.optional-dependencies]
+openvino = ["openvino"]
+
+[project.scripts]
+diarize = "diarize.cli:main"
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/diarize"]

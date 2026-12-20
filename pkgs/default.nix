@@ -172,6 +172,15 @@ in
   qemuvm = final.python314.pkgs.callPackage ./qemuvm { };
 
   vmagent = final.python314.pkgs.callPackage ./vmagent { };
+
+  # GPU transcription and diarization. Each is a new attribute with its own
+  # override, never a change to whisper-cpp, torch or python3 themselves: those
+  # would rebuild everything that depends on them, on every host.
+  whisper-cpp-vulkan = prev.whisper-cpp.override { vulkanSupport = true; };
+  whisper-cpp-cuda = prev.whisper-cpp.override { cudaSupport = true; };
+  diarize-openvino = final.callPackage ./diarize { backend = "openvino"; };
+  diarize-cuda = final.callPackage ./diarize { backend = "cuda"; };
+
   looking-glass-guest = final.callPackage ./looking-glass-guest { };
 
   remapper = final.callPackage ./remapper { python3 = final.python314; };
