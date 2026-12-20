@@ -39,5 +39,22 @@ in
     "MESA_LOADER_DRIVER_OVERRIDE=zink"
     (lib.getExe package)
     "${package}/libexec/domicile/shells/manganese/shell.js"
+    "--config"
+    "${pkgs.writeText "domicile.json" (
+      builtins.toJSON {
+        # A Retina panel. Domicile lights a display at scale 1 unless told.
+        output.profiles = [
+          {
+            name = "macbook";
+            displays = [
+              {
+                display = "Virtual-1";
+                scale = 2;
+              }
+            ];
+          }
+        ];
+      }
+    )}"
   ];
 }
