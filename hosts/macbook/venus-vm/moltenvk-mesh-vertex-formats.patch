@@ -1,0 +1,67 @@
+diff -ru a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm	2026-12-20 16:05:53
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm	2026-12-20 16:06:44
+@@ -2516,6 +2516,25 @@
+     }
+ }
+ 
++// How a vertex attribute's components are stored. MVKFormatType instead says what a
++// shader sees, which is float for every normalized, scaled and half format. The 8-bit
++// and 16-bit formats run in groups of seven per component count: UNORM, SNORM,
++// USCALED, SSCALED, UINT, SINT, then SRGB (8-bit) or SFLOAT (16-bit).
++static bool getStoredVertexFormat(VkFormat format, decltype(MSL_SHADER_VARIABLE_FORMAT_OTHER)& stored) {
++    if (format >= VK_FORMAT_R8_UNORM && format <= VK_FORMAT_B8G8R8A8_SRGB) {
++        bool isSigned = ((format - VK_FORMAT_R8_UNORM) % 7) % 2;
++        stored = isSigned ? MSL_SHADER_VARIABLE_FORMAT_INT8 : MSL_SHADER_VARIABLE_FORMAT_UINT8;
++        return true;
++    }
++    if (format >= VK_FORMAT_R16_UNORM && format <= VK_FORMAT_R16G16B16A16_SFLOAT) {
++        uint32_t kind = (format - VK_FORMAT_R16_UNORM) % 7;
++        stored = kind == 6 ? MSL_SHADER_VARIABLE_FORMAT_HALF
++               : kind % 2 ? MSL_SHADER_VARIABLE_FORMAT_INT16 : MSL_SHADER_VARIABLE_FORMAT_UINT16;
++        return true;
++    }
++    return false;
++}
++
+ // Initializes the vertex attributes in a shader conversion configuration.
+ void MVKGraphicsPipeline::addVertexInputToShaderConversionConfig(SPIRVToMSLConversionConfiguration& shaderConfig,
+                                                                  const VkGraphicsPipelineCreateInfo* pCreateInfo) {
+@@ -2542,6 +2561,16 @@
+             si.shaderVar.vecsize = vertexFormatInfo[pVKVA->format].num_elements;
+             si.shaderVar.normalized = vertexFormatInfo[pVKVA->format].normalized;
+             si.shaderVar.binding = getDevice()->getMetalBufferIndexForVertexAttributeBinding(pVKVA->binding);
++            si.shaderVar.per_instance = pVKVB->inputRate == VK_VERTEX_INPUT_RATE_INSTANCE;
++            for (auto* next = (const VkBaseInStructure*)pCreateInfo->pVertexInputState->pNext; next; next = next->pNext) {
++                if (next->sType != VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO) { continue; }
++                auto* pDivisors = (const VkPipelineVertexInputDivisorStateCreateInfo*)next;
++                for (uint32_t i = 0; i < pDivisors->vertexBindingDivisorCount; i++) {
++                    if (pDivisors->pVertexBindingDivisors[i].binding == pVKVA->binding) {
++                        si.shaderVar.instance_divisor = pDivisors->pVertexBindingDivisors[i].divisor;
++                    }
++                }
++            }
+         }
+ 
+         si.binding = pVKVA->binding;
+@@ -2553,6 +2582,9 @@
+         // declared type. Programs that try to invoke undefined behavior are on their own.
+ 		auto mvkFormat = getPixelFormats()->getFormatType(pVKVA->format);
+         si.shaderVar.format = toMslShaderFormat(mvkFormat);
++        if (shaderConfig.options.mslOptions.for_mesh_pipeline) {
++            getStoredVertexFormat(pVKVA->format, si.shaderVar.format);
++        }
+ 
+         if (si.shaderVar.format == MSL_VERTEX_FORMAT_OTHER) {
+ 			switch (getPixelFormats()->getFormatType(pVKVA->format) ) {
+@@ -3226,7 +3258,9 @@
+ 				si.offset,
+ 				si.stride,
+ 				si.binding,
+-				si.normalized);
++				si.normalized,
++				si.per_instance,
++				si.instance_divisor);
+ 	}
+ 
+ 	template<class Archive>

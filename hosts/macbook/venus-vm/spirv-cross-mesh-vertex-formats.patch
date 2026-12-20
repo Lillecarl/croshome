@@ -1,0 +1,90 @@
+diff -ru a/spirv_msl.cpp b/spirv_msl.cpp
+--- a/spirv_msl.cpp	2026-12-20 16:05:53
++++ b/spirv_msl.cpp	2026-12-20 16:12:27
+@@ -1885,9 +1885,8 @@
+ 	{
+ 		case MSL_SHADER_VARIABLE_FORMAT_UINT16: return " * (1.f/65535.f)";
+ 		case MSL_SHADER_VARIABLE_FORMAT_UINT8:  return " * (1.f/255.f)";
+-		// TODO: Proper positive sint normalization
+-		case MSL_SHADER_VARIABLE_FORMAT_INT16: return " * (1.f/32768.f)";
+-		case MSL_SHADER_VARIABLE_FORMAT_INT8:  return " * (1.f/128.f)";
++		case MSL_SHADER_VARIABLE_FORMAT_INT16: return " * (1.f/32767.f)";
++		case MSL_SHADER_VARIABLE_FORMAT_INT8:  return " * (1.f/127.f)";
+ 		default: return "";
+ 	}
+ }
+@@ -1896,8 +1895,8 @@
+ {
+ 	switch (format)
+ 	{
+-		case MSL_SHADER_VARIABLE_FORMAT_INT8: return "byte";
+-		case MSL_SHADER_VARIABLE_FORMAT_UINT8: return "ubyte";
++		case MSL_SHADER_VARIABLE_FORMAT_INT8: return "char";
++		case MSL_SHADER_VARIABLE_FORMAT_UINT8: return "uchar";
+ 		case MSL_SHADER_VARIABLE_FORMAT_INT16: return "short";
+ 		case MSL_SHADER_VARIABLE_FORMAT_UINT16: return "ushort";
+ 		case MSL_SHADER_VARIABLE_FORMAT_INT32: return "int";
+@@ -2113,8 +2112,25 @@
+ 
+ 			std::string type_name = get_variable_format_string(variable.format);
+ 			std::string component = type_name + get_vertex_loader_component_suffix(load_elements);
+-			std::string packed = variable.vecsize > 1 ? "packed_" : "";
+-			std::string load_string = "*(device " + packed + component + " *)(vb" + std::to_string(variable.binding) + " + " + std::to_string(variable.offset) + " + vertexIndex * " + std::to_string(variable.stride) + ")";
++			std::string packed = load_elements > 1 ? "packed_" : "";
++			std::string index = "vertexIndex";
++			if (variable.per_instance)
++			{
++				index = variable.instance_divisor == 0 ? "0" :
++				        variable.instance_divisor == 1 ? "instanceIndex" :
++				        "(instanceIndex / " + std::to_string(variable.instance_divisor) + ")";
++			}
++			std::string load_string = component + "(*(device " + packed + component + " *)(vb" + std::to_string(variable.binding) + " + " + std::to_string(variable.offset) + " + " + index + " * " + std::to_string(variable.stride) + "))";
++			if (variable.normalized)
++			{
++				// Normalize before the missing components are filled in: they
++				// default to 0 and 1 in the result, not in the stored integer.
++				// The max is for signed formats, whose lowest value is below -1.
++				type_name = "float";
++				component = type_name + get_vertex_loader_component_suffix(load_elements);
++				load_string = "max(" + component + "(" + load_string + ")" +
++				              get_normalization_string(variable.format, true) + ", " + component + "(-1.f))";
++			}
+ 			if (load_elements != parent_type.vecsize)
+ 			{
+ 				component = type_name + get_vertex_loader_component_suffix(parent_type.vecsize);
+@@ -2126,7 +2142,7 @@
+ 
+ 			if (parent_type_str != component)
+ 				load_string = parent_type_str + "(" + load_string + ")";
+-			statement(to_name(var.self), " = ", load_string, get_normalization_string(variable.format, variable.normalized), ";");
++			statement(to_name(var.self), " = ", load_string, ";");
+ 		});
+ 
+ 		statement("payload.vertices[i] = ", execution.name, "(");
+@@ -5725,6 +5741,11 @@
+ uint32_t CompilerMSL::ensure_correct_input_type(uint32_t type_id, uint32_t location, uint32_t component, uint32_t num_components, bool strip_array)
+ {
+ 	auto &type = get<SPIRType>(type_id);
++
++	// The object function of a mesh pipeline fetches each attribute itself and
++	// converts it to the type the shader declares, so there is nothing to match.
++	if (msl_options.for_mesh_pipeline && get_execution_model() == ExecutionModelVertex)
++		return type_id;
+ 
+ 	uint32_t max_array_dimensions = strip_array ? 1 : 0;
+ 
+diff -ru a/spirv_msl.hpp b/spirv_msl.hpp
+--- a/spirv_msl.hpp	2026-12-20 16:05:51
++++ b/spirv_msl.hpp	2026-12-20 16:06:23
+@@ -93,6 +93,11 @@
+ 	uint32_t stride = 0;
+ 	uint32_t binding = 0;
+ 	bool normalized = false;
++	// Mesh pipelines fetch attributes in the shader, so the step rate that a
++	// vertex descriptor would hold has to come along. A divisor of 0 reads
++	// the first element for every instance.
++	bool per_instance = false;
++	uint32_t instance_divisor = 1;
+ };
+ 
+ // Matches the binding index of a MSL resource for a binding within a descriptor set.

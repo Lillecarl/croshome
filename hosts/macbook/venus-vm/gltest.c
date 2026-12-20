@@ -3,7 +3,7 @@
  * feature that loses the draw. Surfaceless EGL: no compositor involved. */
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
-#include <GLES2/gl2.h>
+#include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +70,76 @@ static void clear_red(void)
    glClearColor(1, 0, 0, 1);
    glClearDepthf(1.0f);
    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+/* One attribute per step in a format Chromium's Skia uses, all three vertices
+ * alike, so any interpolation gives the same colour. Alpha scales the green:
+ * a format without one must read as 1. */
+static void format_step(const char *name, GLenum type, GLboolean norm, int size, const void *vertex,
+                        size_t bytes, const char *interp, GLuint divisor)
+{
+   char vs[512], fs[512];
+   snprintf(vs, sizeof(vs),
+            "#version 300 es\nlayout(location=0) in vec4 pos;\nlayout(location=1) in vec4 attr;\n"
+            "%s out vec4 c;\nvoid main() { c = attr; gl_Position = pos; }\n", interp);
+   snprintf(fs, sizeof(fs),
+            "#version 300 es\nprecision highp float;\n%s in vec4 c;\nout vec4 o;\n"
+            "void main() { o = vec4(c.r, c.g * c.a, c.b, 1.0); }\n", interp);
+   program(vs, fs);
+
+   /* Two instances, the second on top. Only the element it must read holds
+    * the colour; the others stay black. */
+   unsigned char data[3 * 16] = {0};
+   for (GLuint i = 0; i < 3; i++)
+      for (size_t b = 0; b < bytes; b++)
+         if (!divisor || i == 1 / divisor)
+            data[i * bytes + b] = ((const unsigned char *)vertex)[b];
+
+   GLuint vbo[2];
+   glGenBuffers(2, vbo);
+   glBindBuffer(GL_ARRAY_BUFFER, vbo[0]);
+   glBufferData(GL_ARRAY_BUFFER, sizeof(tri), tri, GL_STATIC_DRAW);
+   glEnableVertexAttribArray(0);
+   glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, 0);
+   glBindBuffer(GL_ARRAY_BUFFER, vbo[1]);
+   glBufferData(GL_ARRAY_BUFFER, 3 * bytes, data, GL_STATIC_DRAW);
+   glEnableVertexAttribArray(1);
+   glVertexAttribPointer(1, size, type, norm, bytes, 0);
+   glVertexAttribDivisor(1, divisor);
+   clear_red();
+   if (divisor)
+      glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 2);
+   else
+      glDrawArrays(GL_TRIANGLES, 0, 3);
+   check(name, 0, 255, 0);
+   glVertexAttribDivisor(1, 0);
+   glDisableVertexAttribArray(1);
+   glDeleteBuffers(2, vbo);
+}
+
+static void vertex_formats(void)
+{
+   static const GLfloat f32[] = {0, 1, 0, 1};
+   static const GLubyte u8[] = {0, 255, 0, 255};
+   static const GLbyte s8[] = {0, 127, 0, 127};
+   static const GLushort u16[] = {0, 65535, 0, 65535}, u16raw[] = {0, 1, 0, 1};
+   static const GLshort s16raw[] = {0, 1, 0, 1};
+   static const GLushort f16[] = {0, 0x3c00, 0, 0x3c00};
+
+   format_step("float4, smooth", GL_FLOAT, GL_FALSE, 4, f32, 16, "smooth", 0);
+   format_step("float4, flat", GL_FLOAT, GL_FALSE, 4, f32, 16, "flat", 0);
+   format_step("ubyte4 norm, smooth", GL_UNSIGNED_BYTE, GL_TRUE, 4, u8, 4, "smooth", 0);
+   format_step("ubyte4 norm, flat", GL_UNSIGNED_BYTE, GL_TRUE, 4, u8, 4, "flat", 0);
+   format_step("ushort4 norm", GL_UNSIGNED_SHORT, GL_TRUE, 4, u16, 8, "smooth", 0);
+   format_step("ushort4", GL_UNSIGNED_SHORT, GL_FALSE, 4, u16raw, 8, "smooth", 0);
+   format_step("short4", GL_SHORT, GL_FALSE, 4, s16raw, 8, "smooth", 0);
+   format_step("half4", GL_HALF_FLOAT, GL_FALSE, 4, f16, 8, "smooth", 0);
+   format_step("float3 in a vec4", GL_FLOAT, GL_FALSE, 3, f32, 12, "smooth", 0);
+   format_step("ubyte2 norm in a vec4", GL_UNSIGNED_BYTE, GL_TRUE, 2, u8, 4, "smooth", 0);
+   format_step("byte4 norm", GL_BYTE, GL_TRUE, 4, s8, 4, "smooth", 0);
+   format_step("float4, divisor 1", GL_FLOAT, GL_FALSE, 4, f32, 16, "smooth", 1);
+   format_step("float4, divisor 2", GL_FLOAT, GL_FALSE, 4, f32, 16, "smooth", 2);
+   format_step("ubyte4 norm, divisor 1", GL_UNSIGNED_BYTE, GL_TRUE, 4, u8, 4, "flat", 1);
 }
 
 int main(void)
@@ -218,6 +288,9 @@ int main(void)
    check("rgb10a2 clear", 255, 0, 0);
    glDrawArrays(GL_TRIANGLES, 3, 3);
    check("rgb10a2 draw", 0, 0, 255);
+
+   /* Last: it leaves its own program and attributes bound. */
+   vertex_formats();
 
    return 0;
 }

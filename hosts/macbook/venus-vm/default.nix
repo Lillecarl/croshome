@@ -74,10 +74,14 @@ let
     # The wrapper also ignored the draw's first vertex and fetched odd
     # strip triangles with flipped winding; with moltenvk-mesh-base-vertex
     # it adds the base vertex and uses Vulkan's strip order.
+    # mesh-vertex-formats, here and in MoltenVK: the wrapper fetches each
+    # attribute itself, and read packed bytes, shorts and halves as floats
+    # and per-instance attributes per vertex. Chromium draws with both.
     patches = [
       ./spirv-cross-robust-size-index.patch
       ./spirv-cross-mesh-wrapper.patch
       ./spirv-cross-mesh-base-vertex.patch
+      ./spirv-cross-mesh-vertex-formats.patch
     ];
   };
 
@@ -107,6 +111,7 @@ let
         patches = old.patches or [ ] ++ [
           ./moltenvk-depth-no-host-transfer.patch
           ./moltenvk-mesh-base-vertex.patch
+          ./moltenvk-mesh-vertex-formats.patch
         ];
         # nixpkgs renames the SPIRV-Cross namespace; the fork spells it once.
         postPatch = old.postPatch + ''
