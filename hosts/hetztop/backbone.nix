@@ -13,8 +13,8 @@ let
   macbookKey = key;
   fp4Port = 51823;
   # /var/lib/wireguard/backbone.key.pub on the phone, which makes its key on
-  # first boot. No peer until it is filled in.
-  fp4Key = null;
+  # first boot.
+  fp4Key = "Uq4KUlVW/CUhlZPCPEBkp0/b+mUqTahdC1W5zSTy108=";
   names = import ../../modules/backbone-hosts.nix;
 in
 {
