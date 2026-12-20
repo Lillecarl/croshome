@@ -153,6 +153,43 @@ Patches in hosts/macbook/venus-vm/ (all against Mesa 26.2.2 / UTM pins):
    Still unsupported on the mesh path: firstInstance, and indirect draws
    (MVKCmdDraw rejects both with a log line).
 
+## Desktop guests (2026-12-20)
+
+`macdesk` (attributes `niri`, `domicile` in `hosts/macbook/venus-vm`): a
+compositor on the whole screen, or `macdesk --window`. ssh: 127.0.0.1:2226.
+Mesa 26.3.2. domicile is a prebuilt store path copied from shitbox
+(`domicile.nix`), run on zink.
+
+11. domicile on virgl: Chromium's ANGLE refuses ES 3.0 ("Requested version is
+    not supported") and the desk draws on the CPU. Its Vulkan backend
+    (`--use-angle=vulkan`) refuses it too.
+12. zink, GPU process aborts: host "failed to look up object N of type 8".
+    Venus could not import shm (macOS's stand-in for dma_buf) into another
+    context. Fix: virglrenderer-venus-import-shm.patch.
+13. zink, coloured triangles: the mesh path read packed vertex formats as
+    floats and instanced attributes per vertex. Fix:
+    {moltenvk,spirv-cross}-mesh-vertex-formats.patch. MVKFormatType is the
+    type a shader sees, not the stored one.
+
+Frame rate, es2gears on zink in domicile: 120 FPS for 25 s, then 97-100.
+
+Open:
+
+- A virgl client under a zink compositor kills the compositor. Host: "failed to
+  import resource: invalid res_id N". Seen twice, both times as Firefox started
+  with MESA_LOADER_DRIVER_OVERRIDE unset.
+- Firefox on zink in domicile shows a blank, see-through page.
+  gfx.webrender.software=true works. Not the cause: partial present, the
+  compositor prefs, widget.dmabuf, or anything gltest covers.
+- es2gears under niri fell from 120 to about 20 FPS within 15 s, on virgl and
+  zink, at two window sizes. Not reproduced in domicile. Cause unknown.
+- `domicile screenshot` writes a blank white image.
+- Audio: PipeWire has the sink. Nobody has listened to it.
+
+Traps: a gltest run counts only if it names the Apple GPU; with no host ICD
+zink falls back to llvmpipe, which passes everything. MoltenVK's ICD file is in
+the `out` output, and `nix build` links `bin`.
+
 ## Rejected hypotheses (do not retry)
 
 - no_gpl (VN_DEBUG=result,no_gpl): identical failure, same object id.
