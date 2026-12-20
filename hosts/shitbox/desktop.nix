@@ -28,6 +28,9 @@
     powerOnBoot = true;
   };
 
+  # Screen capture through domicile's ScreenCast portal, a test client for it.
+  programs.obs-studio.enable = true;
+
   services.udisks2.enable = true; # the domicile shell's drives panel
   hardware.uinput.enable = true;
   services.avahi = {
