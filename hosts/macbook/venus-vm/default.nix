@@ -6,9 +6,14 @@
 # come from UTM's forks, at the revisions UTM itself pins in
 # https://github.com/utmapp/UTM/blob/main/patches/sources.
 #
+# The GPU test, which powers off when it finishes:
 #   nix build --file hosts/macbook/venus-vm run && ./result/bin/venus-vm
+# A Linux desktop on the whole screen (./desktop.nix), as `niri` or `domicile`:
+#   nix build --file hosts/macbook/venus-vm niri && ./result/bin/macdesk
 {
   pkgs ? import /etc/nixpkgs { system = "aarch64-darwin"; },
+  domicileSrc ? fetchTree (builtins.fromJSON (builtins.readFile ../../../flake.lock))
+    .nodes.domicile.locked,
 }:
 let
   inherit (pkgs) lib;
@@ -182,15 +187,24 @@ let
         ];
       });
 
-  guest = import "${pkgs.path}/nixos" {
-    system = "aarch64-linux";
-    configuration =
-      { modulesPath, pkgs, ... }:
-      {
-        imports = [ "${modulesPath}/virtualisation/qemu-vm.nix" ];
+  nixosGuest =
+    module:
+    import "${pkgs.path}/nixos" {
+      system = "aarch64-linux";
+      configuration.imports = [
+        gpuGuest
+        module
+      ];
+    };
 
+  # What every guest needs for GL and Vulkan on the host's GPU.
+  gpuGuest =
+    { modulesPath, pkgs, ... }:
+    {
+      imports = [ "${modulesPath}/virtualisation/qemu-vm.nix" ];
+
+      config = {
         system.stateVersion = "26.11";
-        networking.hostName = "venus";
 
         # Linux 7.2 is the first with VIRTIO_GPU_F_BLOB_ALIGNMENT, which
         # ./qemu-blob-alignment.patch offers.
@@ -229,64 +243,86 @@ let
             ./mesa-zink-venus-static-vertex-input.patch
           ];
         });
-        environment.systemPackages = [
-          pkgs.vulkan-tools
-          pkgs.mesa-demos
-        ];
 
+        # Every guest passes `-display cocoa,gl=es`: EGL through ANGLE.
+        # virglrenderer imports a Venus blob into GL (a Vulkan client
+        # presenting to the compositor) only on EGL; on CGL (gl=core) the
+        # compositor's context dies with EINVAL on PIPE_RESOURCE_SET_TYPE.
         virtualisation = {
           host.pkgs = hostPkgs;
           qemu.package = qemu;
           memorySize = 8192;
           cores = 8;
-          diskImage = null;
           graphics = true;
-          sharedDirectories.out = {
-            source = "$VENUS_OUT";
-            target = "/out";
-          };
-          qemu.options = [
-            "-device virtio-gpu-gl-pci,venus=on,blob=on,hostmem=4G"
-            # gl=es: EGL through ANGLE. virglrenderer imports a Venus blob
-            # into GL (a Vulkan client presenting to the compositor) only on
-            # EGL; on CGL (gl=core) the compositor's context dies with
-            # EINVAL on PIPE_RESOURCE_SET_TYPE.
-            "-display cocoa,gl=es"
-          ];
-        };
-
-        programs.niri.enable = true;
-
-        # Root, so the test writes to the 9p share without an ownership map.
-        # greetd refuses to start without default_session, even when
-        # initial_session is the only session that ever runs.
-        services.greetd =
-          let
-            session = {
-              user = "root";
-              # greetd drops session output; the test copies this file out.
-              command = "${pkgs.bash}/bin/sh -c 'exec ${lib.getExe pkgs.niri} --config ${niriConfig pkgs} > /tmp/niri.log 2>&1'";
-            };
-          in
-          {
-            enable = true;
-            settings.initial_session = session;
-            settings.default_session = session;
-          };
-
-        # The console is the graphical tty, so a session that never comes up
-        # leaves no trace on the host without this.
-        systemd.services.venus-journal = {
-          wantedBy = [ "multi-user.target" ];
-          serviceConfig.Type = "oneshot";
-          script = ''
-            sleep 240
-            journalctl -b --no-pager > /out/journal.txt 2>&1
-            if [ ! -e /out/keep ]; then systemctl poweroff; fi
-          '';
+          qemu.options = [ "-device virtio-gpu-gl-pci,venus=on,blob=on,hostmem=4G" ];
         };
       };
-  };
+    };
+
+  desktopGuest =
+    session:
+    nixosGuest {
+      imports = [
+        ./desktop.nix
+        session
+      ];
+    };
+  niriGuest = desktopGuest ./niri.nix;
+  domicileGuest = desktopGuest (
+    import ./domicile.nix { domicileModule = "${domicileSrc}/distro/nix/nixos.nix"; }
+  );
+
+  guest = nixosGuest (
+    { pkgs, ... }:
+    {
+      networking.hostName = "venus";
+
+      environment.systemPackages = [
+        pkgs.vulkan-tools
+        pkgs.mesa-demos
+      ];
+
+      virtualisation = {
+        diskImage = null;
+        sharedDirectories.out = {
+          source = "$VENUS_OUT";
+          target = "/out";
+        };
+        qemu.options = [ "-display cocoa,gl=es" ];
+      };
+
+      programs.niri.enable = true;
+
+      # Root, so the test writes to the 9p share without an ownership map.
+      # greetd refuses to start without default_session, even when
+      # initial_session is the only session that ever runs.
+      services.greetd =
+        let
+          session = {
+            user = "root";
+            # greetd drops session output; the test copies this file out.
+            command = "${pkgs.bash}/bin/sh -c 'exec ${lib.getExe pkgs.niri} --config ${niriConfig pkgs} > /tmp/niri.log 2>&1'";
+          };
+        in
+        {
+          enable = true;
+          settings.initial_session = session;
+          settings.default_session = session;
+        };
+
+      # The console is the graphical tty, so a session that never comes up
+      # leaves no trace on the host without this.
+      systemd.services.venus-journal = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig.Type = "oneshot";
+        script = ''
+          sleep 240
+          journalctl -b --no-pager > /out/journal.txt 2>&1
+          if [ ! -e /out/keep ]; then systemctl poweroff; fi
+        '';
+      };
+    }
+  );
 
   niriConfig =
     pkgs:
@@ -398,23 +434,54 @@ let
     };
 
   # qemu-common pins `virt-11.0` for darwin hosts; UTM's fork is QEMU 10.0.
-  vm = pkgs.runCommand "venus-vm-script" { } ''
-    mkdir -p $out/bin
-    substitute ${guest.config.system.build.vm}/bin/run-venus-vm $out/bin/run-venus-vm \
-      --replace-fail "-machine virt-11.0," "-machine virt-10.0,"
-    chmod +x $out/bin/run-venus-vm
+  vmScript =
+    guest:
+    let
+      script = "run-${guest.config.networking.hostName}-vm";
+    in
+    pkgs.runCommand script { meta.mainProgram = script; } ''
+      mkdir -p $out/bin
+      substitute ${guest.config.system.build.vm}/bin/${script} $out/bin/${script} \
+        --replace-fail "-machine virt-11.0," "-machine virt-10.0,"
+      chmod +x $out/bin/${script}
+    '';
+
+  vm = vmScript guest;
+
+  # virglrenderer wraps Venus blobs as MTLTextures through ANGLE's Metal
+  # device, which exists only on ANGLE's Metal backend; WebKit's ANGLE
+  # (what UTM ships) defaults to it, nixpkgs' does not.
+  hostGpuEnv = ''
+    export VK_DRIVER_FILES=${moltenvk}/share/vulkan/icd.d/MoltenVK_icd.json
+    export ANGLE_DEFAULT_PLATFORM=metal
   '';
+
+  # `macdesk` fills the screen; `macdesk --window` does not.
+  # Both sessions boot from the same disk, so run one at a time.
+  desktopFor =
+    guest:
+    pkgs.writeShellApplication {
+      name = "macdesk";
+      text = ''
+        export MACDESK_FULLSCREEN=on
+        if [ "''${1:-}" = --window ]; then
+          MACDESK_FULLSCREEN=off
+          shift
+        fi
+        export MACDESK_STATE=''${MACDESK_STATE:-$HOME/.local/state/macdesk}
+        mkdir -p "$MACDESK_STATE"
+        export NIX_DISK_IMAGE=$MACDESK_STATE/root.qcow2
+        ${hostGpuEnv}
+        exec ${lib.getExe (vmScript guest)} "$@"
+      '';
+    };
 
   run = pkgs.writeShellApplication {
     name = "venus-vm";
     text = ''
       export VENUS_OUT=''${VENUS_OUT:-$PWD/venus-out}
       mkdir -p "$VENUS_OUT"
-      export VK_DRIVER_FILES=${moltenvk}/share/vulkan/icd.d/MoltenVK_icd.json
-      # virglrenderer wraps Venus blobs as MTLTextures through ANGLE's Metal
-      # device, which exists only on ANGLE's Metal backend; WebKit's ANGLE
-      # (what UTM ships) defaults to it, nixpkgs' does not.
-      export ANGLE_DEFAULT_PLATFORM=metal
+      ${hostGpuEnv}
       # Host-side Vulkan validation: vkr enables VK_LAYER_KHRONOS_validation
       # with VKR_DEBUG=validate, so a failing host pipeline create logs its
       # reason instead of surfacing only as a guest bind lookup error.
@@ -435,8 +502,12 @@ in
     spirv-cross
     virglrenderer
     qemu
+    niriGuest
+    domicileGuest
     guest
     vm
     run
     ;
+  niri = desktopFor niriGuest;
+  domicile = desktopFor domicileGuest;
 }
