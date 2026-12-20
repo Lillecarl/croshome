@@ -396,6 +396,21 @@ in
             ];
             root_gib = 64;
           };
+          # Chromium-sized aarch64 builders: 192 Graviton cores. Spot on
+          # 2026-12-20: c8g.metal-48xl about $0.85/h in every zone,
+          # c8g.48xlarge $0.99-2.35/h. A source tree, its build and the
+          # store fit in 600 GiB.
+          templates.spot-arm-big = {
+            arch = "aarch64";
+            instance_types = [
+              "c8g.metal-48xl"
+              "c8g.48xlarge"
+              "m8g.48xlarge"
+              "r8g.48xlarge"
+            ];
+            root_gib = 600;
+            max_lifetime = 6 * 3600;
+          };
         };
         # aarch64-darwin builders as NoMac Macs: an M5 Pro VM with 6 cores
         # and 8 GB, $0.90 an hour by the minute. One builds from start in
@@ -437,6 +452,22 @@ in
                 systems = [ "aarch64-linux" ];
               }
             ]
+          ++ [
+            # Only a client that names it (`pynixd-pool://aws-arm-big`)
+            # builds here: the feature below is one no derivation asks for.
+            {
+              name = "aws-arm-big";
+              template = "spot-arm-big";
+              systems = [ "aarch64-linux" ];
+              features = [ "aws-spot-big" ];
+              mandatory_features = [ "aws-spot-big" ];
+              max_instances = 1;
+              # One Chromium at a time gets every core.
+              slots = 2;
+              idle_seconds = 600;
+              launch_timeout = 300;
+            }
+          ]
           ++ [
             {
               name = "nomac-darwin";
