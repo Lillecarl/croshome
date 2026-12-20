@@ -21,6 +21,13 @@ let
         <feature name="android.hardware.nfc.hce" />
     </permissions>
   '';
+
+  # AOSP's default (system/nfc conf/, lineage-20.0). Waydroid's /system/etc
+  # copy is empty, and libnfc then defaults SCREEN_OFF_POWER_STATE to 0:
+  # power-off sleep closes the HAL, closing /dev/nci0 powers the ST21NFCD
+  # off, and the stack times out on the reset that follows. /vendor/etc
+  # wins over /system/etc in libnfc's search.
+  libnfcConf = ./waydroid-nfc/libnfc-nci.conf;
 in
 {
   # Tests /dev/nci0 without Android: reads an ID card's eMRTD SELECT answer.
@@ -45,6 +52,7 @@ in
       install -Dm644 -t ${overlay}/etc/init ${hal}/vendor/etc/init/android.hardware.nfc-service.deckard.rc
       install -Dm644 -t ${overlay}/etc/vintf/manifest ${hal}/vendor/etc/vintf/manifest/android.hardware.nfc-service.deckard.xml
       install -Dm644 ${features} ${overlay}/etc/permissions/android.hardware.nfc.xml
+      install -Dm644 ${libnfcConf} ${overlay}/etc/libnfc-nci.conf
     '';
   };
 }
