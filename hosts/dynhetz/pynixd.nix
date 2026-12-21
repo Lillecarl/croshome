@@ -463,7 +463,13 @@ in
               name = "aws-arm-big";
               template = "spot-arm-big";
               systems = [ "aarch64-linux" ];
-              features = [ "aws-spot-big" ];
+              # `big-parallel`: Nix's default on the builder, which the
+              # controller cannot see before one registers. Without it a
+              # Chromium build with no builder up fails instead of launching.
+              features = [
+                "aws-spot-big"
+                "big-parallel"
+              ];
               mandatory_features = [ "aws-spot-big" ];
               max_instances = 1;
               # A build tree that outlives the build, for Domicile's
