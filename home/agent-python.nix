@@ -74,6 +74,8 @@
       libcst
       tree-sitter
       boto3
+      # botocore's login credential provider (`aws login` profiles) needs it.
+      awscrt
       kubernetes-asyncio
       # The umbrella's kr8s fork, the client `ekn` uses. Not in nixpkgs.
       (callPackage (inputs.nixidae.outPath + "/kappy/nix/kr8s.nix") {
