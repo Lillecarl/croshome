@@ -410,6 +410,10 @@ in
             ];
             root_gib = 600;
             max_lifetime = 6 * 3600;
+            # The research installer, which knows `--derivation-plugins`
+            # (nixidae-impure-cache). The lab bucket serves it only through
+            # the default VPC's S3 gateway endpoint, where the builders run.
+            installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-aarch64-linux.tar.zst";
           };
         };
         # aarch64-darwin builders as NoMac Macs: an M5 Pro VM with 6 cores
@@ -462,6 +466,9 @@ in
               features = [ "aws-spot-big" ];
               mandatory_features = [ "aws-spot-big" ];
               max_instances = 1;
+              # A build tree that outlives the build, for Domicile's
+              # incremental engine builds (pynixd docs/design/impure-cache).
+              derivation_plugins = [ { kind = "impure-cache"; } ];
               # One Chromium at a time gets every core.
               slots = 2;
               idle_seconds = 600;
