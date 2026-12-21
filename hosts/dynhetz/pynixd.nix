@@ -410,6 +410,10 @@ in
             ];
             root_gib = 600;
             max_lifetime = 6 * 3600;
+            # The research installer, which knows `--derivation-plugins`
+            # (nixidae-impure-cache). The lab bucket serves it only through
+            # the default VPC's S3 gateway endpoint, where the builders run.
+            installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-aarch64-linux.tar.zst";
           };
         };
         # aarch64-darwin builders as NoMac Macs: an M5 Pro VM with 6 cores
@@ -459,9 +463,22 @@ in
               name = "aws-arm-big";
               template = "spot-arm-big";
               systems = [ "aarch64-linux" ];
-              features = [ "aws-spot-big" ];
+              # `big-parallel`: Nix's default on the builder, which the
+              # controller cannot see before one registers. Without it a
+              # Chromium build with no builder up fails instead of launching.
+              features = [
+                "aws-spot-big"
+                "big-parallel"
+              ];
               mandatory_features = [ "aws-spot-big" ];
               max_instances = 1;
+              # A build tree that outlives the build, for Domicile's
+              # incremental engine builds (pynixd docs/design/impure-cache).
+              derivation_plugins = [ { kind = "impure-cache"; } ];
+              # The builder downloads a fixed-output input of 8 MiB or more
+              # from upstream: dynhetz pushed Chromium's 11.3 GB of sources
+              # at 9 MB/s (pynixd docs/design/fixed-input-fetch).
+              fetch_fixed_inputs_from = 8388608;
               # One Chromium at a time gets every core.
               slots = 2;
               idle_seconds = 600;
