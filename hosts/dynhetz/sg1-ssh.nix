@@ -28,23 +28,47 @@ let
   // {
     p360-8974 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMIQ0qFWEKGpabNTJ4Pn+sYYMLDATmcGSdtN4eGwPXAl";
   };
+  # SG1's edge VM (solid-kubernetes environments/sg1/nixos/hosts/sg1-edge.nix)
+  # on its primary /64, not the egress /64. Its primary IPv4's port 22 is
+  # pynixd's, forwarded. Read on 2026-12-21 from dynhetz and from sg1-n1;
+  # both paths gave this key.
+  edge = {
+    address = "2a01:4f9:c015:5640::1";
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIaohmywuorKmYsrDe3DbJtECH2TYLsr8NTg9FzngGX4";
+  };
 in
 {
-  programs.ssh.knownHosts = lib.mapAttrs' (
-    n: name:
-    lib.nameValuePair name {
-      hostNames = [
-        name
-        "${egress6}::${n}"
-      ];
-      publicKey = hostKeys.${name};
-    }
-  ) names;
-  programs.ssh.extraConfig = lib.concatStrings (
-    lib.mapAttrsToList (n: name: ''
-      Host ${name}
-        HostName ${egress6}::${n}
+  programs.ssh.knownHosts =
+    lib.mapAttrs' (
+      n: name:
+      lib.nameValuePair name {
+        hostNames = [
+          name
+          "${egress6}::${n}"
+        ];
+        publicKey = hostKeys.${name};
+      }
+    ) names
+    // {
+      sg1-edge = {
+        hostNames = [
+          "sg1-edge"
+          edge.address
+        ];
+        inherit (edge) publicKey;
+      };
+    };
+  programs.ssh.extraConfig =
+    lib.concatStrings (
+      lib.mapAttrsToList (n: name: ''
+        Host ${name}
+          HostName ${egress6}::${n}
+          User root
+      '') names
+    )
+    + ''
+      Host sg1-edge
+        HostName ${edge.address}
         User root
-    '') names
-  );
+    '';
 }
