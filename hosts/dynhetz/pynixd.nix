@@ -447,6 +447,40 @@ in
             # the default VPC's S3 gateway endpoint, where the builders run.
             installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-aarch64-linux.tar.zst";
           };
+          # Chromium-sized x86_64 builders, in order of preference, for
+          # testing Domicile's x86_64 build. An Intel vCPU is a hyperthread;
+          # on AMD's 7a and 8a a vCPU is a core. So 384 Intel vCPUs and 192
+          # AMD ones are both 192 cores. Granite Rapids (c8i, 3.9 GHz) and
+          # Turin (m8a, 4.5 GHz) first, then Genoa (c7a/m7a), then 96 cores.
+          # Spot in eu-north-1a on 2026-12-22, $/h: c8i.metal-96xl 1.93,
+          # c8i.96xlarge 2.14, m8a.metal-48xl 1.66, m8a.48xlarge 2.04,
+          # c8id 2.31, m8id 2.66, c7a.metal-48xl 1.79, m7a.metal-48xl 1.18,
+          # c8i.metal-48xl 2.35 (0.96 in 1b). Left out: r8i/x8i (3-6 TiB of
+          # memory), c7i/m7i/r7i (3.2 GHz, no cheaper). No store volume: a
+          # test, not a daily builder.
+          templates.spot-x86-big = {
+            instance_types = [
+              "c8i.metal-96xl"
+              "c8i.96xlarge"
+              "m8a.metal-48xl"
+              "m8a.48xlarge"
+              "c8id.metal-96xl"
+              "c8id.96xlarge"
+              "m8id.metal-96xl"
+              "m8id.96xlarge"
+              "c7a.metal-48xl"
+              "c7a.48xlarge"
+              "m7a.metal-48xl"
+              "m7a.48xlarge"
+              "c8i.metal-48xl"
+              "c8i.48xlarge"
+              "c8id.metal-48xl"
+              "c8id.48xlarge"
+            ];
+            root_gib = 600;
+            max_lifetime = 6 * 3600;
+            installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-x86_64-linux.tar.zst";
+          };
         };
         # aarch64-darwin builders as NoMac Macs: an M5 Pro VM with 6 cores
         # and 8 GB, $0.90 an hour by the minute. One builds from start in
@@ -512,6 +546,23 @@ in
               # at 9 MB/s (pynixd docs/design/fixed-input-fetch).
               fetch_fixed_inputs_from = 8388608;
               # One Chromium at a time gets every core.
+              slots = 2;
+              idle_seconds = 600;
+              launch_timeout = 300;
+            }
+            # aws-arm-big's twin for x86_64-linux (`pynixd-pool://aws-x86-big`).
+            {
+              name = "aws-x86-big";
+              template = "spot-x86-big";
+              systems = [ "x86_64-linux" ];
+              features = [
+                "aws-spot-big"
+                "big-parallel"
+              ];
+              mandatory_features = [ "aws-spot-big" ];
+              max_instances = 1;
+              derivation_plugins = [ { kind = "impure-cache"; } ];
+              fetch_fixed_inputs_from = 8388608;
               slots = 2;
               idle_seconds = 600;
               launch_timeout = 300;
