@@ -410,6 +410,15 @@ in
             ];
             root_gib = 600;
             max_lifetime = 6 * 3600;
+            # All of /nix (store, impure cache trees) on one gp3 volume that
+            # outlives the instances, so the next builder starts warm. About
+            # $55 a month at rest (User, 2026-12-22). pynixd
+            # docs/design/remembered-store.md.
+            store_volume = {
+              size_gib = 300;
+              iops = 6000;
+              throughput = 500;
+            };
             # The research installer, which knows `--derivation-plugins`
             # (nixidae-impure-cache). The lab bucket serves it only through
             # the default VPC's S3 gateway endpoint, where the builders run.
