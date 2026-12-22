@@ -72,6 +72,8 @@
             "https://phorge.sg1.dynamist.cloud"
           ];
         };
+        # slack_* tools and /slack, as the account in agent-slack's credentials file.
+        dynamcp.plugins.slack.enable = true;
         salesGrammar.enable = true;
         standup = {
           enable = true;
