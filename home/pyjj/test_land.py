@@ -216,3 +216,43 @@ def test_a_trunk_diverged_from_its_remote_follows_the_remote(
     assert repo.ids("main@origin") == [theirs]
     assert repo.ids(f"{theirs} & ::main") == [theirs]
     assert not repo.ok("bookmark", "list", "--conflicted").strip()
+
+
+def second(repo: Repo) -> Repo:
+    """Another workspace of `repo`, with a finished commit to land."""
+    root = repo.root.parent / "second"
+    repo.ok("workspace", "add", str(root))
+    other = Repo.__new__(Repo)
+    other.root, other.env = root, repo.env
+    other.ok("new", "main")
+    other.write("second.txt", "second\n")
+    other.ok("commit", "-m", "from second")
+    return other
+
+
+def test_a_read_only_default_workspace_follows_trunk(repo: Repo) -> None:
+    other = second(repo)
+    repo.ok("config", "set", "--workspace", "pyjj.read-only", "true")
+    landed = other.run("wf", "land")
+    assert landed.returncode == 0, landed.stderr
+    assert "Moved the default workspace to main." in landed.stderr
+    assert (repo.root / "second.txt").read_text() == "second\n"
+    assert repo.ids("default@-") == repo.ids("main")
+
+
+def test_a_read_only_default_workspace_with_changes_stays(repo: Repo) -> None:
+    other = second(repo)
+    repo.ok("config", "set", "--workspace", "pyjj.read-only", "true")
+    repo.write("base.txt", "edited by hand\n")
+    landed = other.run("wf", "land")
+    assert landed.returncode == 0, landed.stderr
+    assert "Warning: " in landed.stderr
+    assert (repo.root / "base.txt").read_text() == "edited by hand\n"
+    assert other.ids("main") == other.ids("@-")
+
+
+def test_a_writable_default_workspace_is_left_alone(repo: Repo) -> None:
+    other = second(repo)
+    before = repo.ids("default@")
+    other.ok("wf", "land")
+    assert other.ids("default@") == before

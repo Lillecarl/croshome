@@ -45,6 +45,10 @@ rebased and trunk where it was; running `land` again starts over.
 A trunk that follows its remote drops its unpushed generated commits
 the same way, and the command writes them again on the rebased trunk.
 
+A default workspace marked read-only (`pyjj.read-only`) mirrors trunk:
+`land` moves it there, since nothing else can. Not when it holds changes
+of its own; `land` says so and the landing stands.
+
 Landings in one repository are serialised by a lock file in the shared
 repo directory, so two workspaces landing at once take turns instead of
 leaving trunk conflicted. Trunk only moves forward. Only the local
@@ -72,6 +76,8 @@ if TYPE_CHECKING:
 # only from outside the lock (a second clone, a hand-moved bookmark).
 ATTEMPTS = 3
 
+MIRROR = "default"
+
 
 class Land(pyjj.Workflow):
     name = "land"
@@ -93,18 +99,43 @@ class Land(pyjj.Workflow):
                 "Set both pyjj.land.generated and pyjj.land.generate, or neither."
             )
         with _serialised(Path(repo.workspace.repo_path)):
-            followed = _follow_remote(repo, args.onto, generated or "none()")
-            if isinstance(followed, int):
-                return followed
-            if not generate:
-                return _land_plain(repo, args.onto)
-            for _ in range(ATTEMPTS):
-                result = _land_generated(
-                    repo, args.onto, generated, generate, followed.regenerate
-                )
-                if result is not None:
-                    return result
-            return _fail(f"{args.onto} kept moving; run land again.")
+            result = _land(repo, args.onto, generated, generate)
+            if result == 0:
+                _move_mirror(repo, args.onto)
+            return result
+
+
+def _land(
+    repo: pyjj.Repo, onto: str, generated: str | None, generate: str | None
+) -> int:
+    followed = _follow_remote(repo, onto, generated or "none()")
+    if isinstance(followed, int):
+        return followed
+    if not generated or not generate:
+        return _land_plain(repo, onto)
+    for _ in range(ATTEMPTS):
+        result = _land_generated(repo, onto, generated, generate, followed.regenerate)
+        if result is not None:
+            return result
+    return _fail(f"{onto} kept moving; run land again.")
+
+
+def _move_mirror(repo: pyjj.Repo, onto: str) -> None:
+    """Move a read-only default workspace onto trunk."""
+    mirror = repo.reload().workspaces.get(MIRROR)
+    if mirror is None or mirror.root is None or not mirror.root.is_dir():
+        return
+    if not pyjj.lifecycle.is_read_only(pyjj.lifecycle.settings_at(str(mirror.root))):
+        return
+    trunk = repo.bookmarks[onto].target
+    if [parent.id for parent in mirror.target.parents] == [trunk.id]:
+        return
+    try:
+        repo.move_workspace(MIRROR, onto)
+    except pyjj.workspaces.MoveRefused as e:
+        print(f"Warning: {e}", file=sys.stderr)
+    else:
+        print(f"Moved the {MIRROR} workspace to {onto}.", file=sys.stderr)
 
 
 def _land_plain(repo: pyjj.Repo, onto: str) -> int:
