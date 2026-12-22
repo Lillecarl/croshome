@@ -98,32 +98,110 @@ def test_a_merged_import_keeps_its_history(repo: Repo) -> None:
     assert repo.ids(f"{own[0]}-") == repo.ids('description(substring:"someone else")')
 
 
+def publish(repo: Repo, tmp_path: Path) -> Path:
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    repo.ok("git", "remote", "add", "origin", str(bare))
+    repo.ok("git", "push", "--bookmark", "main")
+    return bare
+
+
+def _remote_moves(repo: Repo, bare: Path) -> str:
+    """Someone else pushes one empty commit onto the published main."""
+    base = repo.ids("main")[0]
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(bare), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={**os.environ, **GIT_ENV},
+        ).stdout.strip()
+
+    tree = git("rev-parse", f"{base}^{{tree}}")
+    theirs = git("commit-tree", tree, "-p", base, "-m", "theirs")
+    git("update-ref", "refs/heads/main", theirs)
+    return theirs
+
+
+def test_a_merged_pushed_branch_keeps_its_commits(repo: Repo, tmp_path: Path) -> None:
+    """A merge of a branch that lives on a remote lands as is: those
+    commits are immutable, and not this workspace's to move (#37)."""
+    publish(repo, tmp_path)
+    repo.ok("new", "main", "-m", "branch")
+    repo.write("branch.txt", "b\n")
+    repo.ok("bookmark", "create", "topic", "-r", "@")
+    repo.ok("git", "push", "--bookmark", "topic")
+    repo.ok("bookmark", "untrack", "topic@origin")
+    branch = repo.ids("topic@origin")
+    repo.ok("new", "main", "-m", "someone else landed")
+    repo.write("other.txt", "o\n")
+    repo.ok("bookmark", "set", "main", "-r", "@")
+    repo.ok("new", "main", "-m", "own")
+    repo.write("own.txt", "own\n")
+    repo.ok("new", "@", "topic@origin", "-m", "merge the branch")
+    repo.ok("new")
+    merge = repo.ids("@-")
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert "Landed 2 commits" in result.stdout
+    assert repo.ids("main") == merge
+
+    # and when trunk moves, only the workspace's own commits are rebased
+    repo.ok("new", "main-", "-m", "more")
+    repo.write("more.txt", "m\n")
+    repo.ok("new", "@", "topic@origin", "-m", "merge again")
+    repo.ok("new")
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert repo.ids("topic@origin") == branch
+    assert repo.ids(f"{branch[0]} & ::main") == branch
+
+
+def test_following_the_remote_writes_generated_commits_again(
+    repo: Repo, tmp_path: Path
+) -> None:
+    """A generated commit names its parent. When trunk follows a remote
+    that moved, the unpushed one is dropped and generated anew (#88)."""
+    bare = publish(repo, tmp_path)
+    script = tmp_path / "generate"
+    script.write_text(
+        "#!/bin/sh\nset -e\n"
+        "git rev-parse HEAD > lock.txt\n"
+        f"{PYJJ} commit -m 'generated lock'\n"
+    )
+    script.chmod(0o755)
+    config = Path(repo.env["XDG_CONFIG_HOME"]) / "jj" / "config.toml"
+    config.write_text(
+        config.read_text()
+        + "land.generated = 'description(substring:\"generated lock\")'\n"
+        + f"land.generate = '{script}'\n"
+    )
+    theirs = _remote_moves(repo, bare)
+    repo.ok("new", "main", "-m", "work")
+    repo.write("work.txt", "w\n")
+    repo.ok("new")
+    assert repo.run("wf", "land").returncode == 0
+    first = repo.ids("main")
+    repo.ok("git", "fetch")
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert repo.ids(f"{theirs} & ::main") == [theirs]
+    assert repo.ids("main") != first
+    assert len(repo.ids('::main & description(substring:"generated lock")')) == 1
+    lock = repo.ok("file", "show", "-r", "main", "lock.txt").strip()
+    assert [lock] == repo.ids("main-")
+    assert not repo.ok("bookmark", "list", "--conflicted").strip()
+
+
 def test_a_trunk_diverged_from_its_remote_follows_the_remote(
     repo: Repo, tmp_path: Path
 ) -> None:
     """After a fetch, unpushed local trunk commits and a moved remote
     conflict. land rebases the local side onto the remote, then lands
     (#66)."""
-    bare = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
-    repo.ok("git", "remote", "add", "origin", str(bare))
-    repo.ok("git", "push", "--bookmark", "main")
-    base = repo.ids("main")[0]
-    git = ["git", "-C", str(bare)]
-    tree = subprocess.run(
-        [*git, "rev-parse", f"{base}^{{tree}}"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    theirs = subprocess.run(
-        [*git, "commit-tree", tree, "-p", base, "-m", "theirs"],
-        check=True,
-        capture_output=True,
-        text=True,
-        env={**os.environ, **GIT_ENV},
-    ).stdout.strip()
-    subprocess.run([*git, "update-ref", "refs/heads/main", theirs], check=True)
+    theirs = _remote_moves(repo, publish(repo, tmp_path))
     repo.ok("new", "main", "-m", "unpushed")
     repo.write("unpushed.txt", "u\n")
     repo.ok("bookmark", "set", "main", "-r", "@")

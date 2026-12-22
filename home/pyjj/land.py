@@ -42,6 +42,8 @@ With both set, `land` drops the generated commits from the stack,
 rebases the rest, runs the command, then moves trunk. The bookmark
 moves in a second operation, so a failing command leaves the work
 rebased and trunk where it was; running `land` again starts over.
+A trunk that follows its remote drops its unpushed generated commits
+the same way, and the command writes them again on the rebased trunk.
 
 Landings in one repository are serialised by a lock file in the shared
 repo directory, so two workspaces landing at once take turns instead of
@@ -56,6 +58,7 @@ import fcntl
 import shlex
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -90,13 +93,15 @@ class Land(pyjj.Workflow):
                 "Set both pyjj.land.generated and pyjj.land.generate, or neither."
             )
         with _serialised(Path(repo.workspace.repo_path)):
-            followed = _follow_remote(repo, args.onto)
-            if followed is not None:
+            followed = _follow_remote(repo, args.onto, generated or "none()")
+            if isinstance(followed, int):
                 return followed
             if not generate:
                 return _land_plain(repo, args.onto)
             for _ in range(ATTEMPTS):
-                result = _land_generated(repo, args.onto, generated, generate)
+                result = _land_generated(
+                    repo, args.onto, generated, generate, followed.regenerate
+                )
                 if result is not None:
                     return result
             return _fail(f"{args.onto} kept moving; run land again.")
@@ -128,16 +133,18 @@ def _land_plain(repo: pyjj.Repo, onto: str) -> int:
 
 
 def _land_generated(
-    repo: pyjj.Repo, onto: str, generated: str, generate: str
+    repo: pyjj.Repo, onto: str, generated: str, generate: str, regenerate: bool
 ) -> int | None:
-    """One pass. None: trunk moved while the command ran; go again."""
+    """One pass. None: trunk moved while the command ran; go again.
+    `regenerate`: run the command even with nothing else to land, since
+    following the remote dropped trunk's own generated commits (#88)."""
     trunk = pyjj.bookmark(onto)
     plan = _plan(repo, onto, generated)
     if isinstance(plan, int):
         return plan
     _stack, rewrites = plan
     stale = repo.revs(_own(trunk, "@-")) & generated
-    if not repo.revs(_own(trunk, "@-")) - generated:
+    if not regenerate and not repo.revs(_own(trunk, "@-")) - generated:
         # Nothing of this workspace's own: the command would only
         # re-pin trunk's own generated commit (#58).
         return _catch_up(repo, onto, stale, rewrites)
@@ -249,12 +256,21 @@ def _rebase(tx: pyjj.Transaction, onto: str) -> None:
         tx.rebase(source=change_id, onto=[trunk, *kept])
 
 
-def _follow_remote(repo: pyjj.Repo, onto: str) -> int | None:
+@dataclass(frozen=True, slots=True)
+class Followed:
+    regenerate: bool = False
+
+
+def _follow_remote(repo: pyjj.Repo, onto: str, generated: str) -> Followed | int:
     """Resolve a trunk a fetch left conflicted: rebase its unpushed local
-    side onto the remote side (#66). None when trunk is not conflicted."""
+    side onto the remote side (#66), or an exit code.
+
+    Generated commits on the local side are dropped, not rebased: they
+    name commits that the rebase replaces, and that never reached the
+    remote (#88)."""
     bookmark = repo.bookmarks.get(onto)
     if bookmark is None or len(bookmark.targets) < 2:
-        return None
+        return Followed()
     remote = pyjj.Revset(f"remote_bookmarks(exact:{pyjj.quote(onto)})")
     remote_tips = repo.revs(remote).list()
     if len(remote_tips) != 1:
@@ -268,21 +284,33 @@ def _follow_remote(repo: pyjj.Repo, onto: str) -> int | None:
             f"{onto} is conflicted and its local side holds pushed commit "
             f"{_short(published.list()[0])}; resolve it first."
         )
-    heads = repo.revs(local.heads()).list()
-    if len(heads) != 1:
+    if len(repo.revs(local.heads()).list()) != 1:
         return _fail(
             f"{onto} is conflicted with several local heads; resolve it first."
         )
-    head = heads[0].change_id
+    stale = repo.revs(local & generated)
+    heads = (repo.revs(local) - generated).heads().list()
+    if len(heads) > 1:
+        return _fail(
+            f"{onto} is conflicted with several local heads; resolve it first."
+        )
+    # The abandon and the rebase rewrite commit ids; change ids survive.
+    kept = [commit.change_id for commit in repo.revs(local) - generated]
+    remote_tip = remote_tips[0].id
+    dropped = bool(stale)
     try:
         with repo.transaction(f"land onto {onto}: follow {onto}@remote") as tx:
-            for root in tx.revs(local).roots().list():
-                tx.rebase(source=root.change_id, onto=remote)
-            tx.bookmarks[onto] = head
+            if stale:
+                tx.abandon(stale)
+            if kept:
+                mine = pyjj.Revset(" | ".join(str(c) for c in kept))
+                for root in tx.revs(mine).roots().list():
+                    tx.rebase(source=root.change_id, onto=remote)
+            tx.bookmarks[onto] = heads[0].change_id if heads else remote_tip
     except pyjj.ConflictError as e:
         return _conflict(onto, e)
     print(f"Rebased {onto}'s unpushed commits onto the remote {onto}.", file=sys.stderr)
-    return None
+    return Followed(regenerate=dropped and bool(kept))
 
 
 @contextlib.contextmanager
