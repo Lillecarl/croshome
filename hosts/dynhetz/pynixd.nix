@@ -396,17 +396,40 @@ in
             ];
             root_gib = 64;
           };
-          # Chromium-sized aarch64 builders: 192 Graviton cores. Spot on
-          # 2026-12-20: c8g.metal-48xl about $0.85/h in every zone,
-          # c8g.48xlarge $0.99-2.35/h. A source tree, its build and the
-          # store fit in 600 GiB.
+          # Chromium-sized aarch64 builders, in order of preference: a launch
+          # tries each in the store volume's zone, then each elsewhere. Every
+          # type is its own spot pool, so a long list gets capacity where a
+          # short one is refused (eu-north-1a refused the first four at 4 of
+          # 5 launches on 2026-12-22). 192 Graviton4 cores first, the leanest
+          # memory first; then 96 cores, the next size Graviton has. Spot in
+          # eu-north-1a on 2026-12-22, $/h: c8g.metal-48xl 0.90, m8g.metal-48xl
+          # 1.02, c8g.48xlarge 1.04, r8g.metal-48xl 1.20, c8gn.48xlarge 1.32,
+          # i8g.metal-48xl 1.72, i8g.48xlarge 1.88, m8g.48xlarge 1.91,
+          # i8ge.48xlarge 2.39, r8g.48xlarge 2.55; 96 cores 0.46-0.89. Left
+          # out: x8g (3 TiB of memory a build does not use), c8gd/m8gd
+          # (3.2-3.7), c9g/m9g (Graviton5, no spot offer in the region).
+          # A source tree, its build and the store fit in 600 GiB.
           templates.spot-arm-big = {
             arch = "aarch64";
             instance_types = [
               "c8g.metal-48xl"
               "c8g.48xlarge"
+              "m8g.metal-48xl"
               "m8g.48xlarge"
+              "c8gn.48xlarge"
+              "r8g.metal-48xl"
               "r8g.48xlarge"
+              "i8g.metal-48xl"
+              "i8g.48xlarge"
+              "i8ge.48xlarge"
+              "c8g.metal-24xl"
+              "c8g.24xlarge"
+              "m8g.metal-24xl"
+              "m8g.24xlarge"
+              "c8gn.24xlarge"
+              "r8g.metal-24xl"
+              "r8g.24xlarge"
+              "i8g.24xlarge"
             ];
             root_gib = 600;
             max_lifetime = 6 * 3600;
