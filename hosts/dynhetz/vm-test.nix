@@ -85,7 +85,7 @@
   disko.devices.disk.nvme0.content.partitions.root.content.settings.keyFile = "/tmp/secret.key";
   disko.devices.disk.nvme1.content.partitions.root.content.settings.keyFile = "/tmp/secret.key";
 
-  # ./disko.nix's root LV is a fixed 500G per leg, sized for the real disks.
+  # ./disko.nix's root LV is a fixed 600G per leg, sized for the real disks.
   # The 10G test disks hold nowhere near that.
   disko.devices.lvm_vg.mainpool.lvs.root.size = lib.mkForce "4G";
 

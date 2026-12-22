@@ -26,6 +26,8 @@
 #    unmirrored, one logical volume per PersistentVolumeClaim (see
 #    ../../kube/modules/topolvm.nix). No thin pool: a thin pool cannot shrink,
 #    so one sized to the free space fixes every other LV for good.
+#    To grow `root`, both PVs need the space free; `pvmove` balances them and
+#    needs `modprobe dm_mirror` first.
 #    dmeventd watches the raid1 and logs a failed leg to the journal; nothing
 #    mails about it.
 #
@@ -131,7 +133,7 @@ in
         type = "lvm_vg";
         lvs = {
           root = {
-            size = "500G";
+            size = "600G";
             lvm_type = "raid1";
             content = {
               type = "btrfs";
