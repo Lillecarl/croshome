@@ -107,6 +107,11 @@
   home.packages = [
     # pkgs.t3code
     pkgs.awscli2
+    # Headless Windows test VMs (Newsec), driven over QMP like on
+    # meetinghub. qemu_kvm: this host's arch only. quickemu: its quickget
+    # and the unattended-install ISO it builds.
+    pkgs.qemu_kvm
+    pkgs.quickemu
   ];
 
   # T3 Code, headless: the server workspace from pkgs/t3code (`t3 serve`,
