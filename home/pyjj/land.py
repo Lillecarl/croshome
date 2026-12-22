@@ -10,10 +10,11 @@ landed meanwhile, and the bookmark move publishes this one's work to
 them. Run it with `@` empty, that is, after `pyjj commit`. With nothing
 to land, it only moves `@` onto trunk: how a workspace catches up.
 
-Only this workspace's own commits move: those in `trunk..@` that
-descend from trunk's history. A merge that brings in an unrelated
-history (a subtree import) keeps that parent and its history verbatim,
-so the imported commits keep their hashes.
+Only this workspace's own commits move: the mutable ones in `trunk..@`
+that descend from trunk's history. A merge that brings in an unrelated
+history (a subtree import) or a branch that lives on a remote keeps
+that parent and its history verbatim, so those commits keep their
+hashes. Work already on top of trunk is not rewritten at all.
 
 A fetch can leave trunk conflicted: unpushed local commits on one side,
 a remote that moved on the other. `land` then rebases the local side
@@ -210,10 +211,10 @@ def _plan(
                 f"Commit {_short(commit)} has no description; "
                 "describe it before landing."
             )
-    tip = repo.bookmarks[onto].target
-    rewrites = any(
-        tip not in root.parents for root in repo.revs(_own(trunk, "@")).roots()
-    ) or bool(work & generated)
+    # Work already on top of trunk moves nothing, even where a merged
+    # branch forked from an older trunk.
+    on_top = bool(repo.revs(trunk & pyjj.Revset("@-").ancestors()))
+    rewrites = not on_top or bool(work & generated)
     # A rewrite under another workspace's `@` leaves it stale, and its
     # unsaved edits end up in a divergent orphan.
     shared = work & pyjj.Revset("working_copies() ~ @").ancestors()
@@ -229,9 +230,10 @@ def _plan(
 def _own(trunk: pyjj.Revset, head: str) -> pyjj.Revset:
     """This workspace's commits up to `head`: those in `trunk..head` that
     descend from trunk's history. A history that only shares the root
-    with trunk (a subtree import) is someone else's (#37)."""
+    with trunk (a subtree import) is someone else's, and so is an
+    immutable one (a merged branch that lives on a remote) (#37)."""
     based = (pyjj.Revset(head).ancestors() & trunk.ancestors()) - "root()"
-    return pyjj.Revset(head).since(trunk) & based.descendants()
+    return (pyjj.Revset(head).since(trunk) & based.descendants()) - "immutable()"
 
 
 def _rebase(tx: pyjj.Transaction, onto: str) -> None:
