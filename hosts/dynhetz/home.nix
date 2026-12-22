@@ -100,12 +100,7 @@
   # keep a second copy that can drift from it.
   home.stateVersion = osConfig.system.stateVersion;
 
-  # The `t3` CLI beside the service below: `t3 pair` mints pairing tokens
-  # against the running server, `t3 --help` lists the rest. Scoped to this
-  # host rather than shared in ../../home/packages.nix -- the service it
-  # talks to lives here.
   home.packages = [
-    # pkgs.t3code
     pkgs.awscli2
     # Headless Windows test VMs (Newsec), driven over QMP like on
     # meetinghub. qemu_kvm: this host's arch only. quickemu: its quickget
@@ -116,21 +111,27 @@
     pkgs.xorriso
   ];
 
-  # T3 Code, headless: the server workspace from pkgs/t3code (`t3 serve`,
-  # no browser, pairing URL in the logs). Loopback only -- reach it over
-  # `ssh -L 18789:localhost:18789 dynhetz` and open the pairing URL from
-  # `journalctl --user -u t3code -f` on first start. (linger is already on
-  # for this user, so the user manager -- and this service -- starts at boot
-  # with nobody logged in.)
-  # systemd.user.services.t3code = {
-  #   Unit.Description = "T3 Code server (headless, built from source)";
-  #   Service = {
-  #     ExecStart = "${lib.getExe pkgs.t3code} serve --port 18789 --host 127.0.0.1 --no-browser";
-  #     Restart = "always";
-  #     RestartSec = "2";
-  #   };
-  #   Install.WantedBy = [ "default.target" ];
-  # };
+  # T3 Code, headless: `t3 serve` from pkgs/t3code, wrapped by loadout so the
+  # `claude` profile is its `loadout` provider instance (../../home/loadout.nix
+  # puts the same `t3` on PATH; `t3 pair` mints pairing tokens against this
+  # server). Loopback only: the public face is https://t3.dh.lillecarl.com
+  # behind the dex login (./gate.nix), and over WireGuard ./dev-proxy.nix
+  # serves https://18789.dynhetz.lillecarl.com. The pairing URL is in
+  # `journalctl --user -u t3code -f` on first start. Linger is on for this
+  # user, so the service starts at boot with nobody logged in.
+  systemd.user.services.t3code = {
+    Unit.Description = "T3 Code server (headless, built from source)";
+    Service = {
+      ExecStart = "${config.programs.loadout.profiles.claude.t3code.build.wrapper}/bin/t3 serve --port 18789 --host 127.0.0.1 --no-browser";
+      # The agent's shell tools: a user unit's PATH holds only systemd's own.
+      Environment = [
+        "PATH=/etc/profiles/per-user/${config.home.username}/bin:/run/current-system/sw/bin"
+      ];
+      Restart = "always";
+      RestartSec = "2";
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
 
   # LiteLLM proxy: one OpenAI-style endpoint on loopback :4000 in front of
   # the OpenCode subscriptions, so every agent CLI speaks the same API.

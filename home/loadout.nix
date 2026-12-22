@@ -113,6 +113,9 @@
         instructions.enable = false;
         machine.enable = false;
       };
+      # `t3`, with this profile as T3 Code's `loadout` provider instance.
+      # This profile only: one `t3` on PATH, one instance id.
+      t3code.enable = true;
     };
   };
 

@@ -32,6 +32,7 @@
     ./kubernetes
     ./nat64.nix
     ./sni-proxy.nix
+    ./gate.nix
     ./wireguard.nix
     ./backbone.nix
     ./dev-proxy.nix

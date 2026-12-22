@@ -2,7 +2,8 @@
 # hello without decrypting and passes the stream to nixlab3's Traefik, which
 # is IPv6-only: this is the 4-to-6 step that jool's static BIB did. sg1 has
 # public IPv4s of its own on its edge (solid-kubernetes
-# environments/sg1/edge.nix).
+# environments/sg1/edge.nix). Names under dh.lillecarl.com go to this
+# host's own gate instead (./gate.nix).
 #
 # The upstream dial carries a PROXY v2 header with the IPv4 client, and
 # leaves from eth0's IPv6, the address nixlab3's Traefik trusts for it
@@ -34,10 +35,15 @@ in
         bind ${ipv4}:443
         tcp-request inspect-delay 5s
         tcp-request content accept if { req_ssl_hello_type 1 }
+        use_backend gate if { req_ssl_sni -m end .dh.lillecarl.com }
         default_backend nixlab3
 
       backend nixlab3
         server traefik [2a01:4f9:3071:11d7:e2::1]:443 send-proxy-v2 source ${source}
+
+      # ./gate.nix's nginx, which reads the PROXY header on this port only.
+      backend gate
+        server nginx 127.0.0.1:8443 send-proxy-v2
     '';
   };
 

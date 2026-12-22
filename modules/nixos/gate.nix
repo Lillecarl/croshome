@@ -107,6 +107,16 @@ in
       '';
     };
 
+    openFirewall = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Open TCP 80 and 443 on every interface. Turn it off on a host where
+        another service owns 443 on some address, or where an interface must
+        not reach 443, and open the gate's addresses in the host's own rules.
+      '';
+    };
+
     acmeEmail = lib.mkOption {
       type = lib.types.str;
       description = ''
@@ -632,12 +642,12 @@ in
       in
       lib.mkMerge [
         # 80 only redirects to https.
-        {
+        (lib.mkIf cfg.openFirewall {
           allowedTCPPorts = [
             80
             443
           ];
-        }
+        })
         (lib.mkIf (locked != { }) {
           extraCommands = setup "iptables" "127.0.0.1" + setup "ip6tables" "::1";
           extraStopCommands = teardown "iptables" + teardown "ip6tables";
