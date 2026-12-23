@@ -52,6 +52,10 @@ in
           "${selfStr}/home/pyjj/work_identity.py"
           "${selfStr}/home/pyjj/land.py"
         ];
+        # Every new workspace gets a Git worktree, also in a repository that
+        # is not colocated itself, so Git tools work in all of them. jj
+        # ignores the key.
+        pyjj.colocate-workspaces = true;
         work-identity = {
           hosts = [ "gitlab.dynamist.cloud" ];
           employee-repos = employeeRepos;
