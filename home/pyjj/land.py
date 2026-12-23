@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import importlib.util
 import shlex
 import subprocess
 import sys
@@ -122,6 +123,10 @@ def _land(
 
 def _move_mirror(repo: pyjj.Repo, onto: str) -> None:
     """Move a read-only default workspace onto trunk."""
+    # This file is read live, while an open session keeps the pyjj it
+    # started with. One without `lifecycle` has no read-only workspaces.
+    if importlib.util.find_spec("pyjj.lifecycle") is None:
+        return
     mirror = repo.reload().workspaces.get(MIRROR)
     if mirror is None or mirror.root is None or not mirror.root.is_dir():
         return
