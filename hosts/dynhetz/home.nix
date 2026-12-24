@@ -119,7 +119,7 @@
   # serves https://18789.dynhetz.lillecarl.com. The pairing URL is in
   # `journalctl --user -u t3code -f` on first start. Linger is on for this
   # user, so the service starts at boot with nobody logged in.
-  systemd.user.services.t3code = {
+  systemd.user.services.t3code = lib.mkIf config.programs.loadout.profiles.claude.t3code.enable {
     Unit.Description = "T3 Code server (headless, built from source)";
     Service = {
       ExecStart = "${config.programs.loadout.profiles.claude.t3code.build.wrapper}/bin/t3 serve --port 18789 --host 127.0.0.1 --no-browser";
