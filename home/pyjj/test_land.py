@@ -108,7 +108,7 @@ def publish(repo: Repo, tmp_path: Path) -> Path:
 
 def _remote_moves(repo: Repo, bare: Path) -> str:
     """Someone else pushes one empty commit onto the published main."""
-    base = repo.ids("main")[0]
+    base = repo.ids("main@origin")[0]
 
     def git(*args: str) -> str:
         return subprocess.run(
@@ -178,13 +178,12 @@ def test_following_the_remote_writes_generated_commits_again(
         + "land.generated = 'description(substring:\"generated lock\")'\n"
         + f"land.generate = '{script}'\n"
     )
-    theirs = _remote_moves(repo, bare)
     repo.ok("new", "main", "-m", "work")
     repo.write("work.txt", "w\n")
     repo.ok("new")
     assert repo.run("wf", "land").returncode == 0
     first = repo.ids("main")
-    repo.ok("git", "fetch")
+    theirs = _remote_moves(repo, bare)
     result = repo.run("wf", "land")
     assert result.returncode == 0, result.stderr
     assert repo.ids(f"{theirs} & ::main") == [theirs]
@@ -256,3 +255,81 @@ def test_a_writable_default_workspace_is_left_alone(repo: Repo) -> None:
     before = repo.ids("default@")
     other.ok("wf", "land")
     assert other.ids("default@") == before
+
+
+def work(repo: Repo, name: str = "work") -> None:
+    repo.ok("new", "main", "-m", name)
+    repo.write(f"{name}.txt", f"{name}\n")
+    repo.ok("new")
+
+
+def test_land_fetches_trunk_first(repo: Repo, tmp_path: Path) -> None:
+    """The remote moved and nobody fetched: the work lands on top of it,
+    so the push after the landing goes through."""
+    theirs = _remote_moves(repo, publish(repo, tmp_path))
+    work(repo)
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert repo.ids("main-") == [theirs]
+    repo.ok("git", "push", "--bookmark", "main")
+    assert repo.ids("main@origin") == repo.ids("main")
+
+
+def test_an_unreachable_remote_is_a_warning(repo: Repo, tmp_path: Path) -> None:
+    publish(repo, tmp_path).rename(tmp_path / "gone.git")
+    work(repo)
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert "Warning: Cannot fetch main from origin" in result.stderr
+    assert "Landed 1 commit" in result.stdout
+
+
+def test_land_says_that_unpushed_commits_are_shared(repo: Repo, tmp_path: Path) -> None:
+    publish(repo, tmp_path)
+    work(repo)
+    assert "main holds 1 commit not pushed yet." in repo.run("wf", "land").stderr
+    repo.ok("git", "push", "--bookmark", "main")
+    assert "not pushed yet" not in repo.run("wf", "land").stderr
+
+
+def test_an_unpublished_trunk_says_nothing_about_a_push(repo: Repo) -> None:
+    work(repo)
+    assert "not pushed yet" not in repo.run("wf", "land").stderr
+
+
+def test_a_divergent_commit_does_not_land(repo: Repo) -> None:
+    """Two rewrites of one change from the same operation: both stay
+    visible, and landing one would publish a change that has two answers."""
+    work(repo)
+    before = repo.ok(
+        "op", "log", "--no-graph", "--limit", "1", "-T", "{{ id }}"
+    ).strip()
+    repo.ok("describe", "@-", "-m", "one answer")
+    repo.ok("--at-op", before, "describe", "@-", "-m", "another answer")
+    repo.ok("status")
+    trunk = repo.ids("main")
+    result = repo.run("wf", "land")
+    assert result.returncode == 1
+    assert "is divergent" in result.stderr
+    assert repo.ids("main") == trunk
+
+
+def test_a_conflicted_commit_does_not_land(repo: Repo) -> None:
+    """Work already on top of trunk moves nothing, so no rebase would
+    report its conflict."""
+    for side in ("left", "right"):
+        repo.ok("new", "main", "-m", side)
+        repo.write("base.txt", f"{side}\n")
+    repo.ok(
+        "new",
+        'description(substring:"left")',
+        'description(substring:"right")',
+        "-m",
+        "merge",
+    )
+    repo.ok("new")
+    trunk = repo.ids("main")
+    result = repo.run("wf", "land")
+    assert result.returncode == 1
+    assert "has conflicts; resolve them before landing" in result.stderr
+    assert repo.ids("main") == trunk

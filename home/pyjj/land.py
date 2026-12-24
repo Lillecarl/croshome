@@ -10,6 +10,10 @@ landed meanwhile, and the bookmark move publishes this one's work to
 them. Run it with `@` empty, that is, after `pyjj commit`. With nothing
 to land, it only moves `@` onto trunk: how a workspace catches up.
 
+It fetches trunk from its remote first, so the work lands on what is
+published now and the push after it is not refused. A remote it cannot
+reach is a warning: the landing goes on with the trunk known here.
+
 Only this workspace's own commits move: the mutable ones in `trunk..@`
 that descend from trunk's history. A merge that brings in an unrelated
 history (a subtree import) or a branch that lives on a remote keeps
@@ -25,7 +29,8 @@ It refuses, and writes nothing, when
 
 - `@` holds changes (commit them first, or trunk would point at a
   commit still being edited),
-- a commit to land has no description,
+- a commit to land has no description, is in conflict, or is divergent
+  (another visible commit has its change id, so one of them is stale),
 - the rebase would rewrite a commit another workspace's `@` builds on,
 - the rebase leaves a commit in conflict.
 
@@ -52,7 +57,8 @@ of its own; `land` says so and the landing stands.
 Landings in one repository are serialised by a lock file in the shared
 repo directory, so two workspaces landing at once take turns instead of
 leaving trunk conflicted. Trunk only moves forward. Only the local
-bookmark moves; pushing stays a separate step.
+bookmark moves; pushing stays a separate step. A landed commit is shared
+from then on: the next push of trunk, from any workspace, publishes it.
 """
 
 from __future__ import annotations
@@ -100,10 +106,45 @@ class Land(pyjj.Workflow):
                 "Set both pyjj.land.generated and pyjj.land.generate, or neither."
             )
         with _serialised(Path(repo.workspace.repo_path)):
+            _fetch(repo, args.onto)
             result = _land(repo, args.onto, generated, generate)
             if result == 0:
                 _move_mirror(repo, args.onto)
+                _report_unpushed(repo, args.onto)
             return result
+
+
+def _fetch(repo: pyjj.Repo, onto: str) -> None:
+    """Take in what the remotes of trunk hold now."""
+    remotes = [
+        ref.remote
+        for ref in repo.remote_bookmarks.values()
+        if ref.name == onto and ref.remote != "git" and ref.tracked
+    ]
+    for remote in remotes:
+        try:
+            repo.fetch(remote, bookmarks=[onto])
+        except (pyjj.JjError, pyjj.PyjjError) as e:
+            print(
+                f"Warning: Cannot fetch {onto} from {remote}; landing on the "
+                f"{onto} known here. {e}",
+                file=sys.stderr,
+            )
+
+
+def _report_unpushed(repo: pyjj.Repo, onto: str) -> None:
+    """Say that the landed commits are shared, while a push is still due."""
+    remote = pyjj.Revset(f"remote_bookmarks(exact:{pyjj.quote(onto)})")
+    if not repo.revs(remote):
+        return
+    waiting = repo.revs(pyjj.bookmark(onto).ancestors() - remote.ancestors()).list()
+    if waiting:
+        print(
+            f"{onto} holds {_count(waiting)} not pushed yet. A push of {onto} from "
+            "any workspace publishes them: change them with a new commit on top, "
+            "not a rewrite.",
+            file=sys.stderr,
+        )
 
 
 def _land(
@@ -254,6 +295,17 @@ def _plan(
                 f"Commit {_short(commit)} has no description; "
                 "describe it before landing."
             )
+    if conflicted := repo.revs((work - generated) & "conflicts()").list():
+        return _fail(
+            f"Commit {_short(conflicted[0])} has conflicts; resolve them before landing."
+        )
+    if divergent := repo.revs((work - generated) & "divergent()").list():
+        change = divergent[0].change_id
+        return _fail(
+            f"Commit {_short(divergent[0])} is divergent: another visible commit has "
+            f"its change id. Compare them with `pyjj log -r 'change_id({change})'`, "
+            "abandon the stale one, then land."
+        )
     # Work already on top of trunk moves nothing, even where a merged
     # branch forked from an older trunk.
     on_top = bool(repo.revs(trunk & pyjj.Revset("@-").ancestors()))
