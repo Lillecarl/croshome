@@ -50,6 +50,9 @@ let
     name = "${python.name}-venv-site";
     paths = modules;
     pathsToLink = [ "/${python.sitePackages}" ];
+    # Packages propagate some modules by their dev output (pyopenssl via
+    # mitmproxy), which has no site-packages. nixpkgs' withPackages does the same.
+    extraOutputsToInstall = [ "out" ];
   };
   interpreter = "${python}/bin/${python.executable}";
   interpreterNames = [
