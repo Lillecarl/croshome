@@ -442,8 +442,8 @@ in
               iops = 6000;
               throughput = 500;
             };
-            # The research installer, which knows `--derivation-plugins`
-            # (nixidae-impure-cache). The lab bucket serves it only through
+            # The research installer, which knows `--derivation-plugins` and
+            # a ticket's `deferred_optimise`. The lab bucket serves it only through
             # the default VPC's S3 gateway endpoint, where the builders run.
             installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-aarch64-linux.tar.zst";
           };
@@ -545,6 +545,10 @@ in
               # from upstream: dynhetz pushed Chromium's 11.3 GB of sources
               # at 9 MB/s (pynixd docs/design/fixed-input-fetch).
               fetch_fixed_inputs_from = 8388608;
+              # The builder links a built output after the build answers, not
+              # before: Domicile's 1.18M files took 94 s inline
+              # (nixidae/nixidae#2203). The template's installer must know it.
+              deferred_optimise = true;
               # One Chromium at a time gets every core.
               slots = 2;
               idle_seconds = 600;
