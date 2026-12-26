@@ -567,6 +567,7 @@ in
               max_instances = 1;
               derivation_plugins = [ { kind = "impure-cache"; } ];
               fetch_fixed_inputs_from = 8388608;
+              deferred_optimise = true;
               slots = 2;
               idle_seconds = 600;
               launch_timeout = 300;
