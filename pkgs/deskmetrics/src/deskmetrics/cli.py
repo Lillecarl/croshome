@@ -18,9 +18,8 @@ import anyio
 import httpx
 
 from . import files, filesystems, parse
+from .push import push
 from .sample import Sample, exposition
-
-log = logging.getLogger("deskmetrics")
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,22 +79,6 @@ async def _sample(globs: tuple[str, ...], ticks: int) -> list[Sample]:
     return parse.collect(read, ticks)
 
 
-async def _push(client: httpx.AsyncClient, url: str, body: str, failing: bool) -> bool:
-    """Whether it failed. Logs only the first failure of a run of them."""
-    try:
-        response = await client.post(url, content=body)
-        response.raise_for_status()
-    except httpx.HTTPError as error:
-        if not failing:
-            log.warning(
-                "cannot push to %s: %s; dropping samples until it works", url, error
-            )
-        return True
-    if failing:
-        log.warning("pushing again")
-    return False
-
-
 async def _run(options: Options) -> None:
     globs = files.patterns(options.runtime_dir)
     ticks = files.clock_ticks()
@@ -115,7 +98,7 @@ async def _run(options: Options) -> None:
             if time.monotonic() - disks_read >= options.filesystems_every:
                 samples += await filesystems.read()
                 disks_read = time.monotonic()
-            failing = await _push(
+            failing = await push(
                 client, options.url, exposition(samples, stamp), failing
             )
             next_at += options.every

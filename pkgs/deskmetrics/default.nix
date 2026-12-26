@@ -29,7 +29,10 @@ buildPythonApplication {
 
   nativeCheckInputs = [ pytestCheckHook ];
 
-  pythonImportsCheck = [ "deskmetrics.cli" ];
+  pythonImportsCheck = [
+    "deskmetrics.cli"
+    "deskmetrics.hostload"
+  ];
 
   meta = {
     description = "The counters and sensors domicile-svelte's system monitor reads, pushed to VictoriaMetrics";

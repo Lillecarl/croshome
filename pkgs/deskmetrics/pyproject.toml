@@ -6,11 +6,12 @@ build-backend = "hatchling.build"
 name = "deskmetrics"
 version = "0.1.0"
 description = "The counters and sensors domicile-svelte's system monitor reads, pushed to VictoriaMetrics"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = ["anyio", "httpx"]
 
 [project.scripts]
 deskmetrics = "deskmetrics.cli:main"
+hostload = "deskmetrics.hostload:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
