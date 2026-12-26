@@ -46,6 +46,7 @@
     ./xdg-user-dirs.nix
     ./dynusers.nix
     ./spire-agent.nix
+    ./metrics.nix
   ];
   config = {
     # No GPU here: this puts Mesa in /run/opengl-driver, so a GL program
