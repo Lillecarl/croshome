@@ -4,8 +4,9 @@
 # copied here: mobile/shell/dist/shell.js as ./domicile-shell.js and
 # mobile/greeter/dist/greeter.js as ./domicile-greeter.js.
 #
-# Cross-built on x86_64-linux (the fork's `domicile-aarch64`): the engine
-# alone is hours of compiling, far too slow under emulation.
+# Built natively on aarch64-linux (the fork's nix/native.nix), every
+# derivation in the sandbox. pynixd sends it to the aws-arm-big pool; the
+# engine keeps its build tree in pynixd's impure cache between builds.
 #
 # Curried because Mobile NixOS passes no specialArgs; ../../default.nix calls it.
 { domicile }:
@@ -152,7 +153,12 @@ in
 
   programs.domicile = {
     enable = true;
-    package = domicile.packages.x86_64-linux.domicile-aarch64;
+    package =
+      (import "${domicile}/nix/native.nix" {
+        system = "aarch64-linux";
+        inherit (domicile) rev;
+        cached = true;
+      }).domicile;
     miracast = false;
   };
 
