@@ -316,6 +316,10 @@ in
       '';
     };
 
+    # The hardware watchdog resets the phone when a reboot hangs for 30 s,
+    # not after systemd's default of 10 minutes.
+    systemd.settings.Manager.RebootWatchdogSec = "30s";
+
     # Location stack: ModemManager already feeds GPS; geoclue2
     # exposes it to apps over D-Bus.
     services.geoclue2.enable = true;
