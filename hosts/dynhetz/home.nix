@@ -92,6 +92,13 @@
     # The same token pynixd uses (./pynixd.nix), for agents that query
     # SG1's traces as this user.
     victoriatraces-sg1-token.file = ../../secrets/sops/hosts/dynhetz.yaml;
+    # AWS key of IAM user claude-builder-dev, for agents working on the EC2
+    # builders: EC2 in eu-north-1 on resources tagged
+    # pynixd-cloud-builder=true, and the lab bucket. Its policy denies
+    # everything after 2027-02-24; renew with a new key and date then.
+    # One file is both AWS config and credentials:
+    # AWS_CONFIG_FILE=AWS_SHARED_CREDENTIALS_FILE=<path>, no AWS_PROFILE.
+    aws-builder-dev.file = ../../secrets/sops/hosts/dynhetz.yaml;
   };
   xdg.configFile."pymux/anthropic-api-key".source =
     config.lib.file.mkOutOfStoreSymlink config.croshome.userSecrets.pymux-anthropic-key.path;
