@@ -6,14 +6,13 @@ from typing import TYPE_CHECKING
 import anyio
 import pytest
 from dbus_fast import DBusError
-from plugd_nfc import ERROR_BUSY, ERROR_NO_TAG, ERROR_NOT_HOLDER, INTERFACE, Nfc
-from plugd_nfc.nci import Controller
-from transcript import CARD_UID, SELECT_EMRTD, FakeController
-
 from plugd.bus import Scope, connect
 from plugd.plugin import bus_name, object_path
 from plugd.supervisor import Spec
 from plugd.testing import call, daemon
+from plugd_nfc import ERROR_BUSY, ERROR_NO_TAG, ERROR_NOT_HOLDER, INTERFACE, Nfc
+from plugd_nfc.nci import Controller
+from transcript import CARD_UID, SELECT_EMRTD, FakeController
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -146,3 +145,25 @@ async def test_no_card_is_a_no_tag_error(bus_address: str, tmp_path: Path) -> No
             await call(client, *NFC, "Poll", "d", [0.2])
         assert error.value.type == ERROR_NO_TAG
         assert fake.received[-1] == "21060100"
+
+
+async def test_a_silent_holder_loses_the_reader(bus_address: str, tmp_path: Path) -> None:
+    # An app's calls share the desktop's bus connection, so an app that closes
+    # without Release leaves a holder that never leaves the bus.
+    android = FakeAndroid()
+    async with (
+        fake_controller() as fake,
+        daemon(bus_address, tmp_path, [Spec("nfc", nfc_plugin(fake, android), {"holder_idle": 0.3})]) as (
+            _sup,
+            client,
+        ),
+    ):
+        await call(client, *NFC, "Acquire")
+        assert android.calls == ["disable"]
+        with anyio.fail_after(5):
+            while android.calls != ["disable", "enable"]:  # noqa: ASYNC110
+                # The release follows the idle timer inside the daemon.
+                await anyio.sleep(0.02)
+        with pytest.raises(DBusError) as not_holder:
+            await call(client, *NFC, "Transceive", "ay", [SELECT_EMRTD])
+        assert not_holder.value.type == ERROR_NOT_HOLDER

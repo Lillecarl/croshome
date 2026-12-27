@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -16,12 +17,14 @@ import anyio
 from dbus_fast import DBusError, Message, MessageType, Variant
 from dbus_fast.annotations import DBusBytes, DBusDict, DBusDouble, DBusStr
 from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_method, dbus_property
-
 from plugd import Context, NoReply, Plugin, caller
+
 from plugd_nfc.android import Android, NoAndroid, Waydroid
 from plugd_nfc.nci import Controller, NciError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 
 INTERFACE: Final = "dev.lillecarl.plugd.Nfc1"
@@ -62,14 +65,14 @@ class NfcInterface(ServiceInterface):
 
     @dbus_method(name="Poll")
     async def poll(self, seconds: DBusDouble) -> DBusDict:
-        controller = self._plugin.require_holder(caller())
-        try:
-            with anyio.fail_after(seconds):
-                tag = await controller.poll()
-        except TimeoutError:
-            raise DBusError(ERROR_NO_TAG, f"no card within {seconds} s") from None
-        except NciError as exc:
-            raise DBusError(ERROR_FAILED, str(exc)) from None
+        with self._plugin.using(caller()) as controller:
+            try:
+                with anyio.fail_after(seconds):
+                    tag = await controller.poll()
+            except TimeoutError:
+                raise DBusError(ERROR_NO_TAG, f"no card within {seconds} s") from None
+            except NciError as exc:
+                raise DBusError(ERROR_FAILED, str(exc)) from None
         return {
             "uid": Variant("ay", tag.uid),
             "protocol": Variant("y", tag.protocol),
@@ -78,11 +81,11 @@ class NfcInterface(ServiceInterface):
 
     @dbus_method(name="Transceive")
     async def transceive(self, apdu: DBusBytes) -> DBusBytes:
-        controller = self._plugin.require_holder(caller())
-        try:
-            return await controller.transceive(bytes(apdu))
-        except NciError as exc:
-            raise DBusError(ERROR_FAILED, str(exc)) from None
+        with self._plugin.using(caller()) as controller:
+            try:
+                return await controller.transceive(bytes(apdu))
+            except NciError as exc:
+                raise DBusError(ERROR_FAILED, str(exc)) from None
 
     @dbus_property(name="Holder", access=PropertyAccess.READ)
     def holder(self) -> DBusStr:
@@ -95,6 +98,8 @@ class Nfc(Plugin):
         device: str = "/dev/nci0"
         #: The waydroid program; empty when the machine has no Android to hand over from.
         waydroid: str = ""
+        #: Seconds without a call after which the holder loses the reader.
+        holder_idle: float = 30.0
 
     def _android_for(self, config: Nfc.Config) -> Android:
         return Waydroid(config.waydroid) if config.waydroid else NoAndroid()
@@ -111,6 +116,9 @@ class Nfc(Plugin):
         self._controller: Controller | None = None
         self._android_was_on = False
         self.holder: str | None = None
+        self._held = anyio.Event()
+        self._touched = 0.0
+        self._in_flight = 0
         self._departed: MemoryObjectSendStream[str]
         self._departures: MemoryObjectReceiveStream[str]
         self._departed, self._departures = anyio.create_memory_object_stream[str](16)
@@ -143,6 +151,18 @@ class Nfc(Plugin):
     async def _open(self) -> int:
         return await open_device(self._config.device)
 
+    @contextmanager
+    def using(self, sender: str) -> Iterator[Controller]:
+        """The holder's controller, marked in use for the length of a call."""
+        controller = self.require_holder(sender)
+        self._in_flight += 1
+        self._touched = anyio.current_time()
+        try:
+            yield controller
+        finally:
+            self._in_flight -= 1
+            self._touched = anyio.current_time()
+
     def require_holder(self, sender: str) -> Controller:
         if self.holder != sender or self._controller is None:
             raise DBusError(ERROR_NOT_HOLDER, f"{sender} does not hold the reader")
@@ -165,6 +185,8 @@ class Nfc(Plugin):
                 await self._match_holder(sender, add=False)
                 raise DBusError(ERROR_FAILED, f"cannot open {self._config.device}: {exc}") from None
             self.holder = sender
+            self._touched = anyio.current_time()
+            self._held.set()
             self.ctx.log.info("reader acquired by %s", sender)
 
     async def _close(self) -> None:
@@ -181,6 +203,7 @@ class Nfc(Plugin):
             holder, self.holder = self.holder, None
             if holder is None:
                 return
+            self._held = anyio.Event()
             if self._controller is not None:
                 with anyio.move_on_after(1):
                     try:
@@ -192,6 +215,24 @@ class Nfc(Plugin):
             self.ctx.log.info("reader released by %s", holder)
 
     async def run(self) -> None:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(self._expire)
+            await self._watch_departures()
+
+    async def _expire(self) -> None:
+        # An app's calls share the desktop's bus connection, so an app that
+        # closes without Release leaves a holder that never leaves the bus.
+        # Silence is the only sign, and silence needs a timer.
+        while True:
+            await self._held.wait()
+            deadline = self._touched + self._config.holder_idle
+            if self._in_flight or anyio.current_time() < deadline:
+                await anyio.sleep_until(max(deadline, anyio.current_time() + 0.01))
+                continue
+            self.ctx.log.info("holder %s made no call for %s s", self.holder, self._config.holder_idle)
+            await self.release()
+
+    async def _watch_departures(self) -> None:
         async for sender in self._departures:
             if sender == self.holder:
                 self.ctx.log.info("holder %s left the bus", sender)
