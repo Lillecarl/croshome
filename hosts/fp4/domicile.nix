@@ -39,8 +39,12 @@ let
     insetsAtScale = 2.5;
     # Chromium's three blues around the NixOS snowflake.
     wallpaper = "${../../assets/domicile/wallpaper.png}";
-    # The phone's own apps have their permissions with no prompt.
-    allow = [ "${originOf "camera" apps.camera} camera microphone" ];
+    # The phone's own apps have their permissions with no prompt. NFC
+    # photographs an ID card's front for its CAN.
+    allow = [
+      "${originOf "camera" apps.camera} camera microphone"
+      "${originOf "nfc" apps.nfc} camera"
+    ];
     # Logout, Reboot and Shutdown end the session from one stray tap in the
     # drawer; the power key's menu has them. Android's dialer and messages
     # have no modem inside Waydroid; the shell's own Phone and Messages do.
