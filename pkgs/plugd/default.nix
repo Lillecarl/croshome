@@ -47,6 +47,7 @@ buildPythonPackage (finalAttrs: {
     */
     plugins = {
       hello = callPackage ./plugins/hello { plugd = finalAttrs.finalPackage; };
+      nfc = callPackage ./plugins/nfc { plugd = finalAttrs.finalPackage; };
     };
 
     /**
