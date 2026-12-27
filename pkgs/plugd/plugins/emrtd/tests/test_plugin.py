@@ -12,7 +12,8 @@ from dbus_fast import DBusError, Variant
 from dbus_fast.annotations import DBusBytes, DBusDict, DBusDouble
 from dbus_fast.service import ServiceInterface, dbus_method
 from pki import DAY, DG1, DG2, DG14, Country
-from plugd_emrtd import ERROR_WRONG_CAN, INTERFACE, Emrtd
+from plugd_emrtd import ERROR_FAILED, ERROR_WRONG_CAN, ERROR_WRONG_MRZ, INTERFACE, Emrtd
+from plugd_emrtd.pace import Password
 from test_document import COM, FILES, SOD
 from test_ocr import SPECIMEN, SPECIMEN_CAN
 
@@ -145,3 +146,21 @@ async def test_without_a_revocation_list_the_verdict_is_incomplete(bus_address: 
     verdict = result["verdict"].value
     assert verdict["result"].value == "incomplete"
     assert list(verdict["checks"].value[-1][:2]) == ["revocation", "skipped"]
+
+
+async def test_read_document_mrz_opens_a_bac_chip(bus_address: str, tmp_path: Path) -> None:
+    reader = Reader(Chip(Password.mrz("L898902C", "690806", "940623"), FILES, pace=False))
+    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd, OFFLINE)]
+    candidates = [["L898902C", "690806", "950623"], ["l898902c", "690806", "940623"]]
+    async with daemon(bus_address, tmp_path, specs) as (_sup, client):
+        [result] = await call(client, *EMRTD, "ReadDocumentMrz", "a(sss)", [candidates])
+        with pytest.raises(DBusError) as wrong:
+            await call(client, *EMRTD, "ReadDocumentMrz", "a(sss)", [candidates[:1]])
+        with pytest.raises(DBusError) as malformed:
+            await call(client, *EMRTD, "ReadDocumentMrz", "a(sss)", [[["L898902C", "1969-08-06", "940623"]]])
+    assert isinstance(result, dict)
+    assert list(result["mrz"].value) == candidates[1]
+    assert result["files"].value["EF.SOD"] == SOD
+    assert wrong.value.type == ERROR_WRONG_MRZ
+    assert malformed.value.type == ERROR_FAILED
+    assert (reader.acquired, reader.holder) == (2, False)

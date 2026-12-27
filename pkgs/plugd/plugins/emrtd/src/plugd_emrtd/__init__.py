@@ -21,8 +21,9 @@ from dbus_fast.service import ServiceInterface, dbus_method
 from plugd import Context, Plugin
 from plugd.plugin import bus_name, object_path
 from plugd_emrtd.card import Card, CardError
-from plugd_emrtd.document import Document, WrongCan, read_document
+from plugd_emrtd.document import Document, WrongPassword, read_document
 from plugd_emrtd.ocr import Ocr, find_can
+from plugd_emrtd.pace import Password
 from plugd_emrtd.passive import Authority, Trust, Verdict, load_authority, load_crl, verify
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 
 INTERFACE: Final = "dev.lillecarl.plugd.Emrtd1"
 ERROR_WRONG_CAN: Final = f"{INTERFACE}.Error.WrongCan"
+ERROR_WRONG_MRZ: Final = f"{INTERFACE}.Error.WrongMrz"
 ERROR_FAILED: Final = f"{INTERFACE}.Error.Failed"
 NFC_INTERFACE: Final = "dev.lillecarl.plugd.Nfc1"
 SCHEMA: Final = (
@@ -37,6 +39,8 @@ SCHEMA: Final = (
 )
 
 Strings = Annotated[list[str], DBusSignature("as")]
+#: MRZ candidates: document number and the YYMMDD dates of birth and expiry.
+Mrzs = Annotated[list[list[str]], DBusSignature("a(sss)")]
 
 
 class NfcReader:
@@ -93,16 +97,44 @@ class EmrtdInterface(ServiceInterface):
     @dbus_method(name="ReadDocument")
     async def read_document(self, cans: Strings) -> DBusDict:
         try:
-            document, verdict = await self._plugin.read(list(cans))
-        except WrongCan as exc:
-            raise DBusError(ERROR_WRONG_CAN, str(exc)) from None
+            passwords = [Password.can(can) for can in cans]
+        except ValueError as exc:
+            raise DBusError(ERROR_FAILED, str(exc)) from None
+        document, verdict = await self._read(passwords, ERROR_WRONG_CAN)
+        return {"can": Variant("s", cans[document.opened]), **reply_body(document, verdict)}
+
+    @dbus_method(name="ReadDocumentMrz")
+    async def read_document_mrz(self, candidates: Mrzs) -> DBusDict:
+        try:
+            passwords = [Password.mrz(*mrz_fields(c)) for c in candidates]
+        except ValueError as exc:
+            raise DBusError(ERROR_FAILED, str(exc)) from None
+        document, verdict = await self._read(passwords, ERROR_WRONG_MRZ)
+        return {"mrz": Variant("(sss)", list(candidates[document.opened])), **reply_body(document, verdict)}
+
+    async def _read(self, passwords: list[Password], wrong: str) -> tuple[Document, Verdict]:
+        try:
+            return await self._plugin.read(passwords)
+        except WrongPassword as exc:
+            raise DBusError(wrong, str(exc)) from None
         except CardError as exc:
             raise DBusError(ERROR_FAILED, str(exc)) from None
-        return {
-            "can": Variant("s", document.can),
-            "files": Variant("a{say}", document.files),
-            "verdict": Variant("a{sv}", verdict_body(verdict)),
-        }
+
+
+def mrz_fields(candidate: list[str]) -> tuple[str, str, str]:
+    """A candidate's document number and dates, checked for shape only; the chip judges the rest."""
+    if len(candidate) != 3:
+        raise ValueError("an MRZ candidate is a document number and two dates")
+    document, birth, expiry = candidate
+    if not 1 <= len(document) <= 9 or not document.isalnum():
+        raise ValueError("a document number is 1 to 9 letters and digits")
+    if not (len(birth) == len(expiry) == 6 and birth.isdigit() and expiry.isdigit()):
+        raise ValueError("dates are YYMMDD")
+    return document.upper(), birth, expiry
+
+
+def reply_body(document: Document, verdict: Verdict) -> dict[str, Variant]:
+    return {"files": Variant("a{say}", document.files), "verdict": Variant("a{sv}", verdict_body(verdict))}
 
 
 def verdict_body(verdict: Verdict) -> dict[str, Variant]:
@@ -155,9 +187,9 @@ class Emrtd(Plugin):
                 self._ocr = await anyio.to_thread.run_sync(lambda: Ocr(config.ocr_threads, config.ocr_gpu))
             return self._ocr
 
-    async def read(self, cans: list[str]) -> tuple[Document, Verdict]:
+    async def read(self, passwords: list[Password]) -> tuple[Document, Verdict]:
         """Read the chip, and verify it while the reader is already free."""
-        document = await self._read_card(cans)
+        document = await self._read_card(passwords)
         authorities = await self.authorities()
         trust = Trust(authorities, await self.crl(authorities))
         now = datetime.datetime.now(datetime.UTC)
@@ -210,12 +242,12 @@ class Emrtd(Plugin):
             )
             return fresh
 
-    async def _read_card(self, cans: list[str]) -> Document:
+    async def _read_card(self, passwords: list[Password]) -> Document:
         async with self._lock:
             await self._reader.acquire()
             try:
                 await self._reader.poll(self._config.poll_seconds)
-                return await read_document(Card(self._reader.transceive), cans)
+                return await read_document(Card(self._reader.transceive), passwords)
             finally:
                 with anyio.CancelScope(shield=True):
                     await self._reader.release()
