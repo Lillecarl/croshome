@@ -25,11 +25,14 @@ remote daemon runs as root and trusts the import (`Trusted: 1`).
 
 ```
 store='ssh-ng://lillecarl@fp4.bb.internal?remote-program=sudo%20nix-daemon'
-pynix copy --no-check-sigs --to "$store" "$toplevel"
+pynix build --file . --attr fp4.config.system.build.toplevel \
+  --print-out-paths --copy "$store"
 ```
 
-Keep an out-link on `$toplevel` until the copy ends: an unrooted
-closure can be collected mid-copy (nixidae/nixidae#2257).
+Build and copy in one command. The build daemon holds the outputs until
+that session ends, so no out-link is needed. A separate `pynix copy`
+afterwards has only a 15-minute hold: keep an out-link if the pause can
+be longer.
 
 Activate detached, so a restart of sshd or the network cannot kill the
 switch halfway. `test` first; set the profile only after checking:
