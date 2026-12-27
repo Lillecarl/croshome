@@ -155,7 +155,7 @@ def test_a_revocation_list_from_a_stranger_is_refused(country: Country) -> None:
 def test_a_malformed_security_object_fails_without_raising(country: Country, sod: bytes) -> None:
     verdict = verify(files(sod), trust(country), NOW)
     assert states(verdict)[Step.SECURITY_OBJECT] is State.FAIL
-    assert [c.step for c in verdict.checks] == list(Step)
+    assert [c.step for c in verdict.checks] == [s for s in Step if s is not Step.CHIP]
 
 
 def test_no_security_object_fails(country: Country) -> None:

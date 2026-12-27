@@ -1,4 +1,4 @@
-"""A simulated eMRTD chip: PACE-GM on the card's side, then secure messaging.
+"""A simulated eMRTD chip: PACE-GM or BAC on the card's side, secure messaging, Chip Authentication.
 
 It runs the configuration of our Swedish card (brainpoolP384r1, AES-256).
 The protocol code it answers is pinned to ICAO's vectors in test_pace.py;
@@ -11,11 +11,13 @@ from __future__ import annotations
 import secrets
 from typing import Final
 
+from asn1crypto import keys
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from plugd_emrtd import ec, tlv
 from plugd_emrtd.bac import derive, seed_of
+from plugd_emrtd.ca import ID_CA_ECDH, ID_PK_ECDH, KEY_LENGTHS
 from plugd_emrtd.pace import Password, kdf, map_generic, public_key_template
-from plugd_emrtd.sm import AES, DES3, cbc3, cmac, pad, retail_mac, unpad
+from plugd_emrtd.sm import AES, DES3, Suite, cbc3, cmac, pad, retail_mac, unpad
 
 OID: Final = bytes.fromhex("04007F00070202040204")
 CURVE: Final = ec.BRAINPOOL_P384R1
@@ -30,6 +32,45 @@ OK: Final = b"\x90\x00"
 NOT_FOUND: Final = b"\x6a\x82"
 SECURITY_STATUS: Final = b"\x69\x82"
 AUTH_FAILED: Final = b"\x63\x00"
+WRONG_DATA: Final = b"\x6a\x80"
+#: The chip's static Chip Authentication key; DG14 from :func:`dg14` carries its public half.
+CA_KEY: Final = 0x1D2C3B4A5968778695A4B3C2D1E0F00112233445566778899AABBCCDDEEFF00112233445566778899
+CA_AES_256: Final = ID_CA_ECDH + b"\x04"
+CA_3DES: Final = ID_CA_ECDH + b"\x01"
+
+
+def explicit_domain(curve: ec.Curve) -> keys.SpecifiedECDomain:
+    """*curve* spelled out as numbers, as ICAO certificates and DG14 carry it."""
+    size = curve.size
+    return keys.SpecifiedECDomain(
+        {
+            "version": "ecdpVer1",
+            "field_id": {"field_type": "prime_field", "parameters": curve.p},
+            "curve": {"a": curve.a.to_bytes(size), "b": curve.b.to_bytes(size)},
+            "base": b"\x04" + curve.generator.x.to_bytes(size) + curve.generator.y.to_bytes(size),
+            "order": curve.order,
+            "cofactor": 1,
+        }
+    )
+
+
+def dg14(key: int = CA_KEY, oid: bytes = CA_AES_256, curve: ec.Curve = CURVE) -> bytes:
+    """A DG14 offering Chip Authentication *oid* with the public half of *key*."""
+    public = curve.multiply(key, curve.generator)
+    if public is None:
+        raise ValueError("key is zero")
+    spki = keys.PublicKeyInfo(
+        {
+            "algorithm": {
+                "algorithm": "ec",
+                "parameters": keys.ECDomainParameters("specified", explicit_domain(curve)),
+            },
+            "public_key": curve.encode(public),
+        }
+    ).dump()
+    public_key_info = tlv.encode(0x30, tlv.encode(0x06, ID_PK_ECDH) + spki)
+    ca_info = tlv.encode(0x30, tlv.encode(0x06, oid) + tlv.encode(0x02, b"\x01"))
+    return tlv.encode(0x6E, tlv.encode(0x31, public_key_info + ca_info))
 
 
 def _cbc(key: bytes, iv: bytes, data: bytes, *, decrypt: bool) -> bytes:
@@ -44,10 +85,17 @@ def _ecb(key: bytes, block: bytes) -> bytes:
 
 
 class Chip:
-    def __init__(self, password: str | Password, files: dict[int, bytes], *, pace: bool = True) -> None:
-        """A chip opened by *password* (a CAN, or the MRZ); without *pace*, an older one that answers only BAC."""
+    def __init__(
+        self, password: str | Password, files: dict[int, bytes], *, pace: bool = True, ca_key: int = CA_KEY
+    ) -> None:
+        """A chip opened by *password* (a CAN, or the MRZ); without *pace*, an older one that answers only BAC.
+
+        *ca_key* is the private key Chip Authentication runs with; a clone has another than DG14 says.
+        """
         self.password = Password.can(password) if isinstance(password, str) else password
         self.pace = pace
+        self.ca_key = ca_key
+        self.chip_authenticated = False
         self.files = files
         self.attempts = 0
         self._reset()
@@ -70,6 +118,9 @@ class Chip:
         self._ssc: int | None = None
         self._suite = AES
         self._rnd_ic = b""
+        self._ca_oid = b""
+        #: Session keys from Chip Authentication, used from the command after the one that made them.
+        self._next: tuple[bytes, bytes, Suite] | None = None
 
     async def __call__(self, apdu: bytes) -> bytes:
         if self._ssc is None:
@@ -202,11 +253,37 @@ class Chip:
             data = unpad(suite.cipher(self._k_enc, iv, found[0x87].value[1:], decrypt=True))
         le = found[0x97].value[0] if 0x97 in found else None
         answer = self._command(header[1], header[2:4], data, le)
-        return self._respond(answer[:-2], answer[-2:])
+        response = self._respond(answer[:-2], answer[-2:])
+        if self._next is not None:
+            self._k_enc, self._k_mac, self._suite = self._next
+            self._ssc, self._next = 0, None
+            self.chip_authenticated = True
+        return response
+
+    def _agree(self, oid: bytes, encoded: bytes) -> bytes:
+        try:
+            terminal = CURVE.decode(encoded)
+        except ValueError:
+            return WRONG_DATA
+        shared = CURVE.multiply(self.ca_key, terminal)
+        if shared is None:
+            return WRONG_DATA
+        secret, length = shared.x.to_bytes(CURVE.size), KEY_LENGTHS[oid[-1]]
+        self._next = (kdf(secret, 1, length), kdf(secret, 2, length), DES3 if oid == CA_3DES else AES)
+        return OK
 
     def _command(self, ins: int, p: bytes, data: bytes, le: int | None) -> bytes:
         if ins == 0xA4:
             return self._select(p[0], data, protected=True)
+        if ins == 0x22 and p == b"\x41\xa4":
+            self._ca_oid = tlv.find(data, 0x80) or b""
+            return OK if self._ca_oid == CA_AES_256 else WRONG_DATA
+        if ins == 0x22 and p == b"\x41\xa6":
+            return self._agree(CA_3DES, tlv.find(data, 0x91) or b"")
+        if ins == 0x86 and self._ca_oid:
+            point = tlv.find(tlv.find(data, 0x7C) or b"", 0x80)
+            status = self._agree(self._ca_oid, point or b"")
+            return tlv.encode(0x7C, b"") + status if status == OK else status
         if ins == 0xB0 and self._selected in self.files:
             offset = int.from_bytes(p)
             return self.files[self._selected][offset : offset + (le or 256)] + OK

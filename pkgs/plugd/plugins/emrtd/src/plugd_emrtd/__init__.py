@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Annotated, Final
 
 import anyio
@@ -231,7 +231,8 @@ class Emrtd(Plugin):
         authorities = await self.authorities()
         trust = Trust(authorities, await self.crl(authorities))
         now = datetime.datetime.now(datetime.UTC)
-        verdict = await anyio.to_thread.run_sync(verify, document.files, trust, now)
+        passive = await anyio.to_thread.run_sync(verify, document.files, trust, now)
+        verdict = replace(passive, checks=(*passive.checks, document.chip))
         self.ctx.log.info("document verified: %s", verdict.result)
         holder = await anyio.to_thread.run_sync(decode_holder, document.files, now.date())
         for problem in holder.problems:

@@ -14,6 +14,7 @@ from typing import Final
 
 from asn1crypto import cms, keys
 from asn1crypto import x509 as ax509
+from chip import dg14, explicit_domain
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec as cec
@@ -29,7 +30,7 @@ DAY: Final = datetime.timedelta(days=1)
 DG1: Final = dg1(TD1)
 DG2: Final = dg2(iso19794_5(picture("JPEG2000")))
 DG7: Final = dg7(picture("JPEG2000", "L"))
-DG14: Final = b"\x6e\x01\x00"
+DG14: Final = dg14()
 
 
 def name(common: str) -> x509.Name:
@@ -45,17 +46,7 @@ def explicit(der: bytes, signer: cec.EllipticCurvePrivateKey, curve: ec.Curve) -
     """*der* with its EC key's curve spelled out as numbers, signed again by *signer*."""
     certificate = ax509.Certificate.load(der)
     tbs = certificate["tbs_certificate"]
-    size = curve.size
-    domain = keys.SpecifiedECDomain(
-        {
-            "version": "ecdpVer1",
-            "field_id": {"field_type": "prime_field", "parameters": curve.p},
-            "curve": {"a": curve.a.to_bytes(size), "b": curve.b.to_bytes(size)},
-            "base": b"\x04" + curve.generator.x.to_bytes(size) + curve.generator.y.to_bytes(size),
-            "order": curve.order,
-            "cofactor": 1,
-        }
-    )
+    domain = explicit_domain(curve)
     tbs["subject_public_key_info"] = keys.PublicKeyInfo(
         {
             "algorithm": {"algorithm": "ec", "parameters": keys.ECDomainParameters("specified", domain)},

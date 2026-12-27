@@ -128,7 +128,8 @@ async def test_read_document_verifies_against_the_cscas_and_caches_the_crl(bus_a
     for result in (first, second):
         assert isinstance(result, dict)
         verdict = result["verdict"].value
-        assert [c[1] for c in verdict["checks"].value] == ["pass"] * 7, verdict["checks"].value
+        assert [c[1] for c in verdict["checks"].value] == ["pass"] * 8, verdict["checks"].value
+        assert list(verdict["checks"].value[-1][:2]) == ["chip", "pass"]
         assert verdict["result"].value == "valid"
         assert verdict["issuer"].value == "CN=CSCA,C=UT"
         holder = {key: variant.value for key, variant in result["holder"].value.items()}
@@ -150,7 +151,7 @@ async def test_without_a_revocation_list_the_verdict_is_incomplete(bus_address: 
     assert isinstance(result, dict)
     verdict = result["verdict"].value
     assert verdict["result"].value == "incomplete"
-    assert list(verdict["checks"].value[-1][:2]) == ["revocation", "skipped"]
+    assert [list(c[:2]) for c in verdict["checks"].value][-2:] == [["revocation", "skipped"], ["chip", "pass"]]
 
 
 async def test_read_document_mrz_opens_a_bac_chip(bus_address: str, tmp_path: Path) -> None:

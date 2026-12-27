@@ -56,6 +56,8 @@ class Step(StrEnum):
     ISSUER = "issuer"
     VALIDITY = "validity"
     REVOCATION = "revocation"
+    #: Chip Authentication: the read runs it, and :func:`verify` reports what the read found.
+    CHIP = "chip"
 
 
 class State(StrEnum):
@@ -153,6 +155,23 @@ def _explicit(curve: ec.Curve) -> tuple[int, int, int, bytes, int]:
     return (curve.p, curve.a, curve.b, base, curve.order)
 
 
+def curve_of(params: keys.ECDomainParameters) -> ec.Curve:
+    """The known curve that EC domain parameters name or spell out; raises ValueError for any other."""
+    if params.name == "named":
+        name = params.chosen.native
+        for curve in NAMED:
+            if curve.name.lower() == name:
+                return curve
+        raise ValueError(f"unsupported named curve {name}")
+    if params.name == "specified":
+        wanted = _domain(params.chosen)
+        for curve in NAMED:
+            if _explicit(curve) == wanted:
+                return curve
+        raise ValueError("explicit EC parameters of no known curve")
+    raise ValueError("implicit EC parameters")
+
+
 def public_key(certificate_der: bytes) -> CertificatePublicKeyTypes:
     """A certificate's key.
 
@@ -168,11 +187,11 @@ def public_key(certificate_der: bytes) -> CertificatePublicKeyTypes:
     params = spki["algorithm"]["parameters"]
     if spki["algorithm"]["algorithm"].native != "ec" or params.name != "specified":
         raise _Failed("unsupported public key")
-    wanted = _domain(params.chosen)
-    for curve, named in NAMED.items():
-        if _explicit(curve) == wanted:
-            return cec.EllipticCurvePublicKey.from_encoded_point(named(), spki["public_key"].native)
-    raise _Failed("explicit EC parameters of no known curve")
+    try:
+        curve = curve_of(params)
+    except ValueError as exc:
+        raise _Failed(str(exc)) from None
+    return cec.EllipticCurvePublicKey.from_encoded_point(NAMED[curve](), spki["public_key"].native)
 
 
 def load_authority(der: bytes) -> Authority:
@@ -368,7 +387,9 @@ def _revocation(certificate: x509.Certificate, trust: Trust, now: datetime.datet
 def verify(files: Mapping[str, bytes], trust: Trust, now: datetime.datetime) -> Verdict:
     """Passive Authentication of *files*, the chip's files by name as :mod:`plugd_emrtd.document` reads them.
 
-    Never raises: a malformed file is a failed check.
+    Never raises: a malformed file is a failed check. The verdict holds no
+    :attr:`Step.CHIP` check: the read makes that one. A DG14 the SOD does
+    not sign fails the data groups check, so a chip pass counts only here.
     """
     try:
         sod = _parse_sod(files["EF.SOD"])
@@ -407,4 +428,5 @@ def verify(files: Mapping[str, bytes], trust: Trust, now: datetime.datetime) -> 
 
 def _skip_rest(checks: list[Check]) -> Verdict:
     done = {c.step for c in checks}
-    return Verdict(tuple(checks) + tuple(Check(s, State.SKIPPED) for s in Step if s not in done))
+    rest = (s for s in Step if s not in done and s is not Step.CHIP)
+    return Verdict(tuple(checks) + tuple(Check(s, State.SKIPPED) for s in rest))
