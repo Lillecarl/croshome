@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- The NFC app on a launcher tile: a card with contactless waves. -->
+  <rect width="44" height="44" x="2" y="2" rx="12" fill="#5b5fc7"/>
+  <rect x="9" y="15" width="20" height="26" rx="3" fill="none" stroke="#ffffff" stroke-width="2.5" transform="rotate(-12 19 28)"/>
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-width="2.5">
+    <path d="M30 18a9 9 0 0 1 0 12"/>
+    <path d="M34 14a15 15 0 0 1 0 20"/>
+    <path d="M38 10a21 21 0 0 1 0 28"/>
+  </g>
+</svg>

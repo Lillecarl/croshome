@@ -104,6 +104,8 @@ let
     camera = app "camera" "Camera" "accessories-camera";
     phone = app "phone" "Phone" "org.gnome.Calls";
     messages = app "messages" "Messages" "sm.puri.Chatty";
+    # Reads cards through plugd's reader (hosts/fp4/plugd.nix).
+    nfc = app "nfc" "NFC" "domicile-nfc";
     # domicile-svelte's shared/terminal; shitbox opens the same file.
     terminal = app "terminal" "Terminal" "utilities-terminal";
   };
@@ -220,6 +222,7 @@ in
     apps.camera
     apps.phone
     apps.messages
+    apps.nfc
     apps.terminal
     spotify
     pkgs.papirus-icon-theme
@@ -228,6 +231,7 @@ in
     # The phone shell's Browser: domicile's own mark.
     (pkgs.runCommand "domicile-browser-icon" { } ''
       install -Dm644 ${./icons/domicile-browser.svg} $out/share/icons/hicolor/scalable/apps/domicile-browser.svg
+      install -Dm644 ${./icons/domicile-nfc.svg} $out/share/icons/hicolor/scalable/apps/domicile-nfc.svg
     '')
   ];
 
