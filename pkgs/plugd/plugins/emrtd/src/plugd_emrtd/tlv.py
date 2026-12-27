@@ -26,6 +26,13 @@ def encode(tag: int, value: bytes) -> bytes:
 
 def header(data: bytes, offset: int = 0) -> tuple[int, int, int]:
     """Parse the tag and length at *offset*; return the tag, the value's offset and its length."""
+    try:
+        return _header(data, offset)
+    except IndexError:
+        raise ValueError(f"BER header truncated at {offset}") from None
+
+
+def _header(data: bytes, offset: int) -> tuple[int, int, int]:
     start = offset
     tag = data[offset]
     offset += 1
