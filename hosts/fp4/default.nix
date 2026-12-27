@@ -7,6 +7,7 @@ in
   imports = [
     ./backbone.nix
     ./healthcheck.nix
+    ./plugd.nix
     ./touchpad.nix
     ./waydroid-camera.nix
     ./waydroid-nfc.nix
