@@ -9,6 +9,9 @@ description = "plugd plugin: reads and verifies passports and ID cards (ICAO 930
 requires-python = ">=3.14"
 dependencies = ["plugd", "cryptography", "pillow"]
 
+[project.entry-points."plugd.plugins"]
+emrtd = "plugd_emrtd:Emrtd"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

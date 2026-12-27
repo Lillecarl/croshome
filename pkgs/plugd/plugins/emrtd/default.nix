@@ -6,6 +6,7 @@
   cryptography,
   tesseract,
   pillow,
+  dbus,
   pytestCheckHook,
 }:
 
@@ -30,7 +31,10 @@ buildPythonPackage {
     cryptography
     pillow
   ];
-  nativeCheckInputs = [ pytestCheckHook ];
+  nativeCheckInputs = [
+    pytestCheckHook
+    dbus
+  ];
   pythonImportsCheck = [ "plugd_emrtd" ];
   meta = {
     description = "plugd plugin: reads and verifies passports and ID cards (ICAO 9303) over the NFC reader";
