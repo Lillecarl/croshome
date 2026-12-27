@@ -3,6 +3,11 @@
 Build from the croshome root: `nix build --file . fp4.outputs.default`.
 The `fp4` entry in `../../default.nix` fixes the device and system.
 
+Domicile's engine needs a builder with pynixd's impure cache, so name the
+aws-arm-big pool: add `--option builders pynixd-pool://aws-arm-big`. Without
+it pynixd may pick a builder that lacks the `impure-cache` feature, and the
+engine fails with "missing system features".
+
 ## What goes where
 
 - `boot.img` (kernel + initrd, ~33 MB): booted, not flashed, for testing.
