@@ -6,13 +6,14 @@ from typing import TYPE_CHECKING
 import anyio
 import pytest
 from dbus_fast import DBusError
+from plugd_nfc import ERROR_BUSY, ERROR_NO_TAG, ERROR_NOT_HOLDER, INTERFACE, Nfc
+from plugd_nfc.nci import Controller
+from transcript import CARD_UID, SELECT_EMRTD, SELECT_ISO_DEP, FakeController
+
 from plugd.bus import Scope, connect
 from plugd.plugin import bus_name, object_path
 from plugd.supervisor import Spec
 from plugd.testing import call, daemon
-from plugd_nfc import ERROR_BUSY, ERROR_NO_TAG, ERROR_NOT_HOLDER, INTERFACE, Nfc
-from plugd_nfc.nci import Controller
-from transcript import CARD_UID, SELECT_EMRTD, FakeController
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -42,8 +43,8 @@ class FakeAndroid:
 
 
 @asynccontextmanager
-async def fake_controller(*, card_present: bool = True) -> AsyncIterator[FakeController]:
-    fake = FakeController(card_present=card_present)
+async def fake_controller(*, card_present: bool = True, two_protocols: bool = False) -> AsyncIterator[FakeController]:
+    fake = FakeController(card_present=card_present, two_protocols=two_protocols)
     try:
         async with anyio.create_task_group() as tg:
             tg.start_soon(fake.run)
@@ -65,6 +66,16 @@ async def test_the_controller_reads_the_card() -> None:
         assert tag.protocol == 0x04
         assert await controller.transceive(SELECT_EMRTD) == bytes.fromhex("9000")
         await controller.idle()
+
+
+async def test_a_card_with_two_protocols_is_selected_as_iso_dep() -> None:
+    async with fake_controller(two_protocols=True) as fake:
+        controller = Controller(fake.fd())
+        await controller.start()
+        with anyio.fail_after(5):
+            tag = await controller.poll()
+        assert fake.received[-1] == SELECT_ISO_DEP
+        assert tag.protocol == 0x04
 
 
 async def test_a_cancelled_poll_leaves_the_controller_idle() -> None:

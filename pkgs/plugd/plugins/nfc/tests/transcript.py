@@ -31,20 +31,33 @@ BASELINE: Final[list[tuple[str, list[str]]]] = [
 ]
 CARD_UID: Final = bytes.fromhex("08617660")
 SELECT_EMRTD: Final = bytes.fromhex("00a4040c07a0000002471001")
+ACTIVATED: Final = BASELINE[5][1][2]
+# A card whose SEL_RES (0x60) offers ISO-DEP and NFC-DEP, as the ST21NFCD
+# announced one on fp4 (2026-12-28; UID made up): the host must pick one.
+TWO_PROTOCOLS: Final = [
+    "41030100",
+    "610312010400" + "0d4400070411223344556601600002",
+    "610312010500" + "0d4400070411223344556601600000",
+]
+SELECT_ISO_DEP: Final = "210403010402"
 
 
 class FakeController:
     """Answers each command with what the real controller sent, in order.
 
     A command out of order is recorded in :attr:`unexpected`. With
-    *card_present* false, polling activates nothing.
+    *card_present* false, polling activates nothing. With *two_protocols*,
+    the card waits for the host to select ISO-DEP.
     """
 
-    def __init__(self, *, card_present: bool = True) -> None:
+    def __init__(self, *, card_present: bool = True, two_protocols: bool = False) -> None:
         self.host, self._device = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.host.setblocking(False)
         self._device.setblocking(False)
         self._script = {cmd: rx for cmd, rx in BASELINE}
+        if two_protocols:
+            self._script["210303010001"] = TWO_PROTOCOLS
+            self._script[SELECT_ISO_DEP] = ["41040100", ACTIVATED]
         self._card_present = card_present
         self.received: list[str] = []
         self.unexpected: list[str] = []

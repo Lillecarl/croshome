@@ -21,9 +21,16 @@ ST_NFC_MODE_ON: Final = bytes.fromhex("2f02020201")
 RF_DISCOVER_MAP_ISO_DEP: Final = bytes.fromhex("21000401040102")
 RF_DISCOVER_NFC_A: Final = bytes.fromhex("210303010001")
 RF_DEACTIVATE_IDLE: Final = bytes.fromhex("21060100")
+RF_DEACTIVATE_DISCOVERY: Final = bytes.fromhex("21060103")
+RF_DISCOVER_SELECT: Final = bytes.fromhex("2104")
+PROTOCOL_ISO_DEP: Final = 0x04
+INTERFACE_ISO_DEP: Final = 0x02
+#: RF_DISCOVER_NTF's last byte when another candidate follows.
+MORE_CANDIDATES: Final = 0x02
 
 RESET_NTF: Final = bytes.fromhex("6000")
 CREDITS_NTF: Final = bytes.fromhex("6006")
+DISCOVER_NTF: Final = bytes.fromhex("6103")
 INTF_ACTIVATED_NTF: Final = bytes.fromhex("6105")
 DATA_CONN_0: Final = bytes.fromhex("0000")
 
@@ -77,7 +84,7 @@ class Controller:
         await anyio.wait_readable(self._fd)
         return os.read(self._fd, MAX_PACKET)
 
-    async def _wait_for(self, prefix: bytes) -> bytes:
+    async def _wait_for(self, prefix: bytes | tuple[bytes, ...]) -> bytes:
         while True:
             packet = await self._receive()
             if packet.startswith(prefix):
@@ -116,13 +123,29 @@ class Controller:
     async def poll(self) -> Tag:
         """Poll NFC-A until a card activates over ISO-DEP; the caller bounds the wait.
 
-        A cancelled poll still stops discovery, so the next command finds the
-        controller idle.
+        A card that offers more than one protocol, such as ISO-DEP and NFC-DEP,
+        waits for the host to pick: ISO-DEP is picked, and a card without it is
+        let go so discovery goes on. A cancelled poll still stops discovery, so
+        the next command finds the controller idle.
         """
         async with self._lock:
             await self._command(RF_DISCOVER_NFC_A)
             try:
-                return Tag.parse(await self._wait_for(INTF_ACTIVATED_NTF))
+                candidates: list[bytes] = []
+                while True:
+                    packet = await self._wait_for((INTF_ACTIVATED_NTF, DISCOVER_NTF))
+                    if packet.startswith(INTF_ACTIVATED_NTF):
+                        return Tag.parse(packet)
+                    candidates.append(packet)
+                    if packet[-1] == MORE_CANDIDATES:
+                        continue
+                    iso_dep = next((c for c in candidates if len(c) > 4 and c[4] == PROTOCOL_ISO_DEP), None)
+                    candidates = []
+                    if iso_dep is None:
+                        await self._command(RF_DEACTIVATE_DISCOVERY)
+                        continue
+                    select = bytes([iso_dep[3], PROTOCOL_ISO_DEP, INTERFACE_ISO_DEP])
+                    await self._command(RF_DISCOVER_SELECT + bytes([len(select)]) + select)
             except anyio.get_cancelled_exc_class():
                 with anyio.CancelScope(shield=True):
                     await self._command(RF_DEACTIVATE_IDLE)
