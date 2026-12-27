@@ -1,6 +1,6 @@
 """Cases for ./pretooluse-prefer-pynix.py.
 
-../../../../agents.nix runs this at build time on the built hook, which has the
+../../../../prefer-pynix.nix runs this at build time on the built hook, which has the
 shell parser beside it and the real command table inside it. So a table whose
 format moved fails the build.
 """

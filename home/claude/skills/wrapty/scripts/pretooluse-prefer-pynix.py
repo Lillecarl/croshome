@@ -4,7 +4,7 @@ home/agents/shared/tools.md is the policy: pynix first, and every fallback to
 ``nix`` names the pynix issue it exists for.
 
 The command table is nixidae's own ``pynix/pynix/tests/nix_commands.toml``,
-which its tests hold to pynix's command tree. ../../../../agents.nix puts it
+which its tests hold to pynix's command tree. ../../../../prefer-pynix.nix puts it
 in as JSON, so a command pynix gains is refused here after the next pin move
 with no edit to this file. A command the table calls missing, partial or
 omitted passes: its issue exists already.
