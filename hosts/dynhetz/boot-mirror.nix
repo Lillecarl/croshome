@@ -46,7 +46,8 @@ in
           # Varlink instead of trusting that exit code -- this hook shells
           # out directly, so it inherited the bug. Confirmed on the real
           # machine: rsync exit 0, `bootctl ... update` exit 1, no stderr.
-          ${lib.getExe' config.systemd.package "bootctl"} --esp-path=${espMirror} ${graceful} install
+          ${lib.getExe' config.systemd.package "bootctl"} --esp-path=${espMirror} ${graceful} install \
+            && ${lib.getExe' pkgs.coreutils "sync"} --file-system ${espMirror}
         ); then
           echo "" >&2
           echo "boot-mirror: failed to refresh the secondary ESP at ${espMirror}." >&2
