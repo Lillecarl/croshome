@@ -7,8 +7,11 @@ when it leaves or goes quiet) apply to reads made here as well.
 
 from __future__ import annotations
 
+import datetime
+import time
+import urllib.request
 from dataclasses import dataclass
-from typing import Annotated, Final
+from typing import TYPE_CHECKING, Annotated, Final
 
 import anyio
 from dbus_fast import DBusError, Message, MessageType, Variant
@@ -20,11 +23,18 @@ from plugd.plugin import bus_name, object_path
 from plugd_emrtd.card import Card, CardError
 from plugd_emrtd.document import Document, WrongCan, read_document
 from plugd_emrtd.ocr import Ocr, find_can
+from plugd_emrtd.passive import Authority, Trust, Verdict, load_authority, load_crl, verify
+
+if TYPE_CHECKING:
+    from cryptography import x509
 
 INTERFACE: Final = "dev.lillecarl.plugd.Emrtd1"
 ERROR_WRONG_CAN: Final = f"{INTERFACE}.Error.WrongCan"
 ERROR_FAILED: Final = f"{INTERFACE}.Error.Failed"
 NFC_INTERFACE: Final = "dev.lillecarl.plugd.Nfc1"
+SCHEMA: Final = (
+    "CREATE TABLE IF NOT EXISTS emrtd_crl (url TEXT PRIMARY KEY, der BLOB NOT NULL, fetched REAL NOT NULL)",
+)
 
 Strings = Annotated[list[str], DBusSignature("as")]
 
@@ -83,12 +93,25 @@ class EmrtdInterface(ServiceInterface):
     @dbus_method(name="ReadDocument")
     async def read_document(self, cans: Strings) -> DBusDict:
         try:
-            document = await self._plugin.read(list(cans))
+            document, verdict = await self._plugin.read(list(cans))
         except WrongCan as exc:
             raise DBusError(ERROR_WRONG_CAN, str(exc)) from None
         except CardError as exc:
             raise DBusError(ERROR_FAILED, str(exc)) from None
-        return {"can": Variant("s", document.can), "files": Variant("a{say}", document.files)}
+        return {
+            "can": Variant("s", document.can),
+            "files": Variant("a{say}", document.files),
+            "verdict": Variant("a{sv}", verdict_body(verdict)),
+        }
+
+
+def verdict_body(verdict: Verdict) -> dict[str, Variant]:
+    return {
+        "result": Variant("s", verdict.result.value),
+        "checks": Variant("a(sss)", [[c.step.value, c.state.value, c.detail] for c in verdict.checks]),
+        "signer": Variant("s", verdict.signer),
+        "issuer": Variant("s", verdict.issuer),
+    }
 
 
 class Emrtd(Plugin):
@@ -100,6 +123,14 @@ class Emrtd(Plugin):
         ocr_threads: int = 2
         #: OCR on the GPU through Vulkan. Slower than the CPU on the Fairphone 4's Adreno 619.
         ocr_gpu: bool = False
+        #: Directory of trusted CSCA certificates, DER, one per ``*.der`` file.
+        cscas: str = "@cscas@"
+        #: Where the CSCAs publish their revocation list. Empty: no revocation check.
+        crl_url: str = "http://cert.polisen.se/CSCA/SWE.crl"
+        #: Hours a fetched revocation list is used before the next fetch is tried.
+        crl_refresh_hours: float = 24.0
+        #: Seconds a revocation list fetch may take.
+        crl_timeout: float = 10.0
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -111,6 +142,9 @@ class Emrtd(Plugin):
         self._lock = anyio.Lock()
         self._ocr: Ocr | None = None
         self._ocr_lock = anyio.Lock()
+        self._authorities: tuple[Authority, ...] | None = None
+        self._crl_lock = anyio.Lock()
+        self._schema = False
         ctx.export(EmrtdInterface(self))
 
     async def ocr(self) -> Ocr:
@@ -121,7 +155,62 @@ class Emrtd(Plugin):
                 self._ocr = await anyio.to_thread.run_sync(lambda: Ocr(config.ocr_threads, config.ocr_gpu))
             return self._ocr
 
-    async def read(self, cans: list[str]) -> Document:
+    async def read(self, cans: list[str]) -> tuple[Document, Verdict]:
+        """Read the chip, and verify it while the reader is already free."""
+        document = await self._read_card(cans)
+        authorities = await self.authorities()
+        trust = Trust(authorities, await self.crl(authorities))
+        now = datetime.datetime.now(datetime.UTC)
+        verdict = await anyio.to_thread.run_sync(verify, document.files, trust, now)
+        self.ctx.log.info("document verified: %s", verdict.result)
+        return document, verdict
+
+    async def authorities(self) -> tuple[Authority, ...]:
+        if self._authorities is None:
+            paths = sorted([p async for p in anyio.Path(self._config.cscas).glob("*.der")])
+            self._authorities = tuple([load_authority(await p.read_bytes()) for p in paths])
+        return self._authorities
+
+    async def crl(self, authorities: tuple[Authority, ...]) -> x509.CertificateRevocationList | None:
+        """The newest trusted revocation list: cached in the store, fetched again once it is old."""
+        url = self._config.crl_url
+        if not url:
+            return None
+        async with self._crl_lock:
+            store = self.ctx.store
+            # Here and not in run(): a ReadDocument can arrive before run() starts.
+            if not self._schema:
+                for statement in SCHEMA:
+                    await store.execute(statement)
+                self._schema = True
+            cached: x509.CertificateRevocationList | None = None
+            fetched = 0.0
+            rows = await store.query("SELECT der, fetched FROM emrtd_crl WHERE url = ?", (url,))
+            if rows:
+                der, when = rows[0]
+                if isinstance(der, bytes) and isinstance(when, float):
+                    try:
+                        cached, fetched = load_crl(der, authorities), when
+                    except ValueError as exc:
+                        self.ctx.log.warning("cached revocation list refused: %s", exc)
+            if cached is not None and time.time() - fetched < self._config.crl_refresh_hours * 3600:
+                return cached
+            try:
+                with anyio.fail_after(self._config.crl_timeout):
+                    der = await anyio.to_thread.run_sync(_fetch, url, self._config.crl_timeout, abandon_on_cancel=True)
+                fresh = load_crl(der, authorities)
+            except (OSError, TimeoutError, ValueError) as exc:
+                self.ctx.log.warning("revocation list %s not fetched: %s", url, exc)
+                return cached
+            if cached is not None and fresh.last_update_utc < cached.last_update_utc:
+                self.ctx.log.warning("revocation list %s is older than the cached one", url)
+                return cached
+            await store.execute(
+                "INSERT OR REPLACE INTO emrtd_crl (url, der, fetched) VALUES (?, ?, ?)", (url, der, time.time())
+            )
+            return fresh
+
+    async def _read_card(self, cans: list[str]) -> Document:
         async with self._lock:
             await self._reader.acquire()
             try:
@@ -130,3 +219,8 @@ class Emrtd(Plugin):
             finally:
                 with anyio.CancelScope(shield=True):
                     await self._reader.release()
+
+
+def _fetch(url: str, timeout: float) -> bytes:
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        return response.read()

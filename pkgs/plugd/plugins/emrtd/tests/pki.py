@@ -98,7 +98,8 @@ class Csca:
         *,
         serial: int = 7,
         before: datetime.datetime = NOW - 30 * DAY,
-        after: datetime.datetime = NOW + 365 * DAY,
+        # Years ahead, so test_plugin's wall-clock verdicts stay valid.
+        after: datetime.datetime = NOW + 3000 * DAY,
     ) -> bytes:
         named = (
             x509.CertificateBuilder()

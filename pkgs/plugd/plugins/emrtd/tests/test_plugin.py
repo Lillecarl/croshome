@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -10,8 +11,9 @@ from chip import Chip
 from dbus_fast import DBusError, Variant
 from dbus_fast.annotations import DBusBytes, DBusDict, DBusDouble
 from dbus_fast.service import ServiceInterface, dbus_method
+from pki import DAY, DG1, DG2, DG14, Country
 from plugd_emrtd import ERROR_WRONG_CAN, INTERFACE, Emrtd
-from test_document import FILES, SOD
+from test_document import COM, FILES, SOD
 from test_ocr import SPECIMEN, SPECIMEN_CAN
 
 from plugd import Context, NoReply, Plugin
@@ -25,6 +27,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.anyio
 
 EMRTD = (bus_name("emrtd"), object_path("emrtd"), INTERFACE)
+OFFLINE = {"cscas": "/nonexistent", "crl_url": ""}
 
 
 @dataclass
@@ -50,6 +53,7 @@ def nfc_plugin(reader: Reader) -> type[Plugin]:
 
         @dbus_method(name="Poll")
         async def poll(self, seconds: DBusDouble) -> DBusDict:
+            reader.chip.power_up()
             return {"uid": Variant("ay", b"\x08\x01\x02\x03")}
 
         @dbus_method(name="Transceive")
@@ -68,18 +72,21 @@ def nfc_plugin(reader: Reader) -> type[Plugin]:
 
 async def test_read_document_tries_the_candidates_and_returns_the_files(bus_address: str, tmp_path: Path) -> None:
     reader = Reader(Chip("123456", FILES))
-    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd)]
+    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd, OFFLINE)]
     async with daemon(bus_address, tmp_path, specs) as (_sup, client):
         [result] = await call(client, *EMRTD, "ReadDocument", "as", [["111111", "123456"]])
     assert isinstance(result, dict)
     assert result["can"].value == "123456"
     assert result["files"].value["EF.SOD"] == SOD
     assert (reader.acquired, reader.holder) == (1, False)
+    verdict = result["verdict"].value
+    assert verdict["result"].value == "invalid"
+    assert list(verdict["checks"].value[0][:2]) == ["security-object", "fail"]
 
 
 async def test_a_wrong_can_releases_the_reader(bus_address: str, tmp_path: Path) -> None:
     reader = Reader(Chip("123456", FILES))
-    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd)]
+    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd, OFFLINE)]
     async with daemon(bus_address, tmp_path, specs) as (_sup, client):
         with pytest.raises(DBusError) as caught:
             await call(client, *EMRTD, "ReadDocument", "as", [["000000"]])
@@ -89,8 +96,52 @@ async def test_a_wrong_can_releases_the_reader(bus_address: str, tmp_path: Path)
 
 async def test_find_can_answers_with_candidates(bus_address: str, tmp_path: Path) -> None:
     reader = Reader(Chip("123456", FILES))
-    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd)]
+    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd, OFFLINE)]
     async with daemon(bus_address, tmp_path, specs) as (_sup, client):
         [candidates] = await call(client, *EMRTD, "FindCan", "ay", [SPECIMEN.read_bytes()])
     assert isinstance(candidates, list)
     assert candidates[:1] == [SPECIMEN_CAN]
+
+
+def genuine_chip(country: Country) -> Chip:
+    sod = country.sod().der()
+    return Chip("123456", {0x011E: COM, 0x0101: DG1, 0x0102: DG2, 0x010E: DG14, 0x011D: sod})
+
+
+async def test_read_document_verifies_against_the_cscas_and_caches_the_crl(bus_address: str, tmp_path: Path) -> None:
+    country = Country()
+    cscas = tmp_path / "cscas"
+    cscas.mkdir()
+    (cscas / "csca.der").write_bytes(country.csca.der)
+    crl = tmp_path / "swe.crl"
+    # The plugin verifies at the wall clock's time, not at pki.NOW.
+    now = datetime.datetime.now(datetime.UTC)
+    crl.write_bytes(country.csca.crl(last=now - DAY, next_=now + 30 * DAY))
+    settings = {"cscas": str(cscas), "crl_url": crl.as_uri(), "crl_refresh_hours": 0.0}
+    reader = Reader(genuine_chip(country))
+    specs = [Spec("nfc", nfc_plugin(reader)), Spec("emrtd", Emrtd, settings)]
+    async with daemon(bus_address, tmp_path, specs) as (_sup, client):
+        [first] = await call(client, *EMRTD, "ReadDocument", "as", [["123456"]])
+        crl.unlink()
+        [second] = await call(client, *EMRTD, "ReadDocument", "as", [["123456"]])
+    for result in (first, second):
+        assert isinstance(result, dict)
+        verdict = result["verdict"].value
+        assert [c[1] for c in verdict["checks"].value] == ["pass"] * 7, verdict["checks"].value
+        assert verdict["result"].value == "valid"
+        assert verdict["issuer"].value == "CN=CSCA,C=UT"
+
+
+async def test_without_a_revocation_list_the_verdict_is_incomplete(bus_address: str, tmp_path: Path) -> None:
+    country = Country()
+    cscas = tmp_path / "cscas"
+    cscas.mkdir()
+    (cscas / "csca.der").write_bytes(country.csca.der)
+    settings = {"cscas": str(cscas), "crl_url": (tmp_path / "absent.crl").as_uri()}
+    specs = [Spec("nfc", nfc_plugin(Reader(genuine_chip(country)))), Spec("emrtd", Emrtd, settings)]
+    async with daemon(bus_address, tmp_path, specs) as (_sup, client):
+        [result] = await call(client, *EMRTD, "ReadDocument", "as", [["123456"]])
+    assert isinstance(result, dict)
+    verdict = result["verdict"].value
+    assert verdict["result"].value == "incomplete"
+    assert list(verdict["checks"].value[-1][:2]) == ["revocation", "skipped"]

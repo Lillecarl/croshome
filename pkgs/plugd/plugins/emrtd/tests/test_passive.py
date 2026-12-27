@@ -115,7 +115,7 @@ def test_a_same_named_csca_with_another_key_fails_the_issuer(country: Country) -
 
 
 def test_an_expired_document_signer_fails(country: Country) -> None:
-    verdict = verify(files(country.sod().der()), trust(country), NOW + 400 * DAY)
+    verdict = verify(files(country.sod().der()), trust(country), NOW + 3100 * DAY)
     assert states(verdict)[Step.VALIDITY] is State.FAIL
 
 
@@ -170,3 +170,14 @@ def test_details_carry_no_file_contents(country: Country) -> None:
     text = repr(verdict)
     assert "SECRETNAME" not in text
     assert secret.hex() not in text
+
+
+def test_the_pinned_cscas_load() -> None:
+    from pathlib import Path
+
+    from plugd_emrtd import Emrtd
+
+    paths = sorted(Path(Emrtd.Config().cscas).glob("*.der"))
+    authorities = [load_authority(p.read_bytes()) for p in paths]
+    assert len(authorities) == 3
+    assert all("C=SE" in a.subject for a in authorities)

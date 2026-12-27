@@ -51,6 +51,12 @@ class Chip:
         self._selected: int | None = None
         self._in_app = False
 
+    def power_up(self) -> None:
+        """A new session, as when the card comes back into the reader's field."""
+        self._reset()
+        self._selected = None
+        self._in_app = False
+
     def _reset(self) -> None:
         self._nonce = b""
         self._generator: ec.Point | None = None
