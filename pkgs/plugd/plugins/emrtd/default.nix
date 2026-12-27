@@ -2,6 +2,7 @@
   lib,
   buildPythonPackage,
   hatchling,
+  asn1crypto,
   plugd,
   callPackage,
   buildPackages,
@@ -39,6 +40,7 @@ buildPythonPackage {
   build-system = [ hatchling ];
   dependencies = [
     plugd
+    asn1crypto
     cryptography
     pillow
     rapidocr-ncnn
