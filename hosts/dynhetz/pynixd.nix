@@ -247,6 +247,10 @@ in
         # actually remembers. Liveness still beats age: rooted paths stay
         # whatever their timestamp says.
         gc_max_age = 86400;
+        # A pass goes by size times idle time, so without this a large path
+        # goes minutes after its last use. Used in the last 6 hours: it goes
+        # after the older ones, unless those free too little.
+        gc_min_life = 6 * 3600;
         # Permitted by operator decision 2026-10-05 after dry-run plans
         # showed zero overlap with the running system: planning stays free,
         # and EXECUTE now deletes what the plan names, vetoed roots aside.
