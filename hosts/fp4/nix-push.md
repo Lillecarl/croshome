@@ -15,6 +15,37 @@ nix store info --store "$store"
 nix copy --no-check-sigs --to "$store" /tmp/fp4-toplevel
 ```
 
+## Over the network, without adb
+
+From any host on the backbone (`fp4.bb.internal`) whose key is in the
+phone's `authorized_keys`. `lillecarl` has passwordless sudo, so the
+remote daemon runs as root and trusts the import (`Trusted: 1`).
+
+```
+store='ssh-ng://lillecarl@fp4.bb.internal?remote-program=sudo%20nix-daemon'
+pynix copy --no-check-sigs --to "$store" "$toplevel"
+```
+
+Keep an out-link on `$toplevel` until the copy ends: an unrooted
+closure can be collected mid-copy (nixidae/nixidae#2257).
+
+Activate detached, so a restart of sshd or the network cannot kill the
+switch halfway. `test` first; set the profile only after checking:
+
+```
+ssh lillecarl@fp4.bb.internal "sudo systemd-run --unit=deploy --wait --collect \
+  --setenv=PATH=/run/current-system/sw/bin \
+  --property=StandardOutput=file:/var/log/deploy.log \
+  --property=StandardError=file:/var/log/deploy.log \
+  $toplevel/bin/switch-to-configuration test"
+ssh lillecarl@fp4.bb.internal "sudo nix-env -p /nix/var/nix/profiles/system --set $toplevel"
+```
+
+Stage-1 boots the `system` profile link, so setting it is enough when the
+kernel and initrd are unchanged. `switch-to-configuration boot` warns that
+it knows no boot loader; ignore it. The stage-1 list still offers older
+generations.
+
 ## One-time setup per change
 
 Build the toplevel locally (downloads the closure from cache on first run):
