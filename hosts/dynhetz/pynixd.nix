@@ -317,6 +317,9 @@ in
           "nixos-test"
           "benchmark"
           "big-parallel"
+          # Each floating content-addressed build asks for it, named or not:
+          # pydd's npm and Python packages, a third of the builds here.
+          "ca-derivations"
         ];
         # Its load is the builders', which sg1's pynixd places itself.
         monitor = false;
