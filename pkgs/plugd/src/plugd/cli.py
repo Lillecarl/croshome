@@ -13,6 +13,7 @@ import anyio
 from plugd.bus import Scope
 from plugd.daemon import Options, serve
 from plugd.notify import notify
+from plugd.plugin import bus_name
 from plugd.supervisor import discover
 
 
@@ -61,7 +62,10 @@ def main() -> None:
     specs = discover(config.get("settings", {}), frozenset(config.get("disabled", [])))
     if args.list:
         json.dump(
-            [{"name": s.name, "class": f"{s.cls.__module__}.{s.cls.__qualname__}"} for s in specs],
+            [
+                {"name": s.name, "class": f"{s.cls.__module__}.{s.cls.__qualname__}", "bus_name": bus_name(s.name)}
+                for s in specs
+            ],
             sys.stdout,
         )
         sys.stdout.write("\n")

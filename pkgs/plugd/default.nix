@@ -76,7 +76,7 @@ buildPythonPackage (finalAttrs: {
       in
       runCommand "plugd-with-plugins" { nativeBuildInputs = [ jq ]; } ''
         ${lib.getExe venv} --session --list > plugins.json
-        jq -e '. == [{"name": "hello", "class": "plugd_hello.Hello"}]' plugins.json
+        jq -e '. == [{"name": "hello", "class": "plugd_hello.Hello", "bus_name": "dev.lillecarl.plugd.Hello"}]' plugins.json
         touch $out
       '';
   };

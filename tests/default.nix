@@ -8,5 +8,6 @@
   boot-guard = import ./boot-guard { inherit mkTest; };
   domicile-greeter = import ./domicile-greeter { inherit mkTest inputs; };
   initrd-remote = import ./initrd-remote { inherit mkTest; };
+  plugd = import ./plugd { inherit mkTest; };
   remapper = import ./remapper { inherit mkTest; };
 }
