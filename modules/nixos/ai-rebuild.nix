@@ -54,6 +54,10 @@ let
     fi
   '';
 
+  # The file systems that hold the store, the profiles and /etc. Not a plain
+  # `sync`: that one waits for every mount, a dead network mount included.
+  syncDisks = "${lib.getExe' pkgs.coreutils "sync"} --file-system / /nix/store /nix/var/nix";
+
   ai-rebuild-activate = pkgs.writeShellApplication {
     name = "ai-rebuild-activate";
     text = ''
@@ -78,6 +82,11 @@ let
         echo "ai-rebuild-activate: $toplevel does not look like a NixOS toplevel" >&2
         exit 1
       }
+
+      # On disk before the profile names it: a power cut after the switch must
+      # not leave a system profile that points at a half-written toplevel. A
+      # failure stops the switch.
+      ${syncDisks}
 
       ${lib.getExe' pkgs.nix "nix-env"} \
         -p /nix/var/nix/profiles/system --set "$toplevel"
@@ -107,6 +116,9 @@ let
 
       export NIXOS_INSTALL_BOOTLOADER=0
       export NIX_REMOTE
+      # ExecStopPost, not a line after systemd-run: the unit outlives this
+      # script when the switch takes the caller's process tree down. It runs
+      # after a failed switch too, and keeps that switch's exit status.
       exec ${lib.getExe' pkgs.systemd "systemd-run"} \
         -E LOCALE_ARCHIVE \
         -E NIXOS_INSTALL_BOOTLOADER \
@@ -114,6 +126,7 @@ let
         -E NIX_REMOTE \
         --collect --no-ask-password --pipe --quiet --service-type=exec \
         --unit=nixos-rebuild-switch-to-configuration \
+        --property=${lib.escapeShellArg "ExecStopPost=${syncDisks}"} \
         "$toplevel/bin/switch-to-configuration" switch
     '';
   };
@@ -123,7 +136,7 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.util-linux
-      config.nix.package
+      pkgs.pynix
     ];
     text = ''
       # --upstream: build against nix-daemon behind pynixd, for when pynixd
@@ -145,31 +158,14 @@ let
       ${umbrellaBlock}# Build as this user. stdout carries nothing but the store path; every
       # other line goes to stderr.
       #
-      # `nix build`, not `nixos-rebuild build`: that runs nix-build, which
-      # aborts on a floating content-addressed toplevel (Nix 2.35.3,
-      # assertion 'maybeOutputPath', nix-build.cc:730).
-      toplevel=$(nix build --no-link --print-out-paths \
-        --file ${lib.escapeShellArg selfStr} ${lib.escapeShellArg "${cfg.attr}.config.system.build.toplevel"})
+      # pynix, for its Determinate evaluator. Not `nixos-rebuild build`: that
+      # runs nix-build, which aborts on a floating content-addressed toplevel
+      # (Nix 2.35.3, assertion 'maybeOutputPath', nix-build.cc:730).
+      toplevel=$(pynix build --no-link --print-out-paths \
+        --file ${lib.escapeShellArg selfStr} --attr ${lib.escapeShellArg "${cfg.attr}.config.system.build.toplevel"})
 
       # sudo comes from PATH on purpose: only the setuid wrapper in
       # /run/wrappers can elevate, a store-path sudo cannot.
-      sudo -n /run/current-system/sw/bin/ai-rebuild-activate "$toplevel"
-    '';
-  };
-  ai-rebuild-pynixd = pkgs.writeShellApplication {
-    name = "ai-rebuild-pynixd";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.util-linux
-      config.nix.package
-    ];
-    text = ''
-      ${takeLock}
-      toplevel=$(nix build --no-link --print-out-paths \
-        --option eval-store unix:///nix/var/nix/daemon-socket/socket \
-        --option store unix:///run/pynixd/pynixd.sock \
-        --file ${lib.escapeShellArg selfStr} ${lib.escapeShellArg "${cfg.attr}.config.system.build.toplevel"})
-
       sudo -n /run/current-system/sw/bin/ai-rebuild-activate "$toplevel"
     '';
   };
@@ -187,7 +183,6 @@ in
       default = null;
       description = "UMBRELLA_DEV for the build: which nixidae umbrella sources come from checkouts beside it.";
     };
-    pynixdVariant.enable = lib.mkEnableOption "ai-rebuild-pynixd, the same switch built through the pynixd store";
     sudo = {
       users = lib.mkOption {
         type = lib.types.listOf lib.types.str;
@@ -209,8 +204,7 @@ in
     environment.systemPackages = [
       ai-rebuild
       ai-rebuild-activate
-    ]
-    ++ lib.optional cfg.pynixdVariant.enable ai-rebuild-pynixd;
+    ];
 
     # The stable path, not the store path: sudo compares the command as the
     # caller wrote it, so a rule naming a store path is only matched by someone

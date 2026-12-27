@@ -198,7 +198,9 @@ end for the profile flip and the switch. NOPASSWD for `lillecarl` on macbook,
 hetztop and dynhetz — see `modules/nixos/ai-rebuild.nix` and
 `hosts/macbook/ai-rebuild.nix`, and read the grant as
 full root, not narrow root. `ai-rebuild --upstream` builds against
-nix-daemon behind pynixd, for when pynixd misbehaves.
+nix-daemon behind pynixd, for when pynixd misbehaves. On NixOS it evaluates
+with pynix. pynix broken: `nix build --no-link --print-out-paths --file . <host>.config.system.build.toplevel`,
+then `sudo -n /run/current-system/sw/bin/ai-rebuild-activate <that path>`.
 
 ## Dogfood pystemctl for long runs
 
