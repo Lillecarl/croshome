@@ -17,8 +17,8 @@ import anyio
 from dbus_fast import DBusError, Message, MessageType, Variant
 from dbus_fast.annotations import DBusBytes, DBusDict, DBusDouble, DBusStr
 from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_method, dbus_property
-from plugd import Context, NoReply, Plugin, caller
 
+from plugd import Context, NoReply, Plugin, caller
 from plugd_nfc.android import Android, NoAndroid, Waydroid
 from plugd_nfc.nci import Controller, NciError
 
@@ -119,6 +119,10 @@ class Nfc(Plugin):
         self._held = anyio.Event()
         self._touched = 0.0
         self._in_flight = 0
+        #: One scope per call in flight: a release cancels them before it closes the device.
+        self._calls: set[anyio.CancelScope] = set()
+        self._quiet = anyio.Event()
+        self._quiet.set()
         self._departed: MemoryObjectSendStream[str]
         self._departures: MemoryObjectReceiveStream[str]
         self._departed, self._departures = anyio.create_memory_object_stream[str](16)
@@ -153,15 +157,24 @@ class Nfc(Plugin):
 
     @contextmanager
     def using(self, sender: str) -> Iterator[Controller]:
-        """The holder's controller, marked in use for the length of a call."""
+        """The holder's controller, marked in use for the length of a call; a release cancels the call."""
         controller = self.require_holder(sender)
+        if not self._in_flight:
+            self._quiet = anyio.Event()
         self._in_flight += 1
         self._touched = anyio.current_time()
-        try:
-            yield controller
-        finally:
-            self._in_flight -= 1
-            self._touched = anyio.current_time()
+        with anyio.CancelScope() as scope:
+            self._calls.add(scope)
+            try:
+                yield controller
+            finally:
+                self._calls.discard(scope)
+                self._in_flight -= 1
+                self._touched = anyio.current_time()
+                if not self._in_flight:
+                    self._quiet.set()
+        if scope.cancelled_caught:
+            raise DBusError(ERROR_NOT_HOLDER, f"the reader was released during {sender}'s call")
 
     def require_holder(self, sender: str) -> Controller:
         if self.holder != sender or self._controller is None:
@@ -204,6 +217,11 @@ class Nfc(Plugin):
             if holder is None:
                 return
             self._held = anyio.Event()
+            # A poll holds the controller until its own deadline: end every call
+            # before the device closes under it.
+            for scope in self._calls:
+                scope.cancel()
+            await self._quiet.wait()
             if self._controller is not None:
                 with anyio.move_on_after(1):
                     try:

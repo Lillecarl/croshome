@@ -178,3 +178,30 @@ async def test_a_silent_holder_loses_the_reader(bus_address: str, tmp_path: Path
         with pytest.raises(DBusError) as not_holder:
             await call(client, *NFC, "Transceive", "ay", [SELECT_EMRTD])
         assert not_holder.value.type == ERROR_NOT_HOLDER
+
+
+async def test_a_release_during_a_poll_ends_the_poll_first(bus_address: str, tmp_path: Path) -> None:
+    android = FakeAndroid()
+    async with (
+        fake_controller(card_present=False) as fake,
+        daemon(bus_address, tmp_path, [Spec("nfc", nfc_plugin(fake, android))]) as (_sup, client),
+    ):
+        await call(client, *NFC, "Acquire")
+        errors: list[str] = []
+
+        async def poll() -> None:
+            try:
+                await call(client, *NFC, "Poll", "d", [30.0])
+            except DBusError as exc:
+                errors.append(exc.type)
+
+        with anyio.fail_after(2):
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(poll)
+                while "210303010001" not in fake.received:  # noqa: ASYNC110
+                    # The poll reaches the fake through the daemon; the test sees only its command.
+                    await anyio.sleep(0.01)
+                await call(client, *NFC, "Release")
+        assert errors == [ERROR_NOT_HOLDER]
+        assert fake.received[-1] == "21060100"
+        assert android.calls == ["disable", "enable"]
