@@ -19,7 +19,7 @@ NO_CARD_ACCESS: Final = frozenset({NOT_FOUND, b"\x6a\x86", b"\x6d\x00"})
 #: How chips refuse a BAC external authenticate with keys from the wrong MRZ.
 BAC_REFUSED: Final = frozenset({WRONG_PASSWORD, b"\x69\x82"})
 #: The files read, by name. DG3 and DG4 (fingerprints, iris) need EAC terminal certificates we cannot get.
-FILES: Final = {"EF.COM": 0x011E, "DG1": 0x0101, "DG2": 0x0102, "DG14": 0x010E, "EF.SOD": 0x011D}
+FILES: Final = {"EF.COM": 0x011E, "DG1": 0x0101, "DG2": 0x0102, "DG7": 0x0107, "DG14": 0x010E, "EF.SOD": 0x011D}
 
 
 class WrongPassword(CardError):

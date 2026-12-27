@@ -22,11 +22,13 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 from plugd_emrtd import ec, tlv
 from plugd_emrtd.passive import LDS_SECURITY_OBJECT, LdsSecurityObject
+from test_holder import TD1, dg1, dg2, dg7, iso19794_5, picture
 
 NOW: Final = datetime.datetime(2026, 6, 1, tzinfo=datetime.UTC)
 DAY: Final = datetime.timedelta(days=1)
-DG1: Final = b"\x61\x05\x5f\x1f\x02AB"
-DG2: Final = b"\x75\x03\x01\x02\x03"
+DG1: Final = dg1(TD1)
+DG2: Final = dg2(iso19794_5(picture("JPEG2000")))
+DG7: Final = dg7(picture("JPEG2000", "L"))
 DG14: Final = b"\x6e\x01\x00"
 
 

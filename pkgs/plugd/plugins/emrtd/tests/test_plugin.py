@@ -11,7 +11,7 @@ from chip import Chip
 from dbus_fast import DBusError, Variant
 from dbus_fast.annotations import DBusBytes, DBusDict, DBusDouble
 from dbus_fast.service import ServiceInterface, dbus_method
-from pki import DAY, DG1, DG2, DG14, Country
+from pki import DAY, DG1, DG2, DG7, DG14, Country
 from plugd_emrtd import ERROR_FAILED, ERROR_WRONG_CAN, ERROR_WRONG_MRZ, INTERFACE, Emrtd
 from plugd_emrtd.pace import Password
 from test_document import COM, FILES, SOD
@@ -105,8 +105,8 @@ async def test_find_can_answers_with_candidates(bus_address: str, tmp_path: Path
 
 
 def genuine_chip(country: Country) -> Chip:
-    sod = country.sod().der()
-    return Chip("123456", {0x011E: COM, 0x0101: DG1, 0x0102: DG2, 0x010E: DG14, 0x011D: sod})
+    sod = country.sod(groups={1: DG1, 2: DG2, 7: DG7, 14: DG14}).der()
+    return Chip("123456", {0x011E: COM, 0x0101: DG1, 0x0102: DG2, 0x0107: DG7, 0x010E: DG14, 0x011D: sod})
 
 
 async def test_read_document_verifies_against_the_cscas_and_caches_the_crl(bus_address: str, tmp_path: Path) -> None:
@@ -131,6 +131,11 @@ async def test_read_document_verifies_against_the_cscas_and_caches_the_crl(bus_a
         assert [c[1] for c in verdict["checks"].value] == ["pass"] * 7, verdict["checks"].value
         assert verdict["result"].value == "valid"
         assert verdict["issuer"].value == "CN=CSCA,C=UT"
+        holder = {key: variant.value for key, variant in result["holder"].value.items()}
+        assert (holder["surname"], holder["given_names"], holder["birth"]) == ("ERIKSSON", "ANNA MARIA", "1974-08-12")
+        assert "personal_number" not in holder
+        assert holder["face"].startswith(b"\xff\xd8\xff")
+        assert holder["signature"].startswith(b"\xff\xd8\xff")
 
 
 async def test_without_a_revocation_list_the_verdict_is_incomplete(bus_address: str, tmp_path: Path) -> None:
@@ -161,6 +166,9 @@ async def test_read_document_mrz_opens_a_bac_chip(bus_address: str, tmp_path: Pa
     assert isinstance(result, dict)
     assert list(result["mrz"].value) == candidates[1]
     assert result["files"].value["EF.SOD"] == SOD
+    holder = result["holder"].value
+    assert holder["issuer"].value == "SWE"
+    assert "face" not in holder
     assert wrong.value.type == ERROR_WRONG_MRZ
     assert malformed.value.type == ERROR_FAILED
     assert (reader.acquired, reader.holder) == (2, False)

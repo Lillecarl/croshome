@@ -22,6 +22,8 @@ from plugd import Context, Plugin
 from plugd.plugin import bus_name, object_path
 from plugd_emrtd.card import Card, CardError
 from plugd_emrtd.document import Document, WrongPassword, read_document
+from plugd_emrtd.holder import Holder, personal_number
+from plugd_emrtd.holder import decode as decode_holder
 from plugd_emrtd.ocr import Ocr, find_can
 from plugd_emrtd.pace import Password
 from plugd_emrtd.passive import Authority, Trust, Verdict, load_authority, load_crl, verify
@@ -100,8 +102,8 @@ class EmrtdInterface(ServiceInterface):
             passwords = [Password.can(can) for can in cans]
         except ValueError as exc:
             raise DBusError(ERROR_FAILED, str(exc)) from None
-        document, verdict = await self._read(passwords, ERROR_WRONG_CAN)
-        return {"can": Variant("s", cans[document.opened]), **reply_body(document, verdict)}
+        reading = await self._read(passwords, ERROR_WRONG_CAN)
+        return {"can": Variant("s", cans[reading.document.opened]), **reply_body(reading)}
 
     @dbus_method(name="ReadDocumentMrz")
     async def read_document_mrz(self, candidates: Mrzs) -> DBusDict:
@@ -109,10 +111,10 @@ class EmrtdInterface(ServiceInterface):
             passwords = [Password.mrz(*mrz_fields(c)) for c in candidates]
         except ValueError as exc:
             raise DBusError(ERROR_FAILED, str(exc)) from None
-        document, verdict = await self._read(passwords, ERROR_WRONG_MRZ)
-        return {"mrz": Variant("(sss)", list(candidates[document.opened])), **reply_body(document, verdict)}
+        reading = await self._read(passwords, ERROR_WRONG_MRZ)
+        return {"mrz": Variant("(sss)", list(candidates[reading.document.opened])), **reply_body(reading)}
 
-    async def _read(self, passwords: list[Password], wrong: str) -> tuple[Document, Verdict]:
+    async def _read(self, passwords: list[Password], wrong: str) -> Reading:
         try:
             return await self._plugin.read(passwords)
         except WrongPassword as exc:
@@ -133,8 +135,44 @@ def mrz_fields(candidate: list[str]) -> tuple[str, str, str]:
     return document.upper(), birth, expiry
 
 
-def reply_body(document: Document, verdict: Verdict) -> dict[str, Variant]:
-    return {"files": Variant("a{say}", document.files), "verdict": Variant("a{sv}", verdict_body(verdict))}
+@dataclass(frozen=True, slots=True)
+class Reading:
+    document: Document
+    verdict: Verdict
+    holder: Holder
+
+
+def reply_body(reading: Reading) -> dict[str, Variant]:
+    return {
+        "files": Variant("a{say}", reading.document.files),
+        "verdict": Variant("a{sv}", verdict_body(reading.verdict)),
+        "holder": Variant("a{sv}", holder_body(reading.holder)),
+    }
+
+
+def holder_body(holder: Holder) -> dict[str, Variant]:
+    """The parts that decoded; a part that did not is absent."""
+    body: dict[str, Variant] = {}
+    if (mrz := holder.mrz) is not None:
+        for key, value in (
+            ("document_type", mrz.document_type),
+            ("issuer", mrz.issuer),
+            ("document_number", mrz.document_number),
+            ("surname", mrz.surname),
+            ("given_names", mrz.given_names),
+            ("nationality", mrz.nationality),
+            ("birth", mrz.birth),
+            ("sex", mrz.sex.value),
+            ("expiry", mrz.expiry),
+        ):
+            body[key] = Variant("s", value)
+        if (number := personal_number(mrz.issuer, mrz.optional)) is not None:
+            body["personal_number"] = Variant("s", number)
+    if holder.face is not None:
+        body["face"] = Variant("ay", holder.face)
+    if holder.signature is not None:
+        body["signature"] = Variant("ay", holder.signature)
+    return body
 
 
 def verdict_body(verdict: Verdict) -> dict[str, Variant]:
@@ -187,15 +225,18 @@ class Emrtd(Plugin):
                 self._ocr = await anyio.to_thread.run_sync(lambda: Ocr(config.ocr_threads, config.ocr_gpu))
             return self._ocr
 
-    async def read(self, passwords: list[Password]) -> tuple[Document, Verdict]:
-        """Read the chip, and verify it while the reader is already free."""
+    async def read(self, passwords: list[Password]) -> Reading:
+        """Read the chip, then verify and decode it while the reader is already free."""
         document = await self._read_card(passwords)
         authorities = await self.authorities()
         trust = Trust(authorities, await self.crl(authorities))
         now = datetime.datetime.now(datetime.UTC)
         verdict = await anyio.to_thread.run_sync(verify, document.files, trust, now)
         self.ctx.log.info("document verified: %s", verdict.result)
-        return document, verdict
+        holder = await anyio.to_thread.run_sync(decode_holder, document.files, now.date())
+        for problem in holder.problems:
+            self.ctx.log.warning("holder details incomplete: %s", problem)
+        return Reading(document, verdict, holder)
 
     async def authorities(self) -> tuple[Authority, ...]:
         if self._authorities is None:
