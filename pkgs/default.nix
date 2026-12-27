@@ -497,21 +497,18 @@ in
   # places want it, like pyedit: ../home/packages.nix installs the binary, and
   # ../home/agents.nix links the SKILL.md it ships at share/skills/pynix/pynix.
   # Everything here that evaluates Nix takes the Determinate lane: its
-  # evaluator is the fastest. ../kube's `ekn` does the same.
-  pynix =
-    (import inputs.nixidae {
-      pkgs = final;
-      inherit (final.stdenv.hostPlatform) system;
-    }).lanes.determinate.pynix;
+  # evaluator is the fastest.
+  #
+  # No `pkgs = final`: Determinate Nix pins its own wasmtime, which does not
+  # build against this nixpkgs (nixidae/nixidae#2274). On nixidae's package
+  # set it is also the build that nixidae's CI tests.
+  pynix = (import inputs.nixidae { inherit (final.stdenv.hostPlatform) system; }).lanes.determinate.pynix;
 
   # vivarium's `vivarium`, `vivarium-eval` and `vivarium-mcp`, and the skill
   # it ships at share/skills/vivarium/vivarium. ../home/vivarium.nix installs
   # it, links the skill and registers the MCP server.
   vivarium =
-    (import inputs.nixidae {
-      pkgs = final;
-      inherit (final.stdenv.hostPlatform) system;
-    }).lanes.determinate.vivarium;
+    (import inputs.nixidae { inherit (final.stdenv.hostPlatform) system; }).lanes.determinate.vivarium;
 
   # Slack automation CLI for AI agents, from its own nix/package.nix rather
   # than its flake -- and at v0.10.1 rather than the version its

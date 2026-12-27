@@ -39,10 +39,7 @@
     extraPackages = [
       pkgs.claude-agent-acp
       # prreview's builder.
-      (import inputs.nixidae {
-        inherit pkgs;
-        inherit (pkgs.stdenv.hostPlatform) system;
-      }).lanes.determinate.pynix-review
+      (import inputs.nixidae { inherit (pkgs.stdenv.hostPlatform) system; }).lanes.determinate.pynix-review
     ];
     # The SG1 vLLM server's share for this daemon (aid's slots).
     modelSlots."vllm.sg1.ch.se.eu.org" = 2;
