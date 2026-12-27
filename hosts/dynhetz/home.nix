@@ -42,7 +42,7 @@
       (import inputs.nixidae {
         inherit pkgs;
         inherit (pkgs.stdenv.hostPlatform) system;
-      }).pynix-review.packages.default
+      }).lanes.determinate.pynix-review
     ];
     # The SG1 vLLM server's share for this daemon (aid's slots).
     modelSlots."vllm.sg1.ch.se.eu.org" = 2;

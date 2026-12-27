@@ -63,6 +63,8 @@ in
   inherit pkgs;
   inherit (umbrella) sources;
   inherit (pkgs.stdenv.hostPlatform) system;
+  # The Nix `ekn` evaluates with: Determinate's evaluator is the fastest.
+  nixLane = "determinate";
 }).lib.easykubenix
   {
     modules = [

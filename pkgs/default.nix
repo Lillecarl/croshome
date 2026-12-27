@@ -496,11 +496,13 @@ in
   # nixidae` moves it together with the easykubenix that ../kube builds. Two
   # places want it, like pyedit: ../home/packages.nix installs the binary, and
   # ../home/agents.nix links the SKILL.md it ships at share/skills/pynix/pynix.
+  # Everything here that evaluates Nix takes the Determinate lane: its
+  # evaluator is the fastest. ../kube's `ekn` does the same.
   pynix =
     (import inputs.nixidae {
       pkgs = final;
       inherit (final.stdenv.hostPlatform) system;
-    }).pynix.packages.pynix;
+    }).lanes.determinate.pynix;
 
   # vivarium's `vivarium`, `vivarium-eval` and `vivarium-mcp`, and the skill
   # it ships at share/skills/vivarium/vivarium. ../home/vivarium.nix installs
@@ -509,7 +511,7 @@ in
     (import inputs.nixidae {
       pkgs = final;
       inherit (final.stdenv.hostPlatform) system;
-    }).vivarium.packages.vivarium;
+    }).lanes.determinate.vivarium;
 
   # Slack automation CLI for AI agents, from its own nix/package.nix rather
   # than its flake -- and at v0.10.1 rather than the version its
