@@ -66,7 +66,7 @@ let
     `${system}`, so its own builds go to `${native.host}`.
 
     ```
-    --max-jobs 0 --builders '${builderLine native}' --print-build-logs
+    --option max-jobs 0 --option builders '${builderLine native}' --print-build-logs
     ```
 
     | system | builder |
@@ -82,7 +82,7 @@ let
     heavy enough that this machine would struggle: nix itself, a full
     kube-apiserver validation run, or a large closure from scratch.
 
-    Prefer a plain local `nix build` otherwise. `--max-jobs 0` turns off local
+    Prefer a plain local `pynix build` otherwise. `max-jobs 0` turns off local
     builds, so nothing builds at all if the builder is unreachable. Never add
     the flag speculatively.
 
@@ -134,8 +134,8 @@ let
     git fetch` in it) instead of re-cloning elsewhere. Don't clone into `/tmp`
     or the scratchpad.
 
-    **If nixpkgs packages it, don't clone it at all.** `nix build --file
-    /etc/nixpkgs $package.src --no-link --print-out-paths` gives the exact
+    **If nixpkgs packages it, don't clone it at all.** `pynix build --file
+    /etc/nixpkgs --attr $package.src --print-out-paths` gives the exact
     revision that built the binary here, patches applied. A clone gives you
     whatever `main` says today, which is a different question.
 
