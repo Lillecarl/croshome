@@ -16,6 +16,7 @@ from dbus_fast.annotations import DBusBool, DBusDouble, DBusSignature, DBusStr
 from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_method, dbus_property
 from plugd import Context, Plugin, stamp
 
+from plugd_power.limit import Behaviour, active, decide
 from plugd_power.supply import Reading, State, Supply, derive, pick, read_all, screen_on
 from plugd_power.uevent import Uevent, listen
 
@@ -97,6 +98,11 @@ class Power(Plugin):
         #: Seconds between samples with the screen on, and with it off.
         interval: float = 60.0
         idle_interval: float = 300.0
+        #: Stop charging at this percentage and run from the charger; 0 is off.
+        #: Needs ``charge_behaviour`` on the charger.
+        charge_limit: float = 0.0
+        #: Charge again at or below this percentage.
+        charge_resume: float = 75.0
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -107,6 +113,8 @@ class Power(Plugin):
         self._root = anyio.Path(config.sysfs)
         self._backlights = anyio.Path(config.backlight)
         self.reading = Reading(None, State.UNKNOWN, charger_online=False, power_w=None)
+        self._limited: anyio.Path | None = None
+        self._no_behaviour_logged = False
         self._interface = PowerInterface(self)
         ctx.export(self._interface)
 
@@ -115,16 +123,37 @@ class Power(Plugin):
 
     async def refresh(self) -> list[Supply]:
         supplies = await read_all(self._root)
-        reading = derive(
-            pick(supplies, self._config.battery, BATTERY_TYPES),
-            pick(supplies, self._config.charger, CHARGER_TYPES),
-        )
+        charger = pick(supplies, self._config.charger, CHARGER_TYPES)
+        reading = derive(pick(supplies, self._config.battery, BATTERY_TYPES), charger)
         if reading != self.reading:
             if reading.state != self.reading.state:
                 self.ctx.log.info("battery %s at %s %%", reading.state, reading.percentage)
             self.reading = reading
             self._interface.changed(reading)
+        if charger is not None and self._config.charge_limit > 0:
+            await self._limit(self._root / charger.name / "charge_behaviour", reading)
         return supplies
+
+    async def _limit(self, control: anyio.Path, reading: Reading) -> None:
+        try:
+            current = active(await control.read_text())
+        except OSError:
+            if not self._no_behaviour_logged:
+                self._no_behaviour_logged = True
+                self.ctx.log.warning("charge limit off: %s cannot be read", control)
+            return
+        wanted = decide(reading.percentage, self._config.charge_limit, self._config.charge_resume, current)
+        if wanted is None:
+            return
+        await control.write_text(wanted.value)
+        self._limited = control if wanted is Behaviour.INHIBIT_CHARGE else None
+        self.ctx.log.info("charge limit: %s at %s %%", wanted, reading.percentage)
+
+    async def stop(self) -> None:
+        # Never leave the battery uncharged after plugd is gone.
+        if self._limited is not None:
+            await self._limited.write_text(Behaviour.AUTO.value)
+            self._limited = None
 
     async def run(self) -> None:
         for statement in SCHEMA:
@@ -158,8 +187,10 @@ class Power(Plugin):
                     ),
                 )
             # The gauge announces status changes, not new readings: a sample
-            # needs a timer.
-            await anyio.sleep(self._config.interval if lit else self._config.idle_interval)
+            # needs a timer. Charging keeps the short one, so the charge
+            # limit overshoots by at most one interval.
+            busy = lit or self.reading.state is State.CHARGING
+            await anyio.sleep(self._config.interval if busy else self._config.idle_interval)
 
     async def _watch(self) -> None:
         async for event in self._uevents():

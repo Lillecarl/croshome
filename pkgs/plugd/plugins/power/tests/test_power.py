@@ -10,6 +10,7 @@ from plugd.plugin import bus_name, object_path
 from plugd.supervisor import Spec
 from plugd.testing import call, daemon
 from plugd_power import INTERFACE, Power
+from plugd_power.limit import Behaviour, active, decide
 from plugd_power.supply import State, Supply, derive, screen_on
 from plugd_power.uevent import Uevent, parse
 
@@ -172,3 +173,38 @@ async def test_a_uevent_updates_the_state_and_both_reach_the_log(bus_address: st
     samples = db.execute("SELECT supply, capacity, current_ua, screen_on FROM power_sample ORDER BY supply").fetchall()
     assert ("qcom_qg", 87, 584869, 1) in samples
     assert len(samples) == len(FP4)
+
+
+def test_the_limit_inhibits_at_the_limit_and_resumes_below_the_band() -> None:
+    assert active("[auto] inhibit-charge force-discharge") is Behaviour.AUTO
+    assert active("auto [inhibit-charge] force-discharge") is Behaviour.INHIBIT_CHARGE
+    assert active("auto inhibit-charge") is None
+    auto, inhibit = Behaviour.AUTO, Behaviour.INHIBIT_CHARGE
+    assert decide(80.0, 80.0, 75.0, auto) is inhibit
+    assert decide(80.0, 80.0, 75.0, inhibit) is None
+    assert decide(78.0, 80.0, 75.0, inhibit) is None
+    assert decide(78.0, 80.0, 75.0, auto) is None
+    assert decide(75.0, 80.0, 75.0, inhibit) is auto
+    assert decide(None, 80.0, 75.0, auto) is None
+    assert decide(90.0, 0.0, 75.0, Behaviour.FORCE_DISCHARGE) is None
+
+
+async def test_the_daemon_rests_the_battery_at_the_limit_and_charges_on_stop(bus_address: str, tmp_path: Path) -> None:
+    sysfs = tmp_path / "power_supply"
+    write_tree(sysfs, FP4)
+    control = sysfs / "pm7250b-charger" / "charge_behaviour"
+    control.write_text("[auto] inhibit-charge force-discharge\n")
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {
+        "sysfs": str(sysfs),
+        "backlight": str(tmp_path / "none"),
+        "interval": 3600.0,
+        "charge_limit": 80.0,
+    }
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]):
+        with anyio.fail_after(5):
+            while control.read_text() != "inhibit-charge":  # noqa: ASYNC110
+                # The first sample runs in the plugin's task after the start.
+                await anyio.sleep(0.02)
+        control.write_text("auto [inhibit-charge] force-discharge\n")
+    assert control.read_text() == "auto"
