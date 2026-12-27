@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import anyio
 
@@ -20,12 +20,16 @@ if TYPE_CHECKING:
     from dbus_fast.aio import MessageBus
 
 
+#: Seconds between the store's writes: each wakes the CPU and the flash.
+FLUSH_INTERVAL: Final = 300.0
+
+
 @dataclass(frozen=True, slots=True)
 class Options:
     scope: dbus.Scope
     state_dir: Path
     bus_address: str | None = None
-    flush_interval: float = 60.0
+    flush_interval: float = FLUSH_INTERVAL
     authorizer: Authorizer | None = None
     specs: list[Spec] = field(default_factory=list)
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import anyio
 
 from plugd.bus import Scope
-from plugd.daemon import Options, serve
+from plugd.daemon import FLUSH_INTERVAL, Options, serve
 from plugd.notify import notify
 from plugd.plugin import bus_name
 from plugd.supervisor import discover
@@ -32,7 +32,9 @@ def _parser() -> argparse.ArgumentParser:
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument("--system", dest="scope", action="store_const", const=Scope.SYSTEM)
     scope.add_argument("--session", dest="scope", action="store_const", const=Scope.SESSION)
-    parser.add_argument("--config", type=Path, help="JSON: {settings: {plugin: {...}}, disabled: [plugin]}")
+    parser.add_argument(
+        "--config", type=Path, help="JSON: {settings: {plugin: {...}}, disabled: [plugin], flush_interval: seconds}"
+    )
     parser.add_argument("--bus-address", help="connect here instead of the scope's bus")
     parser.add_argument("--state-dir", type=Path)
     parser.add_argument("--list", action="store_true", help="print the installed plugins as JSON and exit")
@@ -74,6 +76,7 @@ def main() -> None:
         scope=args.scope,
         state_dir=args.state_dir or _state_dir(args.scope),
         bus_address=args.bus_address,
+        flush_interval=float(config.get("flush_interval", FLUSH_INTERVAL)),
         specs=specs,
     )
     anyio.run(_run, options, backend="asyncio")

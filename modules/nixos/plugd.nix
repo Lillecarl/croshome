@@ -46,6 +46,15 @@ let
       description = "Installed plugins this instance does not start.";
     };
 
+    flushInterval = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 300;
+      description = ''
+        Seconds between the store's writes to flash. Each write wakes the CPU
+        and the storage; a crash loses at most this much of the plugins' rows.
+      '';
+    };
+
     venv = lib.mkOption {
       type = lib.types.package;
       readOnly = true;
@@ -59,6 +68,7 @@ let
       readOnly = true;
       default = json.generate "plugd-${scope}.json" {
         inherit (cfg.${scope}) settings disabled;
+        flush_interval = cfg.${scope}.flushInterval;
       };
       defaultText = lib.literalMD "the settings as JSON";
       description = "The generated configuration of this instance.";
