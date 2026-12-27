@@ -107,6 +107,28 @@ let
       trailers = buildHook "jj-block-trailers" "${scripts}/pretooluse-block-trailers.py";
       pgrep = buildHook "agent-block-pgrep" "${wraptyScripts}/pretooluse-block-pgrep.py";
       pythonEdit = buildHook "agent-block-python-edit" "${wraptyScripts}/pretooluse-block-python-edit.py";
+      # nixidae's own list of what pynix has, so the hook moves with the pin.
+      pynixCommands = pkgs.writeText "nix-commands.json" (
+        builtins.toJSON (
+          builtins.fromTOML (
+            builtins.readFile (inputs.nixidae.outPath + "/pynix/pynix/tests/nix_commands.toml")
+          )
+        )
+      );
+      # E203: ruff format puts a space before the colon of a slice.
+      pynix =
+        pkgs.writers.writePython3Bin "agent-prefer-pynix"
+          {
+            flakeIgnore = [
+              "E203"
+              "E501"
+            ];
+          }
+          (
+            builtins.replaceStrings [ "@commands@" ] [ "${pynixCommands}" ] (
+              builtins.readFile ./claude/skills/wrapty/scripts/pretooluse-prefer-pynix.py
+            )
+          );
     in
     pkgs.runCommand "agent-hooks" { } ''
       mkdir -p $out/bin
@@ -114,6 +136,7 @@ let
       cp ${trailers}/bin/jj-block-trailers $out/bin/jj-block-trailers
       cp ${pgrep}/bin/agent-block-pgrep $out/bin/agent-block-pgrep
       cp ${pythonEdit}/bin/agent-block-python-edit $out/bin/agent-block-python-edit
+      cp ${pynix}/bin/agent-prefer-pynix $out/bin/agent-prefer-pynix
 
       # The trailer test imports its neighbour out of $out/bin, and python
       # writes a __pycache__ beside whatever it imports. Left on, that
@@ -128,6 +151,8 @@ let
         $out/bin/agent-block-pgrep
       ${lib.getExe pkgs.python3} ${wraptyScripts}/test_block_python_edit.py \
         $out/bin/agent-block-python-edit
+      ${lib.getExe pkgs.python3} ${wraptyScripts}/test_prefer_pynix.py \
+        $out/bin/agent-prefer-pynix
     '';
 
   # `synced` is not a skill. It is the bucket Claude Code writes its
