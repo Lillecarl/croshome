@@ -12,5 +12,7 @@
       ps.power
     ];
     settings.nfc.waydroid = lib.getExe' config.virtualisation.waydroid.package "waydroid";
+    # The battery rests at 80 % on the charger (croshome#29).
+    settings.power.charge_limit = 80;
   };
 }

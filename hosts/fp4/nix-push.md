@@ -2,8 +2,10 @@
 
 `./nix-forward` exposes the phone's nix daemon on a local unix
 socket (adb forward + socat), so small iterations skip the 4-minute
-`system.img` reflash. Kernel/initrd changes still need `fastboot boot`
-(they live outside the system closure).
+`system.img` reflash. A kernel or initrd change needs only a reboot:
+the boot image's stage-0 kexecs into the generation's own kernel and
+initrd (`mobile-nixos.kexec=yes` on the running cmdline). Only a change
+to the boot image itself (stage-0) needs `fastboot`.
 
 `./nix-bridge` does the same with nothing left running: Nix starts it per
 connection as an ssh-ng store's `remote-program`, and for `localhost` it
@@ -41,8 +43,8 @@ ssh lillecarl@fp4.bb.internal "sudo systemd-run --unit=deploy --wait --collect \
 ssh lillecarl@fp4.bb.internal "sudo nix-env -p /nix/var/nix/profiles/system --set $toplevel"
 ```
 
-Stage-1 boots the `system` profile link, so setting it is enough when the
-kernel and initrd are unchanged. `switch-to-configuration boot` warns that
+Stage-1 boots the `system` profile link, so setting it is enough; with a
+new kernel or initrd, reboot after setting it. `switch-to-configuration boot` warns that
 it knows no boot loader; ignore it. The stage-1 list still offers older
 generations.
 
