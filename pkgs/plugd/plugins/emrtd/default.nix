@@ -4,6 +4,8 @@
   hatchling,
   plugd,
   cryptography,
+  tesseract,
+  pillow,
   pytestCheckHook,
 }:
 
@@ -19,10 +21,14 @@ buildPythonPackage {
       ./tests
     ];
   };
+  postPatch = ''
+    substituteInPlace src/plugd_emrtd/ocr.py --replace-fail '@tesseract@' ${lib.getExe tesseract}
+  '';
   build-system = [ hatchling ];
   dependencies = [
     plugd
     cryptography
+    pillow
   ];
   nativeCheckInputs = [ pytestCheckHook ];
   pythonImportsCheck = [ "plugd_emrtd" ];
