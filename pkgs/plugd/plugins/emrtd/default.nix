@@ -3,12 +3,23 @@
   buildPythonPackage,
   hatchling,
   plugd,
+  callPackage,
+  buildPackages,
   cryptography,
-  tesseract,
   pillow,
+  rapidocr,
   dbus,
   pytestCheckHook,
 }:
+let
+  ncnn = callPackage ./pyncnn.nix { ncnn = callPackage ./ncnn.nix { }; };
+  pnnx = buildPackages.callPackage ./pnnx.nix { ncnn = buildPackages.callPackage ./ncnn.nix { }; };
+  models = callPackage ./ppocr-models.nix { inherit pnnx; };
+  rapidocr-ncnn = rapidocr.overridePythonAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./rapidocr-ncnn-engine.patch ];
+    dependencies = old.dependencies ++ [ ncnn ];
+  });
+in
 
 buildPythonPackage {
   pname = "plugd-emrtd";
@@ -23,19 +34,21 @@ buildPythonPackage {
     ];
   };
   postPatch = ''
-    substituteInPlace src/plugd_emrtd/ocr.py --replace-fail '@tesseract@' ${lib.getExe tesseract}
+    substituteInPlace src/plugd_emrtd/ocr.py --replace-fail '@models@' ${models}
   '';
   build-system = [ hatchling ];
   dependencies = [
     plugd
     cryptography
     pillow
+    rapidocr-ncnn
   ];
   nativeCheckInputs = [
     pytestCheckHook
     dbus
   ];
   pythonImportsCheck = [ "plugd_emrtd" ];
+  passthru = { inherit models rapidocr-ncnn; };
   meta = {
     description = "plugd plugin: reads and verifies passports and ID cards (ICAO 9303) over the NFC reader";
     inherit (plugd.meta) license platforms;

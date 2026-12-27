@@ -1,0 +1,109 @@
+--- a/rapidocr/config.yaml	1970-01-01 01:00:01.000000000 +0100
++++ b/rapidocr/config.yaml	2026-12-27 20:35:00.280197912 +0100
+@@ -124,6 +124,11 @@
+ 
+     mnn: {}
+ 
++    ncnn:
++        num_threads: 2
++        use_fp16: true
++        use_vulkan: false
++
+ Det:
+     engine_type: "onnxruntime"
+     lang_type: "ch"
+--- a/rapidocr/inference_engine/base.py	1970-01-01 01:00:01.000000000 +0100
++++ b/rapidocr/inference_engine/base.py	2026-12-27 20:35:00.280197912 +0100
+@@ -69,6 +69,13 @@
+ 
+         return MNNInferSession
+ 
++    if engine_type == EngineType.NCNN:
++        if not import_package("ncnn"):
++            raise ImportError("ncnn is not installed")
++        from .ncnn import NcnnInferSession
++
++        return NcnnInferSession
++
+     raise ValueError(f"Unsupported engine: {engine_type.value}")
+ 
+ 
+--- a/rapidocr/inference_engine/ncnn/__init__.py	1970-01-01 01:00:00.000000000 +0100
++++ b/rapidocr/inference_engine/ncnn/__init__.py	2026-12-27 20:34:59.140181802 +0100
+@@ -0,0 +1,4 @@
++# -*- encoding: utf-8 -*-
++from .main import NcnnError, NcnnInferSession
++
++__all__ = ["NcnnError", "NcnnInferSession"]
+--- a/rapidocr/inference_engine/ncnn/main.py	1970-01-01 01:00:00.000000000 +0100
++++ b/rapidocr/inference_engine/ncnn/main.py	2026-12-27 20:34:58.549816063 +0100
+@@ -0,0 +1,59 @@
++# -*- encoding: utf-8 -*-
++from pathlib import Path
++from typing import Any, Dict, List
++
++import ncnn
++import numpy as np
++
++from ..base import InferSession
++
++
++class NcnnInferSession(InferSession):
++    """Runs a pnnx-converted model: ``model_path`` names the ``.param`` file,
++    and the ``.bin`` file sits beside it. Blobs are ``in0`` and ``out0``."""
++
++    def __init__(self, cfg: Dict[str, Any]):
++        model_path = cfg.get("model_path", None)
++        if model_path is None:
++            raise ValueError("the ncnn engine needs model_path: no ncnn models to download")
++        param = Path(model_path)
++        self._verify_model(param)
++        weights = param.with_suffix(".bin")
++        self._verify_model(weights)
++
++        engine_cfg = cfg.get("engine_cfg", {}) or {}
++        self.net = ncnn.Net()
++        opt = self.net.opt
++        opt.num_threads = int(engine_cfg.get("num_threads", 2))
++        fp16 = bool(engine_cfg.get("use_fp16", True))
++        opt.use_fp16_packed = fp16
++        opt.use_fp16_storage = fp16
++        opt.use_fp16_arithmetic = fp16
++        opt.use_vulkan_compute = bool(engine_cfg.get("use_vulkan", False))
++        if self.net.load_param(str(param)) != 0:
++            raise NcnnError(f"cannot load {param}")
++        if self.net.load_model(str(weights)) != 0:
++            raise NcnnError(f"cannot load {weights}")
++
++    def __call__(self, img: np.ndarray) -> np.ndarray:
++        outs = []
++        for one in img:
++            # ncnn.Mat borrows the buffer: data must outlive extract().
++            data = np.ascontiguousarray(one, dtype=np.float32)
++            with self.net.create_extractor() as ex:
++                ex.input("in0", ncnn.Mat(data))
++                ret, out = ex.extract("out0")
++            if ret != 0:
++                raise NcnnError(f"ncnn extract failed: {ret}")
++            outs.append(np.array(out))
++        return np.stack(outs)
++
++    def have_key(self, key: str = "character") -> bool:
++        return False
++
++    def get_character_list(self, key: str = "character") -> List[str]:
++        return []
++
++
++class NcnnError(Exception):
++    pass
+--- a/rapidocr/utils/typings.py	1970-01-01 01:00:01.000000000 +0100
++++ b/rapidocr/utils/typings.py	2026-12-27 20:35:00.280197912 +0100
+@@ -56,6 +56,7 @@
+     TORCH = "torch"
+     TENSORRT = "tensorrt"
+     MNN = "mnn"
++    NCNN = "ncnn"
+ 
+ 
+ class ModelType(Enum):

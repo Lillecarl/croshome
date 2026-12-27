@@ -7,7 +7,7 @@ name = "plugd-emrtd"
 version = "0.1.0"
 description = "plugd plugin: reads and verifies passports and ID cards (ICAO 9303) over the NFC reader"
 requires-python = ">=3.14"
-dependencies = ["plugd", "cryptography", "pillow"]
+dependencies = ["plugd", "cryptography", "pillow", "rapidocr"]
 
 [project.entry-points."plugd.plugins"]
 emrtd = "plugd_emrtd:Emrtd"

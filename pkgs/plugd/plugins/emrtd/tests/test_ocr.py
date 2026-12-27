@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image, ImageFilter
-from plugd_emrtd.ocr import Word, can_candidates, find_can
+from plugd_emrtd.ocr import Ocr, Word, can_candidates, find_can, word_from_box
 
 pytestmark = pytest.mark.anyio
 
@@ -44,6 +44,17 @@ def test_numbers_with_other_lengths_or_letters_are_not_candidates() -> None:
     assert can_candidates(words) == []
 
 
+def test_a_turned_box_keeps_the_height_of_its_letters() -> None:
+    turned = [(0.0, 0.0), (100.0, 17.6), (94.8, 47.1), (-5.2, 29.5)]
+    word = word_from_box("123456", turned, 0.9)
+    assert (word.left, word.top, word.width, word.height) == (-5, 0, 105, 30)
+
+
+@pytest.fixture(scope="module")
+def ocr() -> Ocr:
+    return Ocr()
+
+
 def _jpeg(image: Image.Image, quality: int = 85) -> bytes:
     buffer = io.BytesIO()
     image.convert("RGB").save(buffer, format="JPEG", quality=quality)
@@ -56,6 +67,7 @@ def _variants() -> dict[str, bytes]:
         "as is": SPECIMEN.read_bytes(),
         "turned 4 degrees": _jpeg(base.rotate(4, expand=True, fillcolor="gray")),
         "turned -6 degrees": _jpeg(base.rotate(-6, expand=True, fillcolor="gray")),
+        "turned 15 degrees": _jpeg(base.rotate(15, expand=True, fillcolor="gray")),
         "640 px wide": _jpeg(base.resize((640, 389))),
         "blurred": _jpeg(base.filter(ImageFilter.GaussianBlur(1.5))),
         "jpeg quality 30": _jpeg(base, quality=30),
@@ -70,10 +82,10 @@ def _on_desk(card: Image.Image) -> Image.Image:
 
 
 @pytest.mark.parametrize(("name", "image"), _variants().items(), ids=list(_variants()))
-async def test_finds_the_specimen_can(name: str, image: bytes) -> None:
-    candidates = await find_can(image)
+async def test_finds_the_specimen_can(ocr: Ocr, name: str, image: bytes) -> None:
+    candidates = await find_can(image, ocr)
     assert candidates[:1] == [SPECIMEN_CAN], name
 
 
-async def test_an_image_without_a_card_gives_no_candidates() -> None:
-    assert await find_can(_jpeg(Image.new("RGB", (800, 600), "white"))) == []
+async def test_an_image_without_a_card_gives_no_candidates(ocr: Ocr) -> None:
+    assert await find_can(_jpeg(Image.new("RGB", (800, 600), "white")), ocr) == []

@@ -19,7 +19,7 @@ from plugd import Context, Plugin
 from plugd.plugin import bus_name, object_path
 from plugd_emrtd.card import Card, CardError
 from plugd_emrtd.document import Document, WrongCan, read_document
-from plugd_emrtd.ocr import find_can
+from plugd_emrtd.ocr import Ocr, find_can
 
 INTERFACE: Final = "dev.lillecarl.plugd.Emrtd1"
 ERROR_WRONG_CAN: Final = f"{INTERFACE}.Error.WrongCan"
@@ -76,8 +76,8 @@ class EmrtdInterface(ServiceInterface):
     @dbus_method(name="FindCan")
     async def find_can(self, image: DBusBytes) -> Strings:
         try:
-            return await find_can(bytes(image))
-        except Exception as exc:  # Pillow and tesseract fail in many ways on a bad frame; the caller needs only why.
+            return await find_can(bytes(image), await self._plugin.ocr())
+        except Exception as exc:  # Pillow and OCR fail in many ways on a bad frame; the caller needs only why.
             raise DBusError(ERROR_FAILED, f"cannot read the image: {exc}") from None
 
     @dbus_method(name="ReadDocument")
@@ -96,6 +96,10 @@ class Emrtd(Plugin):
     class Config:
         #: Seconds to wait for a card on the reader.
         poll_seconds: float = 15.0
+        #: CPU threads for OCR. Two match the phone's two big cores; more cost time there.
+        ocr_threads: int = 2
+        #: OCR on the GPU through Vulkan. Slower than the CPU on the Fairphone 4's Adreno 619.
+        ocr_gpu: bool = False
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -105,7 +109,17 @@ class Emrtd(Plugin):
         self._config = config
         self._reader = NfcReader(ctx)
         self._lock = anyio.Lock()
+        self._ocr: Ocr | None = None
+        self._ocr_lock = anyio.Lock()
         ctx.export(EmrtdInterface(self))
+
+    async def ocr(self) -> Ocr:
+        """The OCR engine, loaded on first use so that a daemon start loads no models."""
+        async with self._ocr_lock:
+            if self._ocr is None:
+                config = self._config
+                self._ocr = await anyio.to_thread.run_sync(lambda: Ocr(config.ocr_threads, config.ocr_gpu))
+            return self._ocr
 
     async def read(self, cans: list[str]) -> Document:
         async with self._lock:

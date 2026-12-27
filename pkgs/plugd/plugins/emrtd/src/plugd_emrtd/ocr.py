@@ -1,4 +1,4 @@
-"""Finding the CAN on a photo of a card's front, with tesseract.
+"""Finding the CAN on a photo of a card's front, with PP-OCRv5 on ncnn (through RapidOCR).
 
 Swedish cards since 2022 print the CAN as six digits under a "CAN" label.
 The result is a ranked list of candidates, not an answer: PACE tells a
@@ -9,29 +9,30 @@ no limit on wrong attempts, so the caller tries them in order.
 from __future__ import annotations
 
 import io
+import math
 import re
 from dataclasses import dataclass
-from typing import Final
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
 
 import anyio
 from PIL import Image, ImageOps
+from rapidocr import EngineType, RapidOCR
 
-#: Replaced with the store path at build time.
-TESSERACT: Final = "@tesseract@"
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+#: Replaced with the ncnn model directory at build time.
+MODELS: Final = Path("@models@")
 CAN_LENGTH: Final = 6
 LABEL: Final = "CAN"
-#: Characters tesseract gives for digits in this font, from the specimen and photos of it.
+#: Characters OCR may give for digits in this font.
 MISREADS: Final = str.maketrans({"O": "0", "o": "0", "D": "0", "Q": "0", "I": "1", "l": "1", "i": "1", "|": "1",
                                  "Z": "2", "z": "2", "S": "5", "s": "5", "b": "6", "G": "6", "B": "8"})  # fmt: skip
 #: A word needs this many real digits before misreads are mapped, so that ordinary words stay words.
 MIN_DIGITS: Final = 3
 #: How far below the label, in label heights, the digits may start.
 BELOW_LIMIT: Final = 4.0
-#: Tesseract reads blurred and turned specimens at this width, and misses them at 1000 px.
-OCR_WIDTH: Final = 2000
-#: Turns tried, in order; a hand-held card is rarely straight. Tesseract is uneven across
-#: angles (a specimen turned 6 degrees reads at 2, 3, 4, 6 and 8 degrees back, not at 5).
-ANGLES: Final = (0, -3, 3, -6, 6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,19 +45,9 @@ class Word:
     conf: float
 
 
-def parse_tsv(tsv: str) -> list[Word]:
-    """Words from tesseract's TSV output; rows other than words (level 5) are dropped."""
-    words: list[Word] = []
-    for line in tsv.splitlines()[1:]:
-        fields = line.split("\t")
-        if len(fields) < 12 or fields[0] != "5" or not fields[11].strip():
-            continue
-        words.append(Word(fields[11].strip(), *(int(f) for f in fields[6:10]), float(fields[10])))
-    return words
-
-
 def as_can(text: str) -> str | None:
-    """*text* as a CAN, with misreads mapped, or ``None``."""
+    """*text* as a CAN, with spaces dropped and misreads mapped, or ``None``."""
+    text = text.replace(" ", "")
     if len(text) != CAN_LENGTH or sum(c.isdigit() for c in text) < MIN_DIGITS:
         return None
     digits = text.translate(MISREADS)
@@ -98,33 +89,58 @@ def can_candidates(words: list[Word]) -> list[str]:
     return list(dict.fromkeys(_under_label(words) + _tallest_first(_numbers(words))))
 
 
-def prepare(image: bytes) -> Image.Image:
-    """Grey, full contrast and :data:`OCR_WIDTH` wide."""
+def word_from_box(text: str, box: Sequence[Sequence[float]], conf: float) -> Word:
+    """A :class:`Word` from a detected quadrilateral: top-left, top-right, bottom-right, bottom-left.
+
+    The height is the quadrilateral's own: on a turned card the bounding box
+    of a long line is taller than its letters, and the CAN is found by height.
+    """
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = box
+    xs, ys = (x0, x1, x2, x3), (y0, y1, y2, y3)
+    height = (math.dist((x0, y0), (x3, y3)) + math.dist((x1, y1), (x2, y2))) / 2
+    left, top = min(xs), min(ys)
+    return Word(text, round(left), round(top), round(max(xs) - left), round(height), conf)
+
+
+def load_image(image: bytes) -> Image.Image:
     with Image.open(io.BytesIO(image)) as opened:
-        grey = ImageOps.autocontrast(ImageOps.grayscale(ImageOps.exif_transpose(opened)))
-    scale = OCR_WIDTH / grey.width
-    return grey.resize((OCR_WIDTH, round(grey.height * scale)), Image.Resampling.LANCZOS)
+        return ImageOps.exif_transpose(opened).convert("RGB")
 
 
-async def _ocr(image: Image.Image) -> list[Word]:
-    png = io.BytesIO()
-    image.save(png, format="PNG")
-    result = await anyio.run_process(
-        [TESSERACT, "stdin", "stdout", "--psm", "11", "-l", "eng", "tsv"], input=png.getvalue(), check=True
-    )
-    return parse_tsv(result.stdout.decode())
+class Ocr:
+    """PP-OCRv5 mobile text detection and recognition on ncnn.
+
+    One instance is not thread safe; :func:`find_can` holds :attr:`lock` around each call.
+    """
+
+    def __init__(self, threads: int = 2, use_gpu: bool = False, models: Path = MODELS) -> None:
+        self._engine = RapidOCR(
+            params={
+                "Global.use_cls": False,
+                "Global.log_level": "warning",
+                "Cls.engine_type": EngineType.NCNN,
+                "Cls.model_path": str(models / "cls.ncnn.param"),
+                "Det.engine_type": EngineType.NCNN,
+                "Det.model_path": str(models / "det.ncnn.param"),
+                "Rec.engine_type": EngineType.NCNN,
+                "Rec.model_path": str(models / "rec.ncnn.param"),
+                "Rec.rec_keys_path": str(models / "dict.txt"),
+                "EngineConfig.ncnn.num_threads": threads,
+                "EngineConfig.ncnn.use_vulkan": use_gpu,
+            }
+        )
+        self.lock = anyio.Lock()
+
+    def words(self, image: Image.Image) -> list[Word]:
+        out = self._engine(image)
+        if out.boxes is None or out.txts is None or out.scores is None:
+            return []
+        return [word_from_box(t, b.tolist(), s) for t, b, s in zip(out.txts, out.boxes, out.scores, strict=True)]
 
 
-async def find_can(image: bytes) -> list[str]:
+async def find_can(image: bytes, ocr: Ocr) -> list[str]:
     """CAN candidates in a photo (JPEG, PNG or any format Pillow reads), best first."""
-    prepared = await anyio.to_thread.run_sync(prepare, image)
-    # Without the label, a straight pass can hold only the personal number's
-    # first half; the turned passes may still find the CAN, so all run.
-    seen: list[tuple[Word, str]] = []
-    for angle in ANGLES:
-        turned = prepared if angle == 0 else prepared.rotate(angle, expand=True, fillcolor=255)
-        words = await _ocr(turned)
-        if anchored := _under_label(words):
-            return list(dict.fromkeys(anchored + _tallest_first(seen + _numbers(words))))
-        seen += _numbers(words)
-    return list(dict.fromkeys(_tallest_first(seen)))
+    loaded = await anyio.to_thread.run_sync(load_image, image)
+    async with ocr.lock:
+        words = await anyio.to_thread.run_sync(ocr.words, loaded)
+    return can_candidates(words)
