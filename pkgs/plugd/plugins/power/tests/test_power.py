@@ -208,3 +208,43 @@ async def test_the_daemon_rests_the_battery_at_the_limit_and_charges_on_stop(bus
                 await anyio.sleep(0.02)
         control.write_text("auto [inhibit-charge] force-discharge\n")
     assert control.read_text() == "auto"
+
+
+async def test_a_discharge_runs_to_the_floor_then_the_limit_takes_over(bus_address: str, tmp_path: Path) -> None:
+    sysfs = tmp_path / "power_supply"
+    write_tree(sysfs, FP4)
+    control = sysfs / "pm7250b-charger" / "charge_behaviour"
+    control.write_text("auto [inhibit-charge] force-discharge\n")
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {"sysfs": str(sysfs), "backlight": str(tmp_path / "none"), "interval": 3600.0, "charge_limit": 80.0}
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]) as (
+        _sup,
+        client,
+    ):
+        await call(client, *POWER, INTERFACE, "Discharge", "d", [4.0])
+        assert control.read_text() == "force-discharge"
+        assert await get(client, "DischargeFloor") == 4.0
+        control.write_text("auto inhibit-charge [force-discharge]\n")
+        write_tree(sysfs, {"qcom_qg": {"voltage_now": "3990000"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        # Charging returns at the floor; at 87 % the limit then rests the battery.
+        assert control.read_text() == "inhibit-charge"
+        assert await get(client, "DischargeFloor") == 0.0
+
+
+async def test_a_stopped_discharge_charges_again(bus_address: str, tmp_path: Path) -> None:
+    sysfs = tmp_path / "power_supply"
+    write_tree(sysfs, FP4)
+    control = sysfs / "pm7250b-charger" / "charge_behaviour"
+    control.write_text("[auto] inhibit-charge force-discharge\n")
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {"sysfs": str(sysfs), "backlight": str(tmp_path / "none"), "interval": 3600.0}
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]) as (
+        _sup,
+        client,
+    ):
+        await call(client, *POWER, INTERFACE, "Discharge", "d", [3.6])
+        assert control.read_text() == "force-discharge"
+        control.write_text("auto inhibit-charge [force-discharge]\n")
+        await call(client, *POWER, INTERFACE, "StopDischarge")
+        assert control.read_text() == "auto"

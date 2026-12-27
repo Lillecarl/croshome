@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Annotated, Final
 import anyio
 from dbus_fast.annotations import DBusBool, DBusDouble, DBusSignature, DBusStr
 from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_method, dbus_property
-from plugd import Context, Plugin, stamp
+from plugd import Context, NoReply, Plugin, caller, stamp
+from plugd.manager import MANAGE_ACTION
 
 from plugd_power.limit import Behaviour, active, decide
 from plugd_power.supply import Reading, State, Supply, derive, pick, read_all, screen_on
@@ -69,6 +70,26 @@ class PowerInterface(ServiceInterface):
         value = self._plugin.reading.power_w
         return UNKNOWN_NUMBER if value is None else value
 
+    @dbus_property(name="DischargeFloor", access=PropertyAccess.READ)
+    def discharge_floor(self) -> DBusDouble:
+        """The battery voltage a running discharge stops at; 0 when none runs."""
+        return self._plugin.discharge_floor_uv / 1e6
+
+    @dbus_method(name="Discharge")
+    async def discharge(self, floor: DBusDouble) -> NoReply:
+        """Run from the battery with the charger in, until it falls to *floor* volts.
+
+        For a full discharge curve in the log without unplugging. Charging
+        returns at the floor, on StopDischarge, and when plugd stops.
+        """
+        await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
+        await self._plugin.start_discharge(floor)
+
+    @dbus_method(name="StopDischarge")
+    async def stop_discharge(self) -> NoReply:
+        await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
+        await self._plugin.start_discharge(0.0)
+
     @dbus_method(name="Supplies")
     async def supplies(self) -> SupplyAttributes:
         """Every supply's raw attributes, read now."""
@@ -113,7 +134,9 @@ class Power(Plugin):
         self._root = anyio.Path(config.sysfs)
         self._backlights = anyio.Path(config.backlight)
         self.reading = Reading(None, State.UNKNOWN, charger_online=False, power_w=None)
-        self._limited: anyio.Path | None = None
+        #: The control plugd set to something other than auto, to undo on stop.
+        self._held: anyio.Path | None = None
+        self.discharge_floor_uv = 0
         self._no_behaviour_logged = False
         self._interface = PowerInterface(self)
         ctx.export(self._interface)
@@ -130,30 +153,51 @@ class Power(Plugin):
                 self.ctx.log.info("battery %s at %s %%", reading.state, reading.percentage)
             self.reading = reading
             self._interface.changed(reading)
-        if charger is not None and self._config.charge_limit > 0:
-            await self._limit(self._root / charger.name / "charge_behaviour", reading)
+        if charger is not None and (self.discharge_floor_uv or self._held or self._config.charge_limit > 0):
+            battery = pick(supplies, self._config.battery, BATTERY_TYPES)
+            voltage = battery.integer("voltage_now") if battery else None
+            await self._behave(self._root / charger.name / "charge_behaviour", reading, voltage)
         return supplies
 
-    async def _limit(self, control: anyio.Path, reading: Reading) -> None:
+    async def start_discharge(self, floor: float) -> None:
+        self.discharge_floor_uv = round(floor * 1e6)
+        self.ctx.log.info("discharge floor %s V", floor)
+        self._interface.emit_properties_changed({"DischargeFloor": floor})
+        await self.refresh()
+
+    async def _behave(self, control: anyio.Path, reading: Reading, voltage: int | None) -> None:
         try:
             current = active(await control.read_text())
         except OSError:
             if not self._no_behaviour_logged:
                 self._no_behaviour_logged = True
-                self.ctx.log.warning("charge limit off: %s cannot be read", control)
+                self.ctx.log.warning("charge control off: %s cannot be read", control)
             return
+        if self.discharge_floor_uv:
+            if voltage is None or voltage > self.discharge_floor_uv:
+                if current is not Behaviour.FORCE_DISCHARGE:
+                    await self._write(control, Behaviour.FORCE_DISCHARGE)
+                return
+            self.ctx.log.info("discharge reached %s µV", voltage)
+            self.discharge_floor_uv = 0
+            self._interface.emit_properties_changed({"DischargeFloor": 0.0})
+        if current is Behaviour.FORCE_DISCHARGE and self._held is not None:
+            # A discharge that ended or was stopped: charge, then the limit decides.
+            await self._write(control, Behaviour.AUTO)
+            current = Behaviour.AUTO
         wanted = decide(reading.percentage, self._config.charge_limit, self._config.charge_resume, current)
-        if wanted is None:
-            return
-        await control.write_text(wanted.value)
-        self._limited = control if wanted is Behaviour.INHIBIT_CHARGE else None
-        self.ctx.log.info("charge limit: %s at %s %%", wanted, reading.percentage)
+        if wanted is not None:
+            await self._write(control, wanted)
+            self.ctx.log.info("charge limit: %s at %s %%", wanted, reading.percentage)
+
+    async def _write(self, control: anyio.Path, behaviour: Behaviour) -> None:
+        await control.write_text(behaviour.value)
+        self._held = None if behaviour is Behaviour.AUTO else control
 
     async def stop(self) -> None:
         # Never leave the battery uncharged after plugd is gone.
-        if self._limited is not None:
-            await self._limited.write_text(Behaviour.AUTO.value)
-            self._limited = None
+        if self._held is not None:
+            await self._write(self._held, Behaviour.AUTO)
 
     async def run(self) -> None:
         for statement in SCHEMA:
