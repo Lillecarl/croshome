@@ -30,6 +30,18 @@ in
     # Unfree firmware and packages (also set by the FP4 device port).
     nixpkgs.config.allowUnfree = true;
 
+    # 1.24.2 aborts on every stop while the data and IMS bearers are both
+    # connected and multiplexed: cleanup counts them against the
+    # non-multiplexed maximum. Each polkit restart stops it (Requires=).
+    # Fixed upstream in 0edcb916, first in 1.25.95. Only the service takes
+    # the patch: an overlay rebuilds NetworkManager, PipeWire and the rest
+    # of what links libmm-glib, which the fix does not touch.
+    networking.modemmanager.package = pkgs.modemmanager.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        ./patches/modemmanager-fix-cleanup-of-multiplexed-bearers.patch
+      ];
+    });
+
     # libssc mishandles the GError when a sensor request fails, so
     # iio-sensor-proxy crashed on every ADSP restart. Both bugs are
     # still in upstream main (v0.4.4) as of 2026-10-11. Its sample-rate
@@ -81,15 +93,6 @@ in
             ./patches/waydroid-hide-the-host-boot-mode.patch
             ./patches/waydroid-leave-video-permissions-to-udev.patch
             ./patches/waydroid-bind-the-nci-raw-devices.patch
-          ];
-        });
-        # 1.24.2 aborts on every stop while the data and IMS bearers are both
-        # connected and multiplexed: cleanup counts them against the
-        # non-multiplexed maximum. Each polkit restart stops it (Requires=).
-        # Fixed upstream in 0edcb916, first in 1.25.95.
-        modemmanager = prev.modemmanager.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [
-            ./patches/modemmanager-fix-cleanup-of-multiplexed-bearers.patch
           ];
         });
         # From nixpkgs after this pin (pkgs/by-name).
