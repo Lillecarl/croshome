@@ -2,6 +2,7 @@
   lib,
   python,
   pythonVenv,
+  callPackage,
   buildPythonPackage,
   hatchling,
   anyio,
@@ -41,38 +42,37 @@ buildPythonPackage (finalAttrs: {
 
   passthru = {
     /**
-      A venv holding plugd and the plugins *f* picks from this Python
-      package set. Each plugin is a Python package with a `plugd.plugins`
-      entry point; its dependencies come along. `$out/bin/plugd` starts
-      inside the venv, so no PYTHONPATH reaches subprocesses.
+      The plugins in this repository, each a Python package built against
+      this plugd.
+    */
+    plugins = {
+      hello = callPackage ./plugins/hello { plugd = finalAttrs.finalPackage; };
+    };
+
+    /**
+      A venv holding plugd and the plugins *choose* picks from
+      `plugd.plugins`. A plugin is a Python package with an entry point in
+      the group `plugd.plugins`; its dependencies come along, so one from
+      elsewhere goes in the list as it is. `$out/bin/plugd` starts inside
+      the venv, so no PYTHONPATH reaches subprocesses.
 
       # Example
 
       ```nix
-      pkgs.plugd.withPlugins (ps: [ ps.plugd-nfc ])
+      pkgs.plugd.withPlugins (ps: [ ps.hello ])
       ```
     */
     withPlugins =
-      f:
+      choose:
       pythonVenv {
         inherit python;
-        packages = ps: [ finalAttrs.finalPackage ] ++ f ps;
+        packages = _: [ finalAttrs.finalPackage ] ++ choose finalAttrs.finalPackage.plugins;
         executables = [ "plugd" ];
       };
 
-    examples.hello = buildPythonPackage {
-      pname = "plugd-hello";
-      inherit (finalAttrs) version;
-      pyproject = true;
-      src = ./examples/hello;
-      build-system = [ hatchling ];
-      dependencies = [ finalAttrs.finalPackage ];
-      pythonImportsCheck = [ "plugd_hello" ];
-    };
-
     tests.with-plugins =
       let
-        venv = finalAttrs.finalPackage.withPlugins (_: [ finalAttrs.finalPackage.examples.hello ]);
+        venv = finalAttrs.finalPackage.withPlugins (ps: [ ps.hello ]);
       in
       runCommand "plugd-with-plugins" { nativeBuildInputs = [ jq ]; } ''
         ${lib.getExe venv} --session --list > plugins.json
