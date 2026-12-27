@@ -336,8 +336,14 @@ in
   # streaming/daemon/media-control features, only the sink moves.
   spotify-player = prev.spotify-player.override { withAudioBackend = "pulseaudio"; };
 
+  # In the Python package set, so a plugin package can depend on it.
+  plugd = final.python314.pkgs.plugd;
+
   pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
-    (_: pprev: {
+    (pfinal: pprev: {
+      # The set's own jq is the Python binding, not the program.
+      plugd = pfinal.callPackage ./plugd { inherit (final) jq; };
+
       # crccheck 1.3.1 is pure Python, but nixpkgs says platforms = linux, so
       # agent-python does not evaluate on darwin. There it builds, its tests
       # pass and CRC-32 of "123456789" is 0xcbf43926. Drop when nixpkgs widens

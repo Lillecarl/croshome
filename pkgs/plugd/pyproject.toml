@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plugd"
+version = "0.1.0"
+description = "One async daemon that hosts Python plugins and exports them on D-Bus"
+requires-python = ">=3.14"
+dependencies = ["anyio", "dbus-fast"]
+
+[project.scripts]
+plugd = "plugd.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "TC", "I", "SIM", "RUF", "ASYNC"]
+
+[tool.ruff.lint.flake8-type-checking]
+# dbus-fast reads these decorators' annotations at runtime to build the
+# D-Bus signature, so their DBus* types must stay real imports.
+runtime-evaluated-decorators = [
+  "dbus_fast.service.dbus_method",
+  "dbus_fast.service.dbus_signal",
+  "dbus_fast.service.dbus_property",
+]
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plugd"]
