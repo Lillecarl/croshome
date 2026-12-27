@@ -12,10 +12,10 @@ from toyplugins import BrokenInit, Crash, Crashes, Echo, Tick, instances
 
 from plugd.auth import NOT_AUTHORIZED, POLKIT_NAME, POLKIT_PATH, NotAuthorized
 from plugd.bus import Scope, connect, own
-from plugd.daemon import Options, serve
 from plugd.manager import ERROR_FAILED, ERROR_UNKNOWN, MANAGER_INTERFACE, MANAGER_NAME, MANAGER_PATH
 from plugd.plugin import bus_name, object_path
 from plugd.supervisor import Spec, State
+from plugd.testing import call, daemon
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -23,8 +23,6 @@ if TYPE_CHECKING:
 
     from dbus_fast.aio import MessageBus
 
-    from plugd.auth import Authorizer
-    from plugd.supervisor import Supervisor
 
 pytestmark = pytest.mark.anyio
 
@@ -34,56 +32,6 @@ ECHO_INTERFACE = "dev.lillecarl.plugd.test.Echo"
 class Deny:
     async def require(self, sender: str, action: str) -> None:
         raise NotAuthorized(sender, action)
-
-
-@asynccontextmanager
-async def daemon(
-    address: str,
-    state_dir: Path,
-    specs: list[Spec],
-    *,
-    scope: Scope = Scope.SESSION,
-    authorizer: Authorizer | None = None,
-) -> AsyncIterator[tuple[Supervisor, MessageBus]]:
-    options = Options(
-        scope=scope,
-        state_dir=state_dir,
-        bus_address=address,
-        flush_interval=3600,
-        authorizer=authorizer,
-        specs=specs,
-    )
-    async with anyio.create_task_group() as tg:
-        supervisor = await tg.start(serve, options)
-        async with connect(Scope.SESSION, address) as client:
-            yield supervisor, client
-        tg.cancel_scope.cancel()
-
-
-async def call(
-    client: MessageBus,
-    destination: str,
-    path: str,
-    interface: str,
-    member: str,
-    signature: str = "",
-    body: list[object] | None = None,
-) -> list[object]:
-    reply = await client.call(
-        Message(
-            destination=destination,
-            path=path,
-            interface=interface,
-            member=member,
-            signature=signature,
-            body=body or [],
-        )
-    )
-    if reply is None:
-        raise RuntimeError("no reply")
-    if reply.message_type is MessageType.ERROR:
-        raise DBusError(reply.error_name or "", str(reply.body))
-    return reply.body
 
 
 async def manager(client: MessageBus, member: str, *args: str) -> list[object]:
