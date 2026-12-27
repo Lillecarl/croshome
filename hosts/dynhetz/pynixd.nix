@@ -134,6 +134,12 @@ in
     )
   );
 
+  # Above the 16 cores, because pynixd limits the running builds itself, from
+  # the pressure on the host. nix-daemon has no such limit, so the fallback
+  # keeps one build per core.
+  nix.settings.max-jobs = 64;
+  specialisation.nix-daemon.configuration.nix.settings.max-jobs = lib.mkForce "auto";
+
   services.pynixd = {
     enable = true;
     # `replace`: pynixd takes /nix/var/nix/daemon-socket/socket and nix-daemon
