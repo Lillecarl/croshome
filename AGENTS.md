@@ -141,6 +141,22 @@ entry with a local checkout.
   If pynixd breaks, switch to its fallback with no build:
   `/run/current-system/specialisation/nix-daemon/bin/switch-to-configuration test`.
 
+## Workspaces build, only the default workspace activates
+
+- Building in any croshome workspace is fine.
+- Never switch or activate from one, by any route (`ai-rebuild`,
+  `ai-rebuild-activate`, `switch-to-configuration`, `./rebuild switch`), nor a
+  system path that was built in one. Files in `$HOME` link out of the store
+  into the checkout that built them (`selfStr` in `default.nix`,
+  `mkOutOfStoreSymlink`), so they would point into the workspace.
+- To activate: bring the work into the default workspace
+  (`~/Code/croshome`) first, then rebuild there.
+- Exception: a host with no such links. `fp4` has none (no home-manager), so
+  it deploys from any workspace. Adding one to it ends the exception.
+- `overrides.nix` in the default workspace may point at a workspace of another
+  repository (`~/Code/nixidae-<task>`) temporarily. Set it back when the task
+  ends.
+
 ## Reading a change before activating it
 
 Never activate without reading the diff first.
