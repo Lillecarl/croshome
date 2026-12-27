@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plugd-power"
+version = "0.1.0"
+description = "plugd plugin: the battery and chargers, live on D-Bus and logged"
+requires-python = ">=3.14"
+dependencies = ["plugd"]
+
+[project.entry-points."plugd.plugins"]
+power = "plugd_power:Power"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plugd_power"]

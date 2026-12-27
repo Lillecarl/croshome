@@ -1,0 +1,141 @@
+"""Power supplies as the kernel reports them, and what the phone is doing with them."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    import anyio
+
+#: Attributes worth reading; a supply has some of them. Units are the
+#: power_supply ABI's: µV, µA, µAh, tenths of a degree Celsius.
+ATTRIBUTES: Final = (
+    "type",
+    "status",
+    "online",
+    "capacity",
+    "voltage_now",
+    "voltage_ocv",
+    "current_now",
+    "current_avg",
+    "temp",
+)
+
+
+class State(StrEnum):
+    CHARGING = "charging"
+    DISCHARGING = "discharging"
+    FULL = "full"
+    NOT_CHARGING = "not-charging"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class Supply:
+    name: str
+    values: Mapping[str, str]
+
+    @property
+    def type(self) -> str:
+        return self.values.get("type", "")
+
+    def integer(self, attribute: str) -> int | None:
+        value = self.values.get(attribute)
+        try:
+            return int(value) if value is not None else None
+        except ValueError:
+            return None
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """The battery's state, with the charger's word where the battery has none."""
+
+    percentage: float | None
+    state: State
+    charger_online: bool
+    power_w: float | None
+
+
+async def read_supply(path: anyio.Path) -> Supply:
+    values: dict[str, str] = {}
+    for attribute in ATTRIBUTES:
+        try:
+            values[attribute] = (await (path / attribute).read_text()).strip()
+        except OSError:
+            # Absent on this supply, or the driver refused the read (ENODATA
+            # while the gauge starts): the next sample tries again.
+            continue
+    return Supply(path.name, values)
+
+
+async def read_all(root: anyio.Path) -> list[Supply]:
+    if not await root.is_dir():
+        return []
+    return [await read_supply(path) async for path in root.iterdir()]
+
+
+def pick(supplies: list[Supply], name: str, types: tuple[str, ...]) -> Supply | None:
+    """The supply called *name*, or without a name the first of one of *types* with a status."""
+    for supply in supplies:
+        if name and supply.name == name:
+            return supply
+        if not name and supply.type in types and "status" in supply.values:
+            return supply
+    return None
+
+
+_STATES: Final = {
+    "Charging": State.CHARGING,
+    "Discharging": State.DISCHARGING,
+    "Full": State.FULL,
+    "Not charging": State.NOT_CHARGING,
+}
+
+
+def derive(battery: Supply | None, charger: Supply | None) -> Reading:
+    """What the phone is doing, from the battery and the charger.
+
+    The FP4's gauge reports ``Unknown`` status while the charger says
+    ``Charging`` (croshome#28). The battery's own word wins when it has one;
+    otherwise the charger's, then the sign of the battery current.
+    """
+    charger_online = charger is not None and charger.values.get("online") == "1"
+    state = State.UNKNOWN
+    if battery is not None:
+        state = _STATES.get(battery.values.get("status", ""), State.UNKNOWN)
+    if state is State.UNKNOWN and charger is not None and charger_online:
+        state = _STATES.get(charger.values.get("status", ""), State.UNKNOWN)
+    current = battery.integer("current_now") if battery else None
+    if state is State.UNKNOWN and current is not None and current != 0:
+        state = State.CHARGING if current > 0 else State.DISCHARGING
+    capacity = battery.integer("capacity") if battery else None
+    voltage = battery.integer("voltage_now") if battery else None
+    power = voltage * current / 1e12 if voltage is not None and current is not None else None
+    return Reading(
+        percentage=float(capacity) if capacity is not None else None,
+        state=state,
+        charger_online=charger_online,
+        power_w=power,
+    )
+
+
+async def screen_on(backlights: anyio.Path) -> bool:
+    """Whether any backlight is powered and lit. No backlight reads as on."""
+    if not await backlights.is_dir():
+        return True
+    found = False
+    async for light in backlights.iterdir():
+        found = True
+        try:
+            power = int((await (light / "bl_power").read_text()).strip())
+            brightness = int((await (light / "brightness").read_text()).strip())
+        except OSError, ValueError:
+            return True
+        if power == 0 and brightness > 0:
+            return True
+    return not found
