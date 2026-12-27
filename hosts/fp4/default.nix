@@ -46,9 +46,19 @@ in
     # iio-sensor-proxy crashed on every ADSP restart. Both bugs are
     # still in upstream main (v0.4.4) as of 2026-10-11. Its sample-rate
     # property is declared a string but holds a float (also in 0.4.4).
+    # 0.2.2's open_sync waits for a first report with no timeout: when
+    # none came, waydroid-sensord hung and Android boot-looped (#45).
+    # 0.4.4 returns once the open finishes.
     nixpkgs.overlays = [
       (final: prev: {
         libssc = prev.libssc.overrideAttrs (old: {
+          version = "0.4.4";
+          src = final.fetchFromCodeberg {
+            owner = "DylanVanAssche";
+            repo = "libssc";
+            tag = "v0.4.4";
+            hash = "sha256-C9A0NtkGztSJQIkv4diGAPhZMUiIUszRNYif2yZL8nI=";
+          };
           patches = (old.patches or [ ]) ++ [
             ./patches/libssc-log-the-error-before-handing-it-to-the-task.patch
             ./patches/libssc-return-the-error-when-open-or-close-fails.patch

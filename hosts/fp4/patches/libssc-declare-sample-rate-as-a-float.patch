@@ -10,10 +10,10 @@ way.
 ---
 --- a/src/libssc-sensor.c
 +++ b/src/libssc-sensor.c
-@@ -840,10 +840,10 @@
+@@ -876,10 +876,10 @@
  	g_object_class_install_property (object_class, PROP_AVAILABLE, properties[PROP_AVAILABLE]);
  
- 	properties[PROP_SAMPLE_RATE] = 
+ 	properties[PROP_SAMPLE_RATE] =
 -		g_param_spec_string (SSC_SENSOR_SAMPLE_RATE,
 +		g_param_spec_float (SSC_SENSOR_SAMPLE_RATE,
  				     "Sample rate",
