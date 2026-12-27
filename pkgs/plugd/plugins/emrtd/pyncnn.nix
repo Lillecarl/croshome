@@ -18,12 +18,11 @@
 toPythonModule (
   ncnn.overrideAttrs (old: {
     pname = "python-ncnn";
-    # The release tarball leaves the pybind11 submodule empty.
-    postPatch = (old.postPatch or "") + ''
-      substituteInPlace python/CMakeLists.txt \
-        --replace-fail 'add_subdirectory(pybind11)' 'find_package(pybind11 CONFIG REQUIRED)'
-    '';
-    cmakeFlags = (lib.remove "-DNCNN_PYTHON=0" old.cmakeFlags) ++ [ "-DNCNN_PYTHON=1" ];
+    # The source has no pybind11 submodule; use nixpkgs' pybind11.
+    cmakeFlags = (lib.remove "-DNCNN_PYTHON=0" old.cmakeFlags) ++ [
+      "-DNCNN_PYTHON=1"
+      "-DNCNN_SYSTEM_PYBIND11=1"
+    ];
     nativeBuildInputs = old.nativeBuildInputs ++ [
       pybind11
       python
