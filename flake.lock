@@ -199,11 +199,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797121553,
-        "narHash": "sha256-KnuT/InlF0L8tQcWnCeO4LQBLhZmPOvY0vpYqdwllhc=",
+        "lastModified": 1798339326,
+        "narHash": "sha256-Z7VMEOeYiebpz5UJfPdjeQLChHUTHEMtFUqYTV0sdyg=",
         "owner": "Lillecarl",
         "repo": "domicile",
-        "rev": "a15f25913177ba73ea342868d72034806b624bb2",
+        "rev": "10af9c24475bcc94ddaee8ad48fa2d2a77300845",
         "type": "github"
       },
       "original": {
@@ -404,11 +404,11 @@
     "mobile-nixos": {
       "flake": false,
       "locked": {
-        "lastModified": 1796739543,
-        "narHash": "sha256-IKaC7DOxJJ4PY8CYDEqv8EZ1eCHGR/shYH/XHI1lRew=",
+        "lastModified": 1798323477,
+        "narHash": "sha256-Pry9efQc+F7b+ibTAoHUU2ixqvmwRSJeBmsqgNrwXO8=",
         "owner": "Lillecarl",
         "repo": "mobile-nixos",
-        "rev": "94a3df75100b5f62c9e4f56892fbe26f29bf77b3",
+        "rev": "983c421f9a06395ef1706b29e3611e1a65d9c9b9",
         "type": "github"
       },
       "original": {
