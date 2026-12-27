@@ -63,6 +63,8 @@ in
   inherit pkgs;
   inherit (umbrella) sources;
   inherit (pkgs.stdenv.hostPlatform) system;
+  # `nixLane = "determinate"` evaluates faster, and does not build on these
+  # `pkgs`: nixidae/nixidae#2274.
 }).lib.easykubenix
   {
     modules = [

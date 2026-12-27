@@ -45,7 +45,7 @@ Six hosts, one configuration.
 
 `ai-rebuild` is NOPASSWD, for agents, on the four hosts that have it.
 
-ChromeOS has no wrapper script:
+ChromeOS has no wrapper script, and no pynix:
 
 ```sh
 nix build --file . cros.activationPackage && ./result/activate
@@ -121,7 +121,7 @@ config `hosts/shitbox/vfio.nix`). Background: `docs/shitbox-gaming-vm.md`.
 ## Local overrides: `overrides.nix`
 
 Gitignored, machine-local. flake-compatish reads it on impure evaluation
-(`ai-rebuild`, `nix build --file .`): a path there replaces that input's lock
+(`ai-rebuild`, `pynix build --file .`): a path there replaces that input's lock
 entry with a local checkout.
 
 - Permanent by design, not drift. Any agent edits a checkout under `~/Code`
@@ -170,9 +170,9 @@ the same two questions by hand: build without activating, then diff against the
 running system.
 
 ```sh
-nix build --file . <host>.config.system.build.toplevel --out-link /tmp/next
-nix run --file . pkgs.nvd -- diff /run/current-system /tmp/next
-nix run --file . pkgs.nix-diff -- --environment --skip-already-compared \
+pynix build --file . --attr <host>.config.system.build.toplevel --out-link /tmp/next
+pynix run --file . --attr pkgs.nvd -- diff /run/current-system /tmp/next
+pynix run --file . --attr pkgs.nix-diff -- --environment --skip-already-compared \
   --word-oriented --context 4 /run/current-system /tmp/next
 ```
 
@@ -198,7 +198,9 @@ end for the profile flip and the switch. NOPASSWD for `lillecarl` on macbook,
 hetztop and dynhetz — see `modules/nixos/ai-rebuild.nix` and
 `hosts/macbook/ai-rebuild.nix`, and read the grant as
 full root, not narrow root. `ai-rebuild --upstream` builds against
-nix-daemon behind pynixd, for when pynixd misbehaves.
+nix-daemon behind pynixd, for when pynixd misbehaves. On NixOS it evaluates
+with pynix. pynix broken: `PYNIX_GAP=<issue> nix build --no-link --print-out-paths --file . <host>.config.system.build.toplevel`,
+then `sudo -n /run/current-system/sw/bin/ai-rebuild-activate <that path>`.
 
 ## Dogfood pystemctl for long runs
 

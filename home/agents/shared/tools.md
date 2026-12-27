@@ -88,7 +88,7 @@ If you cannot say what the broken case prints, you have not tested it.
 does not reproduce the moment.
 
 ```sh
-nix build ... 2>&1 | tee $SCRATCH/build.log | grep -E "error|warning"
+pynix build ... 2>&1 | tee $SCRATCH/build.log | grep -E "error|warning"
 ```
 
 Write the file to the scratchpad, name it after what made it, and give me the
@@ -146,33 +146,42 @@ read the log. A long timeout blocks the session; a background job does not.
 
 ## Building with Nix
 
-**`pynix` first.** User's own Nix CLI, dogfooded here. Load the **pynix**
-skill before the first Nix command of a session; use `pynix` for every command
-it has (eval, build, develop, path-info, log, why-depends, copy, store, search,
-...). Fall back to `nix` only for a command or flag pynix lacks, and say so.
-A pynix gap or bug with no issue gets one in nixidae/nixidae
-(`source: pynix`). The rest of this section is the `nix` fallback.
-
-Use the `nix` subcommands, never the older separate binaries. Spell flags
-long: `--file`, not `-f`.
+**`pynix`, not `nix`.** User's own Nix CLI, dogfooded here; its Determinate
+evaluator takes a third of `nix`'s time on a NixOS system. Load the **pynix**
+skill before the first Nix command of a session. A document that says
+`nix build --file . a b` (a CLAUDE.md, a README) means
+`pynix build --file . --attr a --attr b`: translate it, do not copy it.
 
 | use | not |
 | --- | --- |
-| `nix build --file . <attr>` | `nix-build -A <attr>` |
-| `nix eval --file . <attr>` | `nix-instantiate --eval -A <attr>` |
-| `nix run --file . <attr>` | — |
-| `nix shell --file . <attr>` | `nix-env -i` |
-| `nix develop --file .` | `nix-shell` |
-| `nix profile` | `nix-env` |
-| `nix store gc` | `nix-collect-garbage` |
+| `pynix build --file . --attr <attr>` | `nix build`, `nix-build -A <attr>` |
+| `pynix eval --file . --attr <attr>` | `nix eval`, `nix-instantiate --eval` |
+| `pynix run --file . --attr <attr> -- ARGS` | `nix run` |
+| `pynix shell --file . --attr <attr>` | `nix shell`, `nix-env -i` |
+| `pynix develop --file . --attr <attr> -- CMD` | `nix develop`, `nix-shell` |
+
+A PreToolUse hook refuses `nix <command>` for every command pynix has.
+
+Every fallback to `nix` has an issue. pynix lacks the flag, fails where `nix`
+works, or gives a wrong result:
+
+1. Search nixidae/nixidae (`source: pynix`). A match gets a comment with the
+   new case; none: file it, with the pynix command and its output, and the
+   `nix` command that works.
+2. `PYNIX_GAP=<issue number> nix ...` passes the hook.
+3. Name the issue in the reply.
+
+A command pynix lacks whole (`nix profile`, `nix flake prefetch`) passes with
+no `PYNIX_GAP`: its issue exists.
+
+The fallback form is `nix <subcommand> <options> --file <path> <attrpath>`:
+long flags, non-flake, never the older separate binaries.
 
 `nix-env -p /nix/var/nix/profiles/system --set` is the exception: the system
 profile has no `nix profile` equivalent that keeps generations the same way.
 
-The invocation form is `nix <subcommand> <options> --file <path> <attrpath>`.
-Non-flake, always. Two skills carry the rest, and they are worth loading rather
-than guessing: **nix** before a command you are unsure of, **nix-language**
-before editing a `.nix` file.
+Two more skills, worth loading rather than guessing: **nix** before a fallback
+you are unsure of, **nix-language** before editing a `.nix` file.
 
 ## Reading nixpkgs
 
