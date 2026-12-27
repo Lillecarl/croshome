@@ -83,6 +83,15 @@ in
             ./patches/waydroid-bind-the-nci-raw-devices.patch
           ];
         });
+        # 1.24.2 aborts on every stop while the data and IMS bearers are both
+        # connected and multiplexed: cleanup counts them against the
+        # non-multiplexed maximum. Each polkit restart stops it (Requires=).
+        # Fixed upstream in 0edcb916, first in 1.25.95.
+        modemmanager = prev.modemmanager.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [
+            ./patches/modemmanager-fix-cleanup-of-multiplexed-bearers.patch
+          ];
+        });
         # From nixpkgs after this pin (pkgs/by-name).
         # Mobile NixOS's own qrtr (2020) has no pkg-config file; only 81voltd
         # gets the newer one, the modem services keep theirs.
