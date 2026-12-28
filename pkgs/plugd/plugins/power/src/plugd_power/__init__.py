@@ -434,10 +434,12 @@ class Power(Plugin):
             if current is not held:
                 await self._write(control, held)
             return
+        released = False
         if self._ceiling_holds:
             self._ceiling_holds = False
             await self._write(control, Behaviour.AUTO)
             current = Behaviour.AUTO
+            released = True
         if self._cold >= COLD:
             self._cold_holds = True
             if current is not Behaviour.INHIBIT_CHARGE:
@@ -447,6 +449,7 @@ class Power(Plugin):
             self._cold_holds = False
             await self._write(control, Behaviour.AUTO)
             current = Behaviour.AUTO
+            released = True
         if self.discharge_floor_uv:
             if voltage is None or voltage > self.discharge_floor_uv:
                 if current is not Behaviour.FORCE_DISCHARGE:
@@ -459,14 +462,17 @@ class Power(Plugin):
             # A discharge that ended or was stopped: charge, then the limit decides.
             await self._write(control, Behaviour.AUTO)
             current = Behaviour.AUTO
+            released = True
         wanted = decide(reading.percentage, self._config.charge_limit, self._config.charge_resume, current)
         if wanted is not None:
             await self._write(control, wanted)
             self.ctx.log.info("charge limit: %s at %s %%", wanted, reading.percentage)
-            # A power bank cuts its output while the limit holds charging off,
-            # as the phone then draws almost nothing (FP4, 2026-12-28).
-            if wanted is Behaviour.AUTO and not self.power_bank:
-                await self._replug_now()
+            released = wanted is Behaviour.AUTO
+        # A power bank cuts its output while anything holds charging off, as
+        # the phone then draws almost nothing (FP4, 2026-12-28): a ceiling, the
+        # cold guard, a discharge or the limit.
+        if released and not self.power_bank:
+            await self._replug_now()
 
     async def _write(self, control: anyio.Path, behaviour: Behaviour) -> None:
         await control.write_text(behaviour.value)
