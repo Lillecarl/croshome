@@ -182,11 +182,12 @@ in
       # compare against is what OP101 plans from.
       gc_liveness_interval = 3600;
       # Trigger: usage fraction that starts a bounded GC drive between
-      # schedules. 0.75 fires past three quarters full; the drive runs
+      # schedules. At 0.75 with a target of 0.70 a pass had nothing old left
+      # to delete and took paths used a minute before. The drive runs
       # bounded passes back to back down to the store's target, and that
       # gap is the hysteresis. Shares one gc_cooldown window (900s) with
       # scheduled passes, so a hovering disk fires at most once per window.
-      gc_high_watermark = 0.75;
+      gc_high_watermark = 0.82;
       # Each placement decision, with every score term and the expected
       # seconds per store, into the store database: the evidence for why a
       # build went where it went (nixidae/nixidae#1070). Rows older than a
@@ -263,9 +264,14 @@ in
         # Set back to false to refuse deletes again; nothing else changes.
         gc_allow_execute = true;
         # Floor: collection passes stop once freed bytes project usage
-        # under this fraction. 0.70 ends the relief the 0.75 watermark
+        # under this fraction. It ends the relief that gc_high_watermark
         # starts; without it a triggered pass is unbounded.
-        gc_target_usage = 0.7;
+        gc_target_usage = 0.78;
+        # New paths are flushed together at least once a minute, not one by
+        # one: a new .drv cost 100 to 260 ms (nixidae/nixidae#1080). A power
+        # cut can damage what the last step had not reached; the next start
+        # checks those paths. Plain nix-daemon never flushes them.
+        sync = "background";
       };
 
       # The upstream caches live here, not in nix.conf: Nix asks only
