@@ -4,6 +4,7 @@
 # loadout's Claude Code reads no hooks.json of croshome's.
 {
   lib,
+  callPackage,
   python3,
   runCommand,
   writers,
@@ -53,37 +54,11 @@ let
         ${lib.getExe python3} ${scripts}/test_prefer_pynix.py $out/bin/agent-prefer-pynix
       '';
 
-  plugin =
-    runCommand "prefer-pynix-plugin"
-      {
-        manifest = builtins.toJSON {
-          name = "prefer-pynix";
-          version = "0.1.0";
-          description = "A PreToolUse hook that refuses a nix command that pynix has.";
-          hooks = "./hooks/hooks.json";
-        };
-        hooks = builtins.toJSON {
-          hooks.PreToolUse = [
-            {
-              matcher = "Bash";
-              hooks = [
-                {
-                  type = "command";
-                  command = "${package}/bin/agent-prefer-pynix";
-                }
-              ];
-            }
-          ];
-        };
-        passAsFile = [
-          "manifest"
-          "hooks"
-        ];
-      }
-      ''
-        mkdir -p $out/.claude-plugin $out/hooks
-        cp $manifestPath $out/.claude-plugin/plugin.json
-        cp $hooksPath $out/hooks/hooks.json
-      '';
+  plugin = callPackage ./hook-plugin.nix { } {
+    name = "prefer-pynix";
+    description = "A PreToolUse hook that refuses a nix command that pynix has.";
+    matcher = "Bash";
+    command = "${package}/bin/agent-prefer-pynix";
+  };
 in
 package
