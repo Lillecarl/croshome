@@ -19,6 +19,7 @@ from plugd import Context, NoReply, Plugin, caller, stamp
 from plugd.manager import MANAGE_ACTION
 
 from plugd_power.details import Value, details, variants
+from plugd_power.estimate import Profile, load_profile
 from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_level
 from plugd_power.limit import Behaviour, active, decide
 from plugd_power.pps import FIXED_ONLINE, PPS_ONLINE, Range, Seek, pps_offered, seek_step
@@ -154,6 +155,12 @@ class Power(Plugin):
         charge_limit: float = 0.0
         #: Charge again at or below this percentage.
         charge_resume: float = 75.0
+        #: The cell's OCV table: a profile in ``plugd_power/profiles`` by name, or a
+        #: JSON file by path (:func:`plugd_power.estimate.parse_profile`). With one,
+        #: the percentage is plugd's estimate, not the gauge's. Empty is off.
+        battery_profile: str = ""
+        #: The resistance between the cell and the gauge, in µΩ, for the rest voltage.
+        battery_resistance_uohm: int = 0
         #: Lower the charge current (the charger's ``constant_charge_current``)
         #: when the battery, or the skin zone named here, is warm or hot.
         heat_guard: bool = False
@@ -228,6 +235,7 @@ class Power(Plugin):
         # refresh's write to charge_behaviour can land after a newer one's.
         self._refreshing = anyio.Lock()
         self.power_bank = False
+        self._profile: Profile | None = None
         self.details: dict[str, Value] = {}
         self._interface = PowerInterface(self)
         ctx.export(self._interface)
@@ -242,7 +250,12 @@ class Power(Plugin):
     async def _refresh(self) -> list[Supply]:
         supplies = await read_all(self._root)
         charger = pick(supplies, self._config.charger, CHARGER_TYPES)
-        reading = derive(pick(supplies, self._config.battery, BATTERY_TYPES), charger)
+        reading = derive(
+            pick(supplies, self._config.battery, BATTERY_TYPES),
+            charger,
+            self._profile,
+            self._config.battery_resistance_uohm,
+        )
         if reading != self.reading:
             if reading.state != self.reading.state:
                 self.ctx.log.info("battery %s at %s %%", reading.state, reading.percentage)
@@ -433,6 +446,11 @@ class Power(Plugin):
     async def run(self) -> None:
         for statement in SCHEMA:
             await self.ctx.store.execute(statement)
+        if self._config.battery_profile:
+            try:
+                self._profile = await load_profile(self._config.battery_profile)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                self.ctx.log.warning("battery profile %s unusable, using the gauge: %s", self._config.battery_profile, error)
         async with anyio.create_task_group() as tg:
             tg.start_soon(self._watch)
             if self._config.replug_port:

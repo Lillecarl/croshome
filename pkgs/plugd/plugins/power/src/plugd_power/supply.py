@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from plugd_power.estimate import Profile, percentage, rest_voltage
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -19,6 +21,7 @@ ATTRIBUTES: Final = (
     "online",
     "capacity",
     "voltage_now",
+    "voltage_avg",
     "voltage_ocv",
     "current_now",
     "current_avg",
@@ -102,12 +105,34 @@ _STATES: Final = {
 }
 
 
-def derive(battery: Supply | None, charger: Supply | None) -> Reading:
+def estimated(battery: Supply, profile: Profile, resistance_uohm: int) -> float | None:
+    """The charge from *profile* at the battery's rest voltage, or ``None`` without the readings for it.
+
+    The averages, not the instant values: the gauge takes both over the
+    same window, so a load step does not pair one voltage with another
+    moment's current.
+    """
+    voltage = battery.integer("voltage_avg")
+    current = battery.integer("current_avg")
+    temp = battery.integer("temp")
+    if voltage is None or current is None or temp is None:
+        return None
+    return round(percentage(profile, rest_voltage(voltage, current, resistance_uohm), temp), 1)
+
+
+def derive(
+    battery: Supply | None,
+    charger: Supply | None,
+    profile: Profile | None = None,
+    resistance_uohm: int = 0,
+) -> Reading:
     """What the phone is doing, from the battery and the charger.
 
     The FP4's gauge reports ``Unknown`` status while the charger says
     ``Charging`` (croshome#28). The battery's own word wins when it has one;
-    otherwise the charger's, then the sign of the battery current.
+    otherwise the charger's, then the sign of the battery current. With a
+    *profile*, the percentage is the estimate from it (croshome#48), and the
+    gauge's own only when the readings for it are missing.
     """
     charger_online = charger is not None and charger.values.get("online") == "1"
     state = State.UNKNOWN
@@ -119,10 +144,11 @@ def derive(battery: Supply | None, charger: Supply | None) -> Reading:
     if state is State.UNKNOWN and current is not None and current != 0:
         state = State.CHARGING if current > 0 else State.DISCHARGING
     capacity = battery.integer("capacity") if battery else None
+    estimate = estimated(battery, profile, resistance_uohm) if battery and profile else None
     voltage = battery.integer("voltage_now") if battery else None
     power = voltage * current / 1e12 if voltage is not None and current is not None else None
     return Reading(
-        percentage=float(capacity) if capacity is not None else None,
+        percentage=estimate if estimate is not None else float(capacity) if capacity is not None else None,
         state=state,
         charger_online=charger_online,
         power_w=power,
