@@ -398,6 +398,7 @@ in
               "c7a.xlarge"
             ];
             root_gib = 64;
+            max_lifetime = 2 * 3600;
           };
           templates.spot-arm = {
             arch = "aarch64";
