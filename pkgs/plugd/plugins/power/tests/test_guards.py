@@ -200,6 +200,34 @@ async def test_a_battery_over_the_ceiling_drains_rests_and_charges_again(bus_add
         assert control.read_text() == "auto"
 
 
+async def test_charge_current_does_not_trip_the_ceiling_once_the_resistance_is_known(
+    bus_address: str, tmp_path: Path
+) -> None:
+    sysfs = guarded_tree(tmp_path)
+    control = sysfs / CHARGER / "charge_behaviour"
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {
+        "sysfs": str(sysfs),
+        "backlight": str(tmp_path / "none"),
+        "interval": 3600.0,
+        "ceiling_uv": 4_350_000,
+        "ceiling_hysteresis_uv": 100_000,
+        "battery_resistance_uohm": 220_000,
+    }
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]) as (
+        _sup,
+        client,
+    ):
+        # 4.36 V at 1 A in rests at 4.14 V: a cell well under the ceiling.
+        write_tree(sysfs, {"qcom_qg": {"voltage_now": "4360000", "current_now": "1000000"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text().startswith("[auto]")
+        # The same 4.36 V while draining 0.1 A rests at 4.38 V: over it.
+        write_tree(sysfs, {"qcom_qg": {"voltage_now": "4360000", "current_now": "-100000"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "force-discharge"
+
+
 async def test_a_hot_battery_drains_from_the_lower_ceiling(bus_address: str, tmp_path: Path) -> None:
     sysfs = guarded_tree(tmp_path)
     control = sysfs / CHARGER / "charge_behaviour"

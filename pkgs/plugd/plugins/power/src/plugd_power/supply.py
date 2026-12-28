@@ -120,6 +120,20 @@ def estimated(battery: Supply, profile: Profile, resistance_uohm: int) -> float 
     return round(percentage(profile, rest_voltage(voltage, current, resistance_uohm), temp), 1)
 
 
+def ceiling_voltage(battery: Supply, resistance_uohm: int) -> int | None:
+    """The voltage a ceiling compares: the rest voltage once *resistance_uohm* is known, else the terminal voltage.
+
+    Charge current lifts the terminal voltage by I x R: on fp4, 1 A puts a
+    cell at 73 % over 4.35 V, and a terminal ceiling cuts charging there.
+    The instant values, not the averages: the ceiling acts within a reading.
+    """
+    voltage = battery.integer("voltage_now")
+    current = battery.integer("current_now")
+    if voltage is None or current is None or resistance_uohm <= 0:
+        return voltage
+    return rest_voltage(voltage, current, resistance_uohm)
+
+
 def derive(
     battery: Supply | None,
     charger: Supply | None,

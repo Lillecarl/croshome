@@ -24,7 +24,7 @@ from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_lev
 from plugd_power.limit import Behaviour, active, decide
 from plugd_power.pps import FIXED_ONLINE, PPS_ONLINE, Range, Seek, pps_offered, seek_step
 from plugd_power.replug import leave_source, replug
-from plugd_power.supply import Reading, State, Supply, derive, pick, read_all, screen_on
+from plugd_power.supply import Reading, State, Supply, ceiling_voltage, derive, pick, read_all, screen_on
 from plugd_power.uevent import Uevent, listen
 
 if TYPE_CHECKING:
@@ -288,7 +288,7 @@ class Power(Plugin):
             or self._cold_holds
         )
         if charger is not None and controlled:
-            voltage = battery.integer("voltage_now") if battery else None
+            voltage = ceiling_voltage(battery, self._config.battery_resistance_uohm) if battery else None
             await self._behave(self._root / charger.name / "charge_behaviour", reading, voltage)
         self._publish_details(battery, charger, supplies)
         return supplies
