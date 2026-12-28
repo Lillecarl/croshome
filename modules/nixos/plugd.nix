@@ -46,6 +46,12 @@ let
       description = "Installed plugins this instance does not start.";
     };
 
+    verbose = lib.mkOption {
+      type = lib.types.ints.between 0 2;
+      default = 0;
+      description = "Log level in the journal: 0 warnings, 1 also info, 2 also debug.";
+    };
+
     flushInterval = lib.mkOption {
       type = lib.types.ints.positive;
       default = 300;
@@ -78,7 +84,15 @@ let
   serviceConfig = scope: {
     Type = "notify";
     NotifyAccess = "main";
-    ExecStart = "${lib.getExe cfg.${scope}.venv} --${scope} --config ${cfg.${scope}.configFile}";
+    ExecStart = lib.concatStringsSep " " (
+      [
+        (lib.getExe cfg.${scope}.venv)
+        "--${scope}"
+        "--config"
+        "${cfg.${scope}.configFile}"
+      ]
+      ++ lib.genList (_: "-v") cfg.${scope}.verbose
+    );
     Restart = "on-failure";
     RestartSec = 5;
     # The heartbeat stops when the event loop blocks: see plugd.watchdog.
