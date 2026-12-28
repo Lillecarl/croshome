@@ -9,7 +9,7 @@ from plugd.testing import call, daemon
 from plugd_power import INTERFACE
 from plugd_power.guard import Ceiling, ceiling_step, heat_level
 from plugd_power.pps import Range, Seek, pps_offered, seek_step
-from plugd_power.replug import replug
+from plugd_power.replug import reclaim_sink, replug
 from plugd_power.uevent import Uevent
 from test_power import FP4, POWER, power_plugin, write_tree
 
@@ -319,3 +319,36 @@ async def test_a_port_without_a_partner_is_replugged_and_one_with_a_partner_is_n
     control.write_text("dual [source] sink\n")
     assert await replug(anyio.Path(typec / "port0"), "dual", 0.01, log)
     assert control.read_text() == "dual"
+
+
+async def test_a_phone_that_feeds_a_pd_partner_attaches_again_as_the_sink(tmp_path: Path) -> None:
+    port = tmp_path / "typec" / "port0"
+    partner = tmp_path / "typec" / "port0-partner"
+    port.mkdir(parents=True)
+    partner.mkdir()
+    control = port / "port_type"
+    control.write_text("[dual] source sink\n")
+    (port / "power_role").write_text("[source] sink\n")
+    log = logging.getLogger("test")
+
+    # A USB device with no PD, powered by the phone: left alone.
+    (partner / "supports_usb_power_delivery").write_text("no\n")
+    assert not await reclaim_sink(anyio.Path(port), "dual", 0.01, log)
+    assert control.read_text() == "[dual] source sink\n"
+
+    # A dual-role power bank the phone feeds: through sink, back to dual.
+    (partner / "supports_usb_power_delivery").write_text("yes\n")
+    assert await reclaim_sink(anyio.Path(port), "dual", 0.01, log)
+    assert control.read_text() == "dual"
+
+    # The phone already the sink: nothing to do.
+    control.write_text("[dual] source sink\n")
+    (port / "power_role").write_text("source [sink]\n")
+    assert not await reclaim_sink(anyio.Path(port), "dual", 0.01, log)
+    assert control.read_text() == "[dual] source sink\n"
+
+    # No partner: nothing to do.
+    (port / "power_role").write_text("[source] sink\n")
+    (partner / "supports_usb_power_delivery").unlink()
+    partner.rmdir()
+    assert not await reclaim_sink(anyio.Path(port), "dual", 0.01, log)

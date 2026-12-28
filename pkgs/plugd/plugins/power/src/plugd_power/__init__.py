@@ -23,7 +23,7 @@ from plugd_power.estimate import Profile, load_profile
 from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_level
 from plugd_power.limit import Behaviour, active, decide
 from plugd_power.pps import FIXED_ONLINE, PPS_ONLINE, Range, Seek, pps_offered, seek_step
-from plugd_power.replug import leave_source, replug
+from plugd_power.replug import leave_source, reclaim_sink, replug
 from plugd_power.supply import Reading, State, Supply, ceiling_voltage, derive, pick, read_all, screen_on
 from plugd_power.uevent import Uevent, listen
 
@@ -249,6 +249,8 @@ class Power(Plugin):
         # refresh's write to charge_behaviour can land after a newer one's.
         self._refreshing = anyio.Lock()
         self.power_bank = False
+        #: A reclaim ran since the partner attached.
+        self._reclaimed = False
         self._profile: Profile | None = None
         self.details: dict[str, Value] = {}
         self._interface = PowerInterface(self)
@@ -299,6 +301,8 @@ class Power(Plugin):
         # and the bank let go 16 s later. A replug brought it back.
         if dropped and self._held is None and not self.power_bank:
             await self._replug_now()
+        if not self.power_bank:
+            await self._reclaim_sink()
         self._publish_details(battery, charger, supplies)
         return supplies
 
@@ -526,6 +530,23 @@ class Power(Plugin):
     async def _replug(self) -> None:
         await anyio.sleep(self._config.replug_after)
         await self._replug_now()
+
+    async def _reclaim_sink(self) -> None:
+        if not self._config.replug_port:
+            return
+        port = anyio.Path(self._config.typec) / self._config.replug_port
+        partner = port.with_name(f"{port.name}-partner")
+        if not await partner.exists():
+            self._reclaimed = False
+            return
+        # Once per partner: a PD device that can only sink would otherwise
+        # detach and attach as the sink of every refresh.
+        if self._reclaimed:
+            return
+        try:
+            self._reclaimed = await reclaim_sink(port, self._config.replug_role, self._config.replug_hold, self.ctx.log)
+        except OSError as error:
+            self.ctx.log.warning("attaching %s as the sink failed: %s", port, error)
 
     async def _replug_now(self) -> None:
         if not self._config.replug_port:

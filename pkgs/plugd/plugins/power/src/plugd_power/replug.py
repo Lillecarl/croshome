@@ -54,3 +54,25 @@ async def leave_source(control: anyio.Path, role: str, hold: float) -> None:
         await control.write_text("sink")
         await anyio.sleep(hold)
         await control.write_text(role)
+
+
+async def reclaim_sink(port: anyio.Path, role: str, hold: float, log: Logger) -> bool:
+    """Attach *port* again as the sink when a PD partner made it the source; return whether it did.
+
+    A dual-role power bank that resets, as when its own charger is plugged
+    in, can win the source role: fp4 2026-12-28 13:15 fed the bank 1.6 A
+    from 25 %, and the bank refused a power role swap. An unpowered USB
+    device has no PD, so a phone that powers a stick or a keyboard keeps
+    the source role.
+    """
+    partner = port.with_name(f"{port.name}-partner")
+    try:
+        if bracketed(await (port / "power_role").read_text()) != "source":
+            return False
+        if (await (partner / "supports_usb_power_delivery").read_text()).strip() != "yes":
+            return False
+    except OSError:
+        return False
+    log.info("%s is the source to a PD partner: attaching as the sink", port.name)
+    await leave_source(port / "port_type", role, hold)
+    return True
