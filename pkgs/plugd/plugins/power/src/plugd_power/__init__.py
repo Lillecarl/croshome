@@ -40,6 +40,8 @@ HOT: Final = 2
 #: The cold level that stops charging.
 COLD: Final = 2
 
+# The running discharge, so a restart goes on with it (croshome#43).
+DISCHARGE_TABLE: Final = "CREATE TABLE IF NOT EXISTS power_discharge (floor_uv INTEGER NOT NULL)"
 SCHEMA: Final = (
     """CREATE TABLE IF NOT EXISTS power_sample (
         boot_id TEXT NOT NULL, boottime_ns INTEGER NOT NULL, wall_ns INTEGER NOT NULL,
@@ -49,6 +51,7 @@ SCHEMA: Final = (
     """CREATE TABLE IF NOT EXISTS power_event (
         boot_id TEXT NOT NULL, boottime_ns INTEGER NOT NULL, wall_ns INTEGER NOT NULL,
         supply TEXT NOT NULL, action TEXT NOT NULL, properties TEXT NOT NULL)""",
+    DISCHARGE_TABLE,
 )
 INSERT_SAMPLE: Final = "INSERT INTO power_sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
 INSERT_EVENT: Final = "INSERT INTO power_event VALUES (?,?,?,?,?,?)"
@@ -244,6 +247,9 @@ class Power(Plugin):
         #: The control plugd set to something other than auto, to undo on stop.
         self._held: anyio.Path | None = None
         self.discharge_floor_uv = 0
+        #: The first charge control pass since start ran; it clears a hold an
+        #: earlier plugd left when killed before its stop hook (croshome#43).
+        self._reconciled = False
         self._no_behaviour_logged = False
         self._ceiling = Ceiling.CLEAR
         self._ceiling_holds = False
@@ -310,7 +316,8 @@ class Power(Plugin):
             if refusal:
                 await self._leave_power_bank(refusal)
         controlled = (
-            self.discharge_floor_uv
+            not self._reconciled
+            or self.discharge_floor_uv
             or self._held
             or self._config.charge_limit > 0
             or self._config.ceiling_uv
@@ -467,9 +474,17 @@ class Power(Plugin):
 
     async def start_discharge(self, floor: float) -> None:
         self.discharge_floor_uv = round(floor * 1e6)
+        await self._keep_discharge()
         self.ctx.log.info("discharge floor %s V", floor)
         self._interface.emit_properties_changed({"DischargeFloor": floor})
         await self.refresh()
+
+    async def _keep_discharge(self) -> None:
+        # Here too: a Discharge call can come before run creates the tables.
+        await self.ctx.store.execute(DISCHARGE_TABLE)
+        await self.ctx.store.execute("DELETE FROM power_discharge")
+        if self.discharge_floor_uv:
+            await self.ctx.store.execute("INSERT INTO power_discharge VALUES (?)", (self.discharge_floor_uv,))
 
     async def _behave(self, control: anyio.Path, reading: Reading, voltage: int | None) -> None:
         try:
@@ -479,6 +494,16 @@ class Power(Plugin):
                 self._no_behaviour_logged = True
                 self.ctx.log.warning("charge control off: %s cannot be read", control)
             return
+        freed = False
+        if not self._reconciled:
+            self._reconciled = True
+            # Start from auto, as a clean stop leaves it; the holds below set
+            # again what still applies.
+            if current is not None and current is not Behaviour.AUTO:
+                self.ctx.log.info("charge control: %s left from before start, back to auto", current)
+                await self._write(control, Behaviour.AUTO)
+                current = Behaviour.AUTO
+                freed = True
         config = self._config
         hot = self._heat >= HOT and config.hot_ceiling_uv > 0
         ceiling = ceiling_step(
@@ -517,6 +542,7 @@ class Power(Plugin):
                 return
             self.ctx.log.info("discharge reached %s µV", voltage)
             self.discharge_floor_uv = 0
+            await self._keep_discharge()
             self._interface.emit_properties_changed({"DischargeFloor": 0.0})
         if current is Behaviour.FORCE_DISCHARGE and self._held is not None:
             current = await self._hand_back(control)
@@ -530,7 +556,7 @@ class Power(Plugin):
         # A power bank cuts its output while anything holds charging off, as
         # the phone then draws almost nothing (FP4, 2026-12-28): a ceiling, the
         # cold guard, a discharge or the limit.
-        if released and not self.power_bank:
+        if (released or (freed and (wanted or current) is Behaviour.AUTO)) and not self.power_bank:
             await self._replug_now()
 
     async def _hand_back(self, control: anyio.Path) -> Behaviour:
@@ -571,6 +597,11 @@ class Power(Plugin):
     async def run(self) -> None:
         for statement in SCHEMA:
             await self.ctx.store.execute(statement)
+        rows = await self.ctx.store.query("SELECT floor_uv FROM power_discharge")
+        if rows and isinstance(floor := rows[0][0], int):
+            self.discharge_floor_uv = floor
+            self.ctx.log.info("discharge to %s µV goes on after a restart", floor)
+            self._interface.emit_properties_changed({"DischargeFloor": floor / 1e6})
         if self._config.battery_profile:
             try:
                 self._profile = await load_profile(self._config.battery_profile)
