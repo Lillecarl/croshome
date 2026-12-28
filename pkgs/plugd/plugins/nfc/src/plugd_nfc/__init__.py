@@ -238,9 +238,9 @@ class Nfc(Plugin):
             await self._watch_departures()
 
     async def _expire(self) -> None:
-        # An app's calls share the desktop's bus connection, so an app that
-        # closes without Release leaves a holder that never leaves the bus.
-        # Silence is the only sign, and silence needs a timer.
+        # Each Domicile app document has its own bus connection, so a closed
+        # app leaves the bus. An app that hangs while it holds the reader
+        # stays on the bus: silence is the only sign, and silence needs a timer.
         while True:
             await self._held.wait()
             deadline = self._touched + self._config.holder_idle
