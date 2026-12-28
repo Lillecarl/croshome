@@ -104,11 +104,13 @@ let
       # Point root's Nix at a daemon socket instead: the lock then stays
       # inside the daemon and nix-env never opens the local store.
       #
-      # The upstream socket on a replace host, because the default socket is
-      # pynixd's and pynixd may be down or restarting mid-switch. Before the
-      # first replace switch that socket does not exist yet, and the default
-      # one is the daemon.
-      if [ -S /nix/var/nix/daemon-socket/upstream ]; then
+      # The upstream socket when a nix-daemon listens there, because the default
+      # socket is pynixd's and pynixd may be down or restarting mid-switch.
+      # `nix-daemon-upstream` stands behind a pynixd that relays; an operator
+      # starts `nix-daemon-fallback` beside one that manages the store. Not
+      # `[ -S ... ]`: a socket file can lie there with nobody behind it.
+      if ${lib.getExe' pkgs.systemd "systemctl"} --quiet is-active \
+        nix-daemon-upstream.socket nix-daemon-fallback.socket; then
         NIX_REMOTE=unix:///nix/var/nix/daemon-socket/upstream
       else
         NIX_REMOTE=daemon
@@ -139,10 +141,12 @@ let
       pkgs.pynix
     ];
     text = ''
-      # --upstream: build against nix-daemon behind pynixd, for when pynixd
-      # misbehaves. The default socket is pynixd's on a replace host. The
-      # activation step already prefers the upstream socket when it exists.
-      # An exported NIX_REMOTE also passes through, so this is a shorthand.
+      # --upstream: build against the nix-daemon beside pynixd, for when pynixd
+      # misbehaves. The default socket is pynixd's on a replace host. Where
+      # pynixd manages the store, an operator first starts
+      # nix-daemon-fallback.socket. The activation step prefers this socket
+      # when it is active. An exported NIX_REMOTE also passes through, so this
+      # is a shorthand.
       case "''${1:-}" in
         --upstream)
           export NIX_REMOTE=unix:///nix/var/nix/daemon-socket/upstream
