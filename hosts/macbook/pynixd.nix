@@ -72,6 +72,13 @@ in
           server_host_key_paths = [ "/Users/lillecarl/.ssh/id_ed25519" ];
         };
 
+        # This Mac's nix-daemon owns the store and runs the builds. Unset,
+        # `managed` means that pynixd does both (nixidae/nixidae#2315).
+        stores.local = {
+          type = "local-socket";
+          managed = false;
+        };
+
         stores.vz-builder = {
           # `ssh-subprocess` runs `nix-daemon --stdio` on the far side, which is
           # what `nix.buildMachines` already does with `protocol = "ssh-ng"`.
