@@ -374,6 +374,13 @@ in
       pkgs.procps
     ];
 
+    # The document portal mounts /run/user/UID/doc through fusermount3's
+    # setuid wrapper; without it the portal fails at every start (#18).
+    programs.fuse.enable = true;
+    # The desktop portal does not reconnect to a restarted PipeWire, so
+    # the camera stays unreachable until the portal restarts too (#18).
+    systemd.user.services.xdg-desktop-portal.partOf = [ "pipewire.service" ];
+
     # One-shot image setup: downloads GAPPS system+vendor images
     # (~1.5GB over wifi) on first boot, no-ops after. `-f` avoids
     # the interactive prompt; requires network (wifi/NM online).
