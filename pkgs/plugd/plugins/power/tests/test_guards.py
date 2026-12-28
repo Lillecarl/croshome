@@ -128,6 +128,48 @@ async def test_a_hot_battery_or_skin_lowers_the_charge_current_and_cooling_resto
     assert current.read_text() == "1950000"
 
 
+async def test_a_cold_battery_charges_slowly_then_not_at_all_and_warmth_restores_both(
+    bus_address: str, tmp_path: Path
+) -> None:
+    sysfs = guarded_tree(tmp_path)
+    current = sysfs / CHARGER / "constant_charge_current"
+    control = sysfs / CHARGER / "charge_behaviour"
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {
+        "sysfs": str(sysfs),
+        "backlight": str(tmp_path / "none"),
+        "interval": 3600.0,
+        "heat_guard": True,
+        "cold_guard": True,
+    }
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]) as (
+        _sup,
+        client,
+    ):
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert current.read_text().strip() == "1950000"
+        write_tree(sysfs, {"qcom_qg": {"temp": "100"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert current.read_text() == "780000"
+        assert control.read_text().strip() == "[auto] inhibit-charge force-discharge"
+        write_tree(sysfs, {"qcom_qg": {"temp": "40"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "inhibit-charge"
+        # Inside the band above the cold threshold, charging stays off.
+        control.write_text("auto [inhibit-charge] force-discharge\n")
+        write_tree(sysfs, {"qcom_qg": {"temp": "60"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text().strip() == "auto [inhibit-charge] force-discharge"
+        write_tree(sysfs, {"qcom_qg": {"temp": "80"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "auto"
+        assert current.read_text() == "780000"
+        control.write_text("[auto] inhibit-charge force-discharge\n")
+        write_tree(sysfs, {"qcom_qg": {"temp": "150"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert current.read_text() == "1950000"
+
+
 async def test_a_battery_over_the_ceiling_drains_rests_and_charges_again(bus_address: str, tmp_path: Path) -> None:
     sysfs = guarded_tree(tmp_path)
     control = sysfs / CHARGER / "charge_behaviour"

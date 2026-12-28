@@ -27,6 +27,9 @@
       # The cell's float voltage is 4.4 V; stock firmware drops it to 4.1 V
       # at 45 °C (qg-batterydata-fp4-veken-4360mah.dtsi).
       heat_guard = true;
+      # Stock firmware charges at 0.78 A from 5 to 12 °C and not below
+      # 5 °C (lagoon-fp4.dtsi JEITA ranges); plugd's defaults match.
+      cold_guard = true;
       skin_zone = "chg-skin-thermal";
       ceiling_uv = 4350000;
       hot_ceiling_uv = 4100000;

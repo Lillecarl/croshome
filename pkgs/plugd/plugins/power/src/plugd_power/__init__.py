@@ -36,6 +36,8 @@ BATTERY_TYPES: Final = ("Battery",)
 CHARGER_TYPES: Final = ("USB", "Mains", "USB_C", "USB_PD", "Wireless")
 PD_SUPPLY_PREFIX: Final = "tcpm-source-psy-"
 HOT: Final = 2
+#: The cold level that stops charging.
+COLD: Final = 2
 
 SCHEMA: Final = (
     """CREATE TABLE IF NOT EXISTS power_sample (
@@ -177,6 +179,13 @@ class Power(Plugin):
         cool_current_ua: int = 1950000
         warm_current_ua: int = 1000000
         hot_current_ua: int = 500000
+        #: With the heat guard, a cold battery charges slowly at or below
+        #: *battery_chilly_dc* and not at all at or below *battery_cold_dc*,
+        #: as the cell's JEITA bands say. Needs ``charge_behaviour``.
+        cold_guard: bool = False
+        battery_chilly_dc: int = 120
+        battery_cold_dc: int = 50
+        chilly_current_ua: int = 780000
         #: Drain the battery above this voltage in µV, and above *hot_ceiling_uv*
         #: when hot. 0 turns a ceiling off. Needs ``charge_behaviour``.
         ceiling_uv: int = 0
@@ -227,6 +236,8 @@ class Power(Plugin):
         self._battery_heat = 0
         self._skin_heat = 0
         self._heat = 0
+        self._cold = 0
+        self._cold_holds = False
         #: The charge current plugd lowered from the cool one, to restore on stop.
         self._lowered: anyio.Path | None = None
         self._skin: anyio.Path | None = None
@@ -268,7 +279,14 @@ class Power(Plugin):
             refusal = self._power_bank_refusal()
             if refusal:
                 await self._leave_power_bank(refusal)
-        controlled = self.discharge_floor_uv or self._held or self._config.charge_limit > 0 or self._config.ceiling_uv
+        controlled = (
+            self.discharge_floor_uv
+            or self._held
+            or self._config.charge_limit > 0
+            or self._config.ceiling_uv
+            or self._cold
+            or self._cold_holds
+        )
         if charger is not None and controlled:
             voltage = battery.integer("voltage_now") if battery else None
             await self._behave(self._root / charger.name / "charge_behaviour", reading, voltage)
@@ -322,7 +340,21 @@ class Power(Plugin):
         if heat != self._heat:
             self.ctx.log.info("heat level %s (battery %s, skin %s)", heat, self._battery_heat, self._skin_heat)
             self._heat = heat
+        if config.cold_guard:
+            temp = battery.integer("temp") if battery else None
+            # The heat levels mirrored: colder is higher.
+            cold = heat_level(
+                None if temp is None else -temp,
+                (-config.battery_chilly_dc, -config.battery_cold_dc),
+                config.heat_hysteresis_dc,
+                self._cold,
+            )
+            if cold != self._cold:
+                self.ctx.log.info("cold level %s at %s", cold, temp)
+                self._cold = cold
         wanted = (config.cool_current_ua, config.warm_current_ua, config.hot_current_ua)[heat]
+        if self._cold:
+            wanted = min(wanted, config.chilly_current_ua)
         try:
             if int((await control.read_text()).strip()) == wanted:
                 return
@@ -404,6 +436,15 @@ class Power(Plugin):
             return
         if self._ceiling_holds:
             self._ceiling_holds = False
+            await self._write(control, Behaviour.AUTO)
+            current = Behaviour.AUTO
+        if self._cold >= COLD:
+            self._cold_holds = True
+            if current is not Behaviour.INHIBIT_CHARGE:
+                await self._write(control, Behaviour.INHIBIT_CHARGE)
+            return
+        if self._cold_holds:
+            self._cold_holds = False
             await self._write(control, Behaviour.AUTO)
             current = Behaviour.AUTO
         if self.discharge_floor_uv:
