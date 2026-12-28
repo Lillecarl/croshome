@@ -225,6 +225,7 @@ async def test_charging_resumed_by_the_limit_replugs_a_port_with_no_partner(bus_
         "charge_limit": 80.0,
         "typec": str(typec),
         "replug_port": "port0",
+        "replug_role": "dual",
         "replug_after": 3600.0,
         "replug_hold": 0.01,
     }
@@ -285,6 +286,7 @@ async def test_a_discharge_that_ends_in_charging_replugs_a_port_with_no_partner(
         "charge_limit": 80.0,
         "typec": str(typec),
         "replug_port": "port0",
+        "replug_role": "dual",
         "replug_after": 3600.0,
         "replug_hold": 0.01,
     }
@@ -320,6 +322,7 @@ async def test_a_charger_that_drops_out_unheld_is_replugged(bus_address: str, tm
             "charge_limit": limit,
             "typec": str(typec),
             "replug_port": "port0",
+            "replug_role": "dual",
             "replug_after": 3600.0,
             "replug_hold": 0.01,
         }

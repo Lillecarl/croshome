@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
 INTERFACE: Final = "dev.lillecarl.plugd.Power1"
 ERROR_REFUSED: Final = f"{INTERFACE}.Error.Refused"
+PORT_MODES: Final = ("sink", "dual", "source")
 BATTERY_TYPES: Final = ("Battery",)
 CHARGER_TYPES: Final = ("USB", "Mains", "USB_C", "USB_PD", "Wireless")
 PD_SUPPLY_PREFIX: Final = "tcpm-source-psy-"
@@ -106,6 +107,17 @@ class PowerInterface(ServiceInterface):
     def details(self) -> DetailsDict:
         """Battery, charger and USB PD numbers for a panel; absent keys are not reported."""
         return variants(self._plugin.details)
+
+    @dbus_property(name="PortMode", access=PropertyAccess.READ)
+    def port_mode(self) -> DBusStr:
+        """The USB-C port's role: sink (receive only), dual (also powers a USB device) or source (power bank)."""
+        return "source" if self._plugin.power_bank else self._plugin.port_mode
+
+    @dbus_method(name="SetPortMode")
+    async def set_port_mode(self, mode: DBusStr) -> NoReply:
+        """Set the port's role; source is power bank mode, with its floor and heat stop."""
+        await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
+        await self._plugin.set_port_mode(mode)
 
     @dbus_property(name="PowerBank", access=PropertyAccess.READ)
     def power_bank(self) -> DBusBool:
@@ -209,8 +221,10 @@ class Power(Plugin):
         #: lets charging resume. Empty is off.
         typec: str = "/sys/class/typec"
         replug_port: str = ""
-        #: The port's normal role, which a replug ends in.
-        replug_role: str = "dual"
+        #: The port's role at start, which a replug ends in: sink receives
+        #: only, so a dual-role power bank can never draw from the phone;
+        #: dual also powers a USB device. SetPortMode changes it.
+        replug_role: str = "sink"
         #: A Type-C port that power bank mode makes a source; empty is off.
         power_bank_port: str = ""
         #: Power bank mode stops at this battery percentage.
@@ -249,6 +263,8 @@ class Power(Plugin):
         # refresh's write to charge_behaviour can land after a newer one's.
         self._refreshing = anyio.Lock()
         self.power_bank = False
+        #: The port's role outside power bank mode.
+        self.port_mode = config.replug_role
         #: A reclaim ran since the partner attached.
         self._reclaimed = False
         self._profile: Profile | None = None
@@ -402,7 +418,24 @@ class Power(Plugin):
             await self._power_bank_control().write_text("source")
             self.power_bank = True
         self.ctx.log.info("power bank on")
-        self._interface.emit_properties_changed({"PowerBank": True})
+        self._interface.emit_properties_changed({"PowerBank": True, "PortMode": "source"})
+
+    async def set_port_mode(self, mode: str) -> None:
+        if mode not in PORT_MODES:
+            raise DBusError(ERROR_REFUSED, f"no port mode {mode!r}: one of {', '.join(PORT_MODES)}")
+        if mode == "source":
+            await self.start_power_bank()
+            return
+        if not self._config.power_bank_port:
+            raise DBusError(ERROR_REFUSED, "no power bank port configured")
+        async with self._refreshing:
+            self.port_mode = mode
+            if self.power_bank:
+                await self._leave_power_bank("asked")
+            else:
+                await self._power_bank_control().write_text(mode)
+        self.ctx.log.info("port mode %s", mode)
+        self._interface.emit_properties_changed({"PortMode": mode})
 
     async def stop_power_bank(self, reason: str) -> None:
         async with self._refreshing:
@@ -412,9 +445,9 @@ class Power(Plugin):
         if not self.power_bank:
             return
         self.power_bank = False
-        await leave_source(self._power_bank_control(), self._config.replug_role, self._config.replug_hold)
+        await leave_source(self._power_bank_control(), self.port_mode, self._config.replug_hold)
         self.ctx.log.info("power bank off: %s", reason)
-        self._interface.emit_properties_changed({"PowerBank": False})
+        self._interface.emit_properties_changed({"PowerBank": False, "PortMode": self.port_mode})
 
     async def start_discharge(self, floor: float) -> None:
         self.discharge_floor_uv = round(floor * 1e6)
@@ -509,7 +542,7 @@ class Power(Plugin):
             await (self._pps_supply / "online").write_text(str(FIXED_ONLINE))
         if self.power_bank:
             self.power_bank = False
-            await leave_source(self._power_bank_control(), self._config.replug_role, self._config.replug_hold)
+            await leave_source(self._power_bank_control(), self.port_mode, self._config.replug_hold)
 
     async def run(self) -> None:
         for statement in SCHEMA:
@@ -544,7 +577,7 @@ class Power(Plugin):
         if self._reclaimed:
             return
         try:
-            self._reclaimed = await reclaim_sink(port, self._config.replug_role, self._config.replug_hold, self.ctx.log)
+            self._reclaimed = await reclaim_sink(port, self.port_mode, self._config.replug_hold, self.ctx.log)
         except OSError as error:
             self.ctx.log.warning("attaching %s as the sink failed: %s", port, error)
 
@@ -553,7 +586,7 @@ class Power(Plugin):
             return
         port = anyio.Path(self._config.typec) / self._config.replug_port
         try:
-            await replug(port, self._config.replug_role, self._config.replug_hold, self.ctx.log)
+            await replug(port, self.port_mode, self._config.replug_hold, self.ctx.log)
         except OSError as error:
             self.ctx.log.warning("replug of %s failed: %s", port, error)
 

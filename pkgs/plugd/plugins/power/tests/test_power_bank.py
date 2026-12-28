@@ -48,7 +48,7 @@ async def test_power_bank_mode_supplies_power_and_stops_at_the_floor(bus_address
         assert await get(client, "PowerBank") is True
         write_tree(sysfs, {"qcom_qg": {"capacity": "19"}})
         await call(client, *POWER, INTERFACE, "Supplies")
-        assert control.read_text() == "dual"
+        assert control.read_text() == "sink"
         assert await get(client, "PowerBank") is False
 
 
@@ -61,7 +61,7 @@ async def test_power_bank_mode_stops_when_hot_on_request_and_with_plugd(bus_addr
         await call(client, *POWER, INTERFACE, "StartPowerBank")
         write_tree(sysfs, {"qcom_qg": {"temp": "470"}})
         await call(client, *POWER, INTERFACE, "Supplies")
-        assert control.read_text() == "dual"
+        assert control.read_text() == "sink"
         assert await get(client, "PowerBank") is False
         with pytest.raises(DBusError) as refused:
             await call(client, *POWER, INTERFACE, "StartPowerBank")
@@ -72,11 +72,11 @@ async def test_power_bank_mode_stops_when_hot_on_request_and_with_plugd(bus_addr
         await call(client, *POWER, INTERFACE, "StartPowerBank")
         assert control.read_text() == "source"
         await call(client, *POWER, INTERFACE, "StopPowerBank")
-        assert control.read_text() == "dual"
+        assert control.read_text() == "sink"
 
         await call(client, *POWER, INTERFACE, "StartPowerBank")
         assert control.read_text() == "source"
-    assert control.read_text() == "dual"
+    assert control.read_text() == "sink"
 
 
 async def test_power_bank_mode_needs_a_port_and_a_charge_above_the_floor(bus_address: str, tmp_path: Path) -> None:
@@ -98,4 +98,35 @@ async def test_power_bank_mode_needs_a_port_and_a_charge_above_the_floor(bus_add
     ):
         with pytest.raises(DBusError) as refused:
             await call(client, *POWER, INTERFACE, "StartPowerBank")
+        assert refused.value.type == ERROR_REFUSED
+
+
+async def test_the_port_receives_only_until_another_mode_is_chosen(bus_address: str, tmp_path: Path) -> None:
+    sysfs = guarded_tree(tmp_path)
+    control = port(tmp_path)
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    spec = Spec("power", power_plugin(receive), settings(tmp_path, sysfs))
+    async with daemon(bus_address, tmp_path / "state", [spec]) as (_sup, client):
+        assert await get(client, "PortMode") == "sink"
+        await call(client, *POWER, INTERFACE, "SetPortMode", "s", ["dual"])
+        assert control.read_text() == "dual"
+        assert await get(client, "PortMode") == "dual"
+
+        # Power bank mode ends in the mode chosen before it.
+        await call(client, *POWER, INTERFACE, "SetPortMode", "s", ["source"])
+        assert control.read_text() == "source"
+        assert await get(client, "PortMode") == "source"
+        assert await get(client, "PowerBank") is True
+        await call(client, *POWER, INTERFACE, "StopPowerBank")
+        assert control.read_text() == "dual"
+
+        # Leaving power bank mode for receive only.
+        await call(client, *POWER, INTERFACE, "SetPortMode", "s", ["source"])
+        await call(client, *POWER, INTERFACE, "SetPortMode", "s", ["sink"])
+        assert control.read_text() == "sink"
+        assert await get(client, "PortMode") == "sink"
+        assert await get(client, "PowerBank") is False
+
+        with pytest.raises(DBusError) as refused:
+            await call(client, *POWER, INTERFACE, "SetPortMode", "s", ["both"])
         assert refused.value.type == ERROR_REFUSED
