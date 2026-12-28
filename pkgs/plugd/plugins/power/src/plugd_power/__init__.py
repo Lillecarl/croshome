@@ -238,6 +238,9 @@ class Power(Plugin):
         self._heat = 0
         self._cold = 0
         self._cold_holds = False
+        #: The charge limit holds charging off: what a ceiling, the cold guard or a
+        #: discharge hands back to when it ends, inside the limit's band.
+        self._limit_holds = False
         #: The charge current plugd lowered from the cool one, to restore on stop.
         self._lowered: anyio.Path | None = None
         self._skin: anyio.Path | None = None
@@ -443,9 +446,8 @@ class Power(Plugin):
         released = False
         if self._ceiling_holds:
             self._ceiling_holds = False
-            await self._write(control, Behaviour.AUTO)
-            current = Behaviour.AUTO
-            released = True
+            current = await self._hand_back(control)
+            released = current is Behaviour.AUTO
         if self._cold >= COLD:
             self._cold_holds = True
             if current is not Behaviour.INHIBIT_CHARGE:
@@ -453,9 +455,8 @@ class Power(Plugin):
             return
         if self._cold_holds:
             self._cold_holds = False
-            await self._write(control, Behaviour.AUTO)
-            current = Behaviour.AUTO
-            released = True
+            current = await self._hand_back(control)
+            released = current is Behaviour.AUTO
         if self.discharge_floor_uv:
             if voltage is None or voltage > self.discharge_floor_uv:
                 if current is not Behaviour.FORCE_DISCHARGE:
@@ -465,20 +466,30 @@ class Power(Plugin):
             self.discharge_floor_uv = 0
             self._interface.emit_properties_changed({"DischargeFloor": 0.0})
         if current is Behaviour.FORCE_DISCHARGE and self._held is not None:
-            # A discharge that ended or was stopped: charge, then the limit decides.
-            await self._write(control, Behaviour.AUTO)
-            current = Behaviour.AUTO
-            released = True
+            current = await self._hand_back(control)
+            released = current is Behaviour.AUTO
         wanted = decide(reading.percentage, self._config.charge_limit, self._config.charge_resume, current)
         if wanted is not None:
             await self._write(control, wanted)
             self.ctx.log.info("charge limit: %s at %s %%", wanted, reading.percentage)
+            self._limit_holds = wanted is Behaviour.INHIBIT_CHARGE
             released = wanted is Behaviour.AUTO
         # A power bank cuts its output while anything holds charging off, as
         # the phone then draws almost nothing (FP4, 2026-12-28): a ceiling, the
         # cold guard, a discharge or the limit.
         if released and not self.power_bank:
             await self._replug_now()
+
+    async def _hand_back(self, control: anyio.Path) -> Behaviour:
+        """End another hold: rest if the limit holds charging off, else charge.
+
+        Not plain auto: inside the limit's band the limit leaves the behaviour
+        as it is, so auto there charges past the limit (fp4: the ceiling cleared
+        at 79.4 % and charging ran to 81.2 %).
+        """
+        behaviour = Behaviour.INHIBIT_CHARGE if self._limit_holds else Behaviour.AUTO
+        await self._write(control, behaviour)
+        return behaviour
 
     async def _write(self, control: anyio.Path, behaviour: Behaviour) -> None:
         await control.write_text(behaviour.value)

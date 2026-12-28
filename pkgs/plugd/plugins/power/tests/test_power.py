@@ -334,6 +334,39 @@ async def test_a_charger_that_drops_out_unheld_is_replugged(bus_address: str, tm
             assert port_type.read_text() == after
 
 
+async def test_a_ceiling_that_clears_inside_the_limits_band_leaves_charging_off(
+    bus_address: str, tmp_path: Path
+) -> None:
+    sysfs = tmp_path / "power_supply"
+    write_tree(sysfs, FP4)
+    control = sysfs / "pm7250b-charger" / "charge_behaviour"
+    control.write_text("[auto] inhibit-charge force-discharge\n")
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {
+        "sysfs": str(sysfs),
+        "backlight": str(tmp_path / "none"),
+        "interval": 3600.0,
+        "charge_limit": 80.0,
+        "ceiling_uv": 4350000,
+    }
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]) as (
+        _sup,
+        client,
+    ):
+        # fp4 2026-12-28: at 80.8 % the limit stopped charging; the voltage still
+        # stood high, so the ceiling drained, rested, and cleared at 79.4 %.
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "inhibit-charge"
+        for voltage, capacity, behaviour in (
+            ("4364000", "81", "force-discharge"),
+            ("4205000", "80", "inhibit-charge"),
+            ("4144000", "79", "inhibit-charge"),
+        ):
+            write_tree(sysfs, {"qcom_qg": {"voltage_now": voltage, "capacity": capacity}})
+            await call(client, *POWER, INTERFACE, "Supplies")
+            assert control.read_text() == behaviour, voltage
+
+
 async def test_a_stopped_discharge_charges_again(bus_address: str, tmp_path: Path) -> None:
     sysfs = tmp_path / "power_supply"
     write_tree(sysfs, FP4)
