@@ -17,7 +17,10 @@ from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_method, dbu
 from plugd import Context, NoReply, Plugin, caller, stamp
 from plugd.manager import MANAGE_ACTION
 
+from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_level
 from plugd_power.limit import Behaviour, active, decide
+from plugd_power.pps import FIXED_ONLINE, PPS_ONLINE, Range, Seek, pps_offered, seek_step
+from plugd_power.replug import replug
 from plugd_power.supply import Reading, State, Supply, derive, pick, read_all, screen_on
 from plugd_power.uevent import Uevent, listen
 
@@ -27,6 +30,8 @@ if TYPE_CHECKING:
 INTERFACE: Final = "dev.lillecarl.plugd.Power1"
 BATTERY_TYPES: Final = ("Battery",)
 CHARGER_TYPES: Final = ("USB", "Mains", "USB_C", "USB_PD", "Wireless")
+PD_SUPPLY_PREFIX: Final = "tcpm-source-psy-"
+HOT: Final = 2
 
 SCHEMA: Final = (
     """CREATE TABLE IF NOT EXISTS power_sample (
@@ -124,6 +129,46 @@ class Power(Plugin):
         charge_limit: float = 0.0
         #: Charge again at or below this percentage.
         charge_resume: float = 75.0
+        #: Lower the charge current (the charger's ``constant_charge_current``)
+        #: when the battery, or the skin zone named here, is warm or hot.
+        heat_guard: bool = False
+        thermal: str = "/sys/class/thermal"
+        skin_zone: str = ""
+        #: Tenths of a degree Celsius where the battery, and the skin, count as warm and hot.
+        battery_warm_dc: int = 420
+        battery_hot_dc: int = 450
+        skin_warm_dc: int = 450
+        skin_hot_dc: int = 500
+        #: How far below a threshold the temperature must fall to leave its level.
+        heat_hysteresis_dc: int = 20
+        #: Charge current in µA when cool, warm and hot.
+        cool_current_ua: int = 1950000
+        warm_current_ua: int = 1000000
+        hot_current_ua: int = 500000
+        #: Drain the battery above this voltage in µV, and above *hot_ceiling_uv*
+        #: when hot. 0 turns a ceiling off. Needs ``charge_behaviour``.
+        ceiling_uv: int = 0
+        hot_ceiling_uv: int = 0
+        ceiling_hysteresis_uv: int = 100000
+        #: Charge through a PPS contract, stepped by the battery current, when the source offers one.
+        pps: bool = False
+        #: The tcpm supply; empty picks the first named ``tcpm-source-psy-*``.
+        pd_supply: str = ""
+        pps_min_uv: int = 5000000
+        pps_max_uv: int = 9000000
+        pps_step_uv: int = 200000
+        pps_current_ua: int = 2000000
+        pps_tolerance: float = 0.97
+        #: Seconds between PPS steps, which also renew the contract; under 10.
+        pps_interval: float = 5.0
+        #: Seconds before the stepper seeks again from the top.
+        pps_reseek: float = 300.0
+        #: A Type-C port, such as ``port0``, to replug when it has no partner
+        #: *replug_after* seconds after the start; empty is off.
+        typec: str = "/sys/class/typec"
+        replug_port: str = ""
+        replug_after: float = 20.0
+        replug_hold: float = 3.0
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -138,6 +183,15 @@ class Power(Plugin):
         self._held: anyio.Path | None = None
         self.discharge_floor_uv = 0
         self._no_behaviour_logged = False
+        self._ceiling = Ceiling.CLEAR
+        self._ceiling_holds = False
+        self._battery_heat = 0
+        self._skin_heat = 0
+        self._heat = 0
+        #: The charge current plugd lowered from the cool one, to restore on stop.
+        self._lowered: anyio.Path | None = None
+        self._skin: anyio.Path | None = None
+        self._pps_supply: anyio.Path | None = None
         self._interface = PowerInterface(self)
         ctx.export(self._interface)
 
@@ -153,11 +207,60 @@ class Power(Plugin):
                 self.ctx.log.info("battery %s at %s %%", reading.state, reading.percentage)
             self.reading = reading
             self._interface.changed(reading)
-        if charger is not None and (self.discharge_floor_uv or self._held or self._config.charge_limit > 0):
-            battery = pick(supplies, self._config.battery, BATTERY_TYPES)
+        battery = pick(supplies, self._config.battery, BATTERY_TYPES)
+        if charger is not None and self._config.heat_guard:
+            await self._guard_heat(battery, self._root / charger.name / "constant_charge_current")
+        controlled = self.discharge_floor_uv or self._held or self._config.charge_limit > 0 or self._config.ceiling_uv
+        if charger is not None and controlled:
             voltage = battery.integer("voltage_now") if battery else None
             await self._behave(self._root / charger.name / "charge_behaviour", reading, voltage)
         return supplies
+
+    async def _skin_temp_dc(self) -> int | None:
+        if not self._config.skin_zone:
+            return None
+        if self._skin is None:
+            async for zone in anyio.Path(self._config.thermal).glob("thermal_zone*"):
+                try:
+                    if (await (zone / "type").read_text()).strip() == self._config.skin_zone:
+                        self._skin = zone / "temp"
+                        break
+                except OSError:
+                    continue
+            else:
+                return None
+        try:
+            return int((await self._skin.read_text()).strip()) // 100
+        except OSError, ValueError:
+            return None
+
+    async def _guard_heat(self, battery: Supply | None, control: anyio.Path) -> None:
+        config = self._config
+        self._battery_heat = heat_level(
+            battery.integer("temp") if battery else None,
+            (config.battery_warm_dc, config.battery_hot_dc),
+            config.heat_hysteresis_dc,
+            self._battery_heat,
+        )
+        self._skin_heat = heat_level(
+            await self._skin_temp_dc(),
+            (config.skin_warm_dc, config.skin_hot_dc),
+            config.heat_hysteresis_dc,
+            self._skin_heat,
+        )
+        heat = max(self._battery_heat, self._skin_heat)
+        if heat != self._heat:
+            self.ctx.log.info("heat level %s (battery %s, skin %s)", heat, self._battery_heat, self._skin_heat)
+            self._heat = heat
+        wanted = (config.cool_current_ua, config.warm_current_ua, config.hot_current_ua)[heat]
+        try:
+            if int((await control.read_text()).strip()) == wanted:
+                return
+            await control.write_text(str(wanted))
+        except OSError, ValueError:
+            return
+        self._lowered = None if wanted == config.cool_current_ua else control
+        self.ctx.log.info("charge current %s µA at heat level %s", wanted, heat)
 
     async def start_discharge(self, floor: float) -> None:
         self.discharge_floor_uv = round(floor * 1e6)
@@ -173,6 +276,27 @@ class Power(Plugin):
                 self._no_behaviour_logged = True
                 self.ctx.log.warning("charge control off: %s cannot be read", control)
             return
+        config = self._config
+        hot = self._heat >= HOT and config.hot_ceiling_uv > 0
+        ceiling = ceiling_step(
+            voltage,
+            config.hot_ceiling_uv if hot else config.ceiling_uv,
+            config.ceiling_hysteresis_uv,
+            self._ceiling,
+        )
+        if ceiling is not self._ceiling:
+            self.ctx.log.info("voltage ceiling: %s at %s µV", ceiling, voltage)
+            self._ceiling = ceiling
+        held = CEILING_BEHAVIOUR.get(ceiling)
+        if held is not None:
+            self._ceiling_holds = True
+            if current is not held:
+                await self._write(control, held)
+            return
+        if self._ceiling_holds:
+            self._ceiling_holds = False
+            await self._write(control, Behaviour.AUTO)
+            current = Behaviour.AUTO
         if self.discharge_floor_uv:
             if voltage is None or voltage > self.discharge_floor_uv:
                 if current is not Behaviour.FORCE_DISCHARGE:
@@ -195,16 +319,90 @@ class Power(Plugin):
         self._held = None if behaviour is Behaviour.AUTO else control
 
     async def stop(self) -> None:
-        # Never leave the battery uncharged after plugd is gone.
+        # Never leave the battery uncharged, or charging slowly, after plugd is gone.
         if self._held is not None:
             await self._write(self._held, Behaviour.AUTO)
+        if self._lowered is not None:
+            await self._lowered.write_text(str(self._config.cool_current_ua))
+        if self._pps_supply is not None:
+            await (self._pps_supply / "online").write_text(str(FIXED_ONLINE))
 
     async def run(self) -> None:
         for statement in SCHEMA:
             await self.ctx.store.execute(statement)
         async with anyio.create_task_group() as tg:
             tg.start_soon(self._watch)
+            if self._config.replug_port:
+                tg.start_soon(self._replug)
+            if self._config.pps:
+                tg.start_soon(self._pps)
             await self._sample()
+
+    async def _replug(self) -> None:
+        await anyio.sleep(self._config.replug_after)
+        port = anyio.Path(self._config.typec) / self._config.replug_port
+        try:
+            await replug(port, self._config.replug_hold, self.ctx.log)
+        except OSError as error:
+            self.ctx.log.warning("replug of %s failed: %s", port, error)
+
+    async def _pd_path(self) -> anyio.Path | None:
+        if self._config.pd_supply:
+            return self._root / self._config.pd_supply
+        async for path in self._root.iterdir():
+            if path.name.startswith(PD_SUPPLY_PREFIX):
+                return path
+        return None
+
+    async def _pps_wanted(self, pd: anyio.Path) -> bool:
+        """Whether to charge over PPS now: offered, plugged in, and the charger left to charge."""
+        supplies = await read_all(self._root)
+        charger = pick(supplies, self._config.charger, CHARGER_TYPES)
+        if charger is None or charger.values.get("online") != "1":
+            return False
+        try:
+            usb_type = await (pd / "usb_type").read_text()
+            behaviour = active(await (self._root / charger.name / "charge_behaviour").read_text())
+        except OSError:
+            return False
+        return pps_offered(usb_type) and behaviour in (Behaviour.AUTO, None)
+
+    async def _pps(self) -> None:
+        config = self._config
+        steps = Range(config.pps_min_uv, config.pps_max_uv, config.pps_step_uv, config.pps_tolerance)
+        seek: Seek | None = None
+        sought = 0.0
+        while True:
+            await anyio.sleep(config.pps_interval)
+            pd = await self._pd_path()
+            if pd is None:
+                continue
+            try:
+                if not await self._pps_wanted(pd):
+                    if self._pps_supply is not None:
+                        self._pps_supply = None
+                        seek = None
+                        await (pd / "online").write_text(str(FIXED_ONLINE))
+                        self.ctx.log.info("PPS off")
+                    continue
+                if self._pps_supply is None:
+                    await (pd / "online").write_text(str(PPS_ONLINE))
+                    self._pps_supply = pd
+                    await (pd / "current_now").write_text(str(config.pps_current_ua))
+                    seek, sought = None, anyio.current_time()
+                    self.ctx.log.info("PPS on at %s µA", config.pps_current_ua)
+                if anyio.current_time() - sought > config.pps_reseek:
+                    seek, sought = None, anyio.current_time()
+                battery = pick(await read_all(self._root), config.battery, BATTERY_TYPES)
+                battery_ua = (battery.integer("current_now") if battery else None) or 0
+                before = seek
+                seek = seek_step(seek, battery_ua, steps)
+                await (pd / "voltage_now").write_text(str(seek.voltage_uv))
+                if before is None or before.voltage_uv != seek.voltage_uv:
+                    self.ctx.log.info("PPS %s µV, battery %s µA", seek.voltage_uv, battery_ua)
+            except OSError as error:
+                # tcpm refuses a request while a negotiation runs: the next tick asks again.
+                self.ctx.log.warning("PPS request failed: %s", error)
 
     async def _sample(self) -> None:
         while True:

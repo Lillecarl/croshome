@@ -23,6 +23,8 @@ ATTRIBUTES: Final = (
     "current_now",
     "current_avg",
     "temp",
+    "usb_type",
+    "constant_charge_current",
 )
 
 
