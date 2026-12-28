@@ -32,13 +32,18 @@ async def replug(port: anyio.Path, role: str, hold: float, log: Logger) -> bool:
     current = bracketed(await control.read_text())
     if current == role and await partner.exists():
         return False
-    log.info("%s is %s, partner %s: replugging as a source for %s s", port.name, current, await partner.exists(), hold)
+    log.info("%s is %s, partner %s: replugging for %s s", port.name, current, await partner.exists(), hold)
     await control.write_text("source")
     try:
         await anyio.sleep(hold)
     finally:
-        # A port left a source never charges again: restore it even on stop.
+        # Source straight to dual resets the port, and a dual-role power
+        # bank can win the source role: the phone then charges the bank.
+        # tcpm keeps an attached sink when the type widens to dual. A port
+        # left a source never charges again, so this runs even on stop.
         with anyio.CancelScope(shield=True):
+            await control.write_text("sink")
+            await anyio.sleep(hold)
             await control.write_text(role)
     log.info("%s back to %s", port.name, role)
     return True

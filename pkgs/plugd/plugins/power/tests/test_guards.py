@@ -230,7 +230,10 @@ async def test_a_port_without_a_partner_is_replugged_and_one_with_a_partner_is_n
         tg.start_soon(watch)
         assert await replug(anyio.Path(typec / "port0"), "dual", 0.1, log)
         tg.cancel_scope.cancel()
-    assert "source" in seen
+    seen.append(control.read_text())
+    # Source, then sink to attach as the sink, then the normal role.
+    phases = [text for i, text in enumerate(seen) if i == 0 or seen[i - 1] != text]
+    assert phases[1:] == ["source", "sink", "dual"]
     assert control.read_text() == "dual"
 
     # A port a killed replug left a source ends in its normal role.
