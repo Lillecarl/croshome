@@ -28,6 +28,8 @@
       pps = true;
       # A PD charger can stay off after a reboot until the cable is pulled.
       replug_port = "port0";
+      # Power bank mode supplies power on the same port, down to 20 %.
+      power_bank_port = "port0";
     };
   };
 }
