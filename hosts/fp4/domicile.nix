@@ -51,7 +51,9 @@ let
     # Logout, Reboot and Shutdown end the session from one stray tap in the
     # drawer; the power key's menu has them. Android's dialer and messages
     # have no modem inside Waydroid; the shell's own Phone and Messages do.
+    # The shell's own Settings opens the desktop's from Developer options.
     omitApps = [
+      "domicile-settings.desktop"
       "domicile-logout.desktop"
       "domicile-reboot.desktop"
       "domicile-shutdown.desktop"
