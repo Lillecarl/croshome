@@ -350,7 +350,10 @@ in
           "benchmark"
         ];
       };
-      stores.nix-community-aarch64-darwin = nixCommunity {
+      # Off until pynixd limits a store's start (nixidae/nixidae#2377): a
+      # builder that takes the login and then answers nothing keeps every
+      # build and cache question waiting. On 2026-12-28 this one did.
+      stores.nix-community-aarch64-darwin = lib.mkIf false (nixCommunity {
         host = "darwin-build-box.nix-community.org";
         system = "aarch64-darwin";
         features = [
@@ -359,7 +362,7 @@ in
           "big-parallel"
           "benchmark"
         ];
-      };
+      });
 
       # Reverse builder acceptor, for the MacBook as a roaming
       # aarch64-darwin builder. Public port, pinned builders: anyone may
