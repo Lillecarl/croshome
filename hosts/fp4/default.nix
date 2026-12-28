@@ -365,8 +365,13 @@ in
     # The container manager starts waydroid-sensord when it is on PATH.
     # Without it, Android gets a stub sensors HAL: no accelerometer, so
     # apps never rotate and cameras write no EXIF orientation.
+    # With sensord on PATH, the manager's stop runs `pidof waydroid-sensord`.
+    # Without procps that raises, the stop skips forgetting the session, and
+    # every later login gets "Already tracking a session": no Android until
+    # the container restarts.
     systemd.services.waydroid-container.path = [
       (pkgs.callPackage ./waydroid-sensord.nix { })
+      pkgs.procps
     ];
 
     # One-shot image setup: downloads GAPPS system+vendor images
