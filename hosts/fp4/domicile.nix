@@ -31,6 +31,9 @@ let
     keyboardLongPressMs = 300;
     # A circle under each finger, as Android's developer option.
     showTouches = true;
+    # User is left-handed: the home bar's buttons and the shade's edit
+    # button sit on the left.
+    hand = "left";
     # The camera notch spans x 182..252 of the 432 px wide desk, measured
     # with a ruler on the screen; the status bar keeps clear of it.
     notchWidth = 72;
