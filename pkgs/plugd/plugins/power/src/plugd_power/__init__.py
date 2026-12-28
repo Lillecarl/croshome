@@ -188,8 +188,9 @@ class Power(Plugin):
         pps_interval: float = 5.0
         #: Seconds before the stepper seeks again from the top.
         pps_reseek: float = 300.0
-        #: A Type-C port, such as ``port0``, to replug when it has no partner
-        #: *replug_after* seconds after the start; empty is off.
+        #: A Type-C port, such as ``port0``, to replug when it has no partner:
+        #: *replug_after* seconds after the start, and when the charge limit
+        #: lets charging resume. Empty is off.
         typec: str = "/sys/class/typec"
         replug_port: str = ""
         #: The port's normal role, which a replug ends in.
@@ -408,6 +409,10 @@ class Power(Plugin):
         if wanted is not None:
             await self._write(control, wanted)
             self.ctx.log.info("charge limit: %s at %s %%", wanted, reading.percentage)
+            # A power bank cuts its output while the limit holds charging off,
+            # as the phone then draws almost nothing (FP4, 2026-12-28).
+            if wanted is Behaviour.AUTO and not self.power_bank:
+                await self._replug_now()
 
     async def _write(self, control: anyio.Path, behaviour: Behaviour) -> None:
         await control.write_text(behaviour.value)
@@ -438,6 +443,11 @@ class Power(Plugin):
 
     async def _replug(self) -> None:
         await anyio.sleep(self._config.replug_after)
+        await self._replug_now()
+
+    async def _replug_now(self) -> None:
+        if not self._config.replug_port:
+            return
         port = anyio.Path(self._config.typec) / self._config.replug_port
         try:
             await replug(port, self._config.replug_role, self._config.replug_hold, self.ctx.log)

@@ -211,6 +211,40 @@ async def test_the_daemon_rests_the_battery_at_the_limit_and_charges_on_stop(bus
     assert control.read_text() == "auto"
 
 
+async def test_charging_resumed_by_the_limit_replugs_a_port_with_no_partner(bus_address: str, tmp_path: Path) -> None:
+    sysfs = tmp_path / "power_supply"
+    write_tree(sysfs, FP4)
+    write_tree(sysfs, {"qcom_qg": {"capacity": "70"}})
+    control = sysfs / "pm7250b-charger" / "charge_behaviour"
+    typec = tmp_path / "typec"
+    (typec / "port0").mkdir(parents=True)
+    port_type = typec / "port0" / "port_type"
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {
+        "sysfs": str(sysfs),
+        "backlight": str(tmp_path / "none"),
+        "interval": 3600.0,
+        "charge_limit": 80.0,
+        "typec": str(typec),
+        "replug_port": "port0",
+        "replug_after": 3600.0,
+        "replug_hold": 0.01,
+    }
+    for partner, after in ((False, "dual"), (True, "[dual] source sink\n")):
+        if partner:
+            (typec / "port0-partner").mkdir()
+        control.write_text("auto [inhibit-charge] force-discharge\n")
+        port_type.write_text("[dual] source sink\n")
+        async with daemon(bus_address, tmp_path / f"state-{partner}", [Spec("power", power_plugin(receive), settings)]):
+            with anyio.fail_after(5):
+                while port_type.read_text() != after or control.read_text() != "auto":  # noqa: ASYNC110
+                    # The first sample runs in the plugin's task after the start.
+                    await anyio.sleep(0.02)
+            # A replug holds a source for replug_hold first: past it, nothing more moves.
+            await anyio.sleep(0.2)
+            assert port_type.read_text() == after
+
+
 async def test_a_discharge_runs_to_the_floor_then_the_limit_takes_over(bus_address: str, tmp_path: Path) -> None:
     sysfs = tmp_path / "power_supply"
     write_tree(sysfs, FP4)
