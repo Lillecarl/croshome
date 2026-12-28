@@ -170,6 +170,41 @@ async def test_a_cold_battery_charges_slowly_then_not_at_all_and_warmth_restores
         assert current.read_text() == "1950000"
 
 
+async def test_a_battery_past_the_stop_temperature_does_not_charge_until_it_cools(
+    bus_address: str, tmp_path: Path
+) -> None:
+    sysfs = guarded_tree(tmp_path)
+    current = sysfs / CHARGER / "constant_charge_current"
+    control = sysfs / CHARGER / "charge_behaviour"
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {
+        "sysfs": str(sysfs),
+        "backlight": str(tmp_path / "none"),
+        "interval": 3600.0,
+        "heat_guard": True,
+    }
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]) as (
+        _sup,
+        client,
+    ):
+        write_tree(sysfs, {"qcom_qg": {"temp": "540"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert current.read_text() == "500000"
+        assert control.read_text().strip() == "[auto] inhibit-charge force-discharge"
+        write_tree(sysfs, {"qcom_qg": {"temp": "560"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "inhibit-charge"
+        # Inside the band below the stop threshold, charging stays off.
+        control.write_text("auto [inhibit-charge] force-discharge\n")
+        write_tree(sysfs, {"qcom_qg": {"temp": "540"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text().strip() == "auto [inhibit-charge] force-discharge"
+        write_tree(sysfs, {"qcom_qg": {"temp": "520"}})
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "auto"
+        assert current.read_text() == "500000"
+
+
 async def test_a_battery_over_the_ceiling_drains_rests_and_charges_again(bus_address: str, tmp_path: Path) -> None:
     sysfs = guarded_tree(tmp_path)
     control = sysfs / CHARGER / "charge_behaviour"

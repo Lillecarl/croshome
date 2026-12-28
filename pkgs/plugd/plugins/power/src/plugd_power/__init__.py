@@ -37,6 +37,8 @@ BATTERY_TYPES: Final = ("Battery",)
 CHARGER_TYPES: Final = ("USB", "Mains", "USB_C", "USB_PD", "Wireless")
 PD_SUPPLY_PREFIX: Final = "tcpm-source-psy-"
 HOT: Final = 2
+#: The battery heat level that stops charging.
+STOP: Final = 3
 #: The cold level that stops charging.
 COLD: Final = 2
 
@@ -194,6 +196,9 @@ class Power(Plugin):
         cool_current_ua: int = 1950000
         warm_current_ua: int = 1000000
         hot_current_ua: int = 500000
+        #: With the heat guard, a battery at or above this does not charge, as
+        #: the cell's JEITA bands say. 0 turns the stop off. Needs ``charge_behaviour``.
+        battery_stop_dc: int = 550
         #: With the heat guard, a cold battery charges slowly at or below
         #: *battery_chilly_dc* and not at all at or below *battery_cold_dc*,
         #: as the cell's JEITA bands say. Needs ``charge_behaviour``.
@@ -257,7 +262,8 @@ class Power(Plugin):
         self._skin_heat = 0
         self._heat = 0
         self._cold = 0
-        self._cold_holds = False
+        #: The cold guard or the heat stop holds charging off.
+        self._temperature_holds = False
         #: The charge limit holds charging off: what a ceiling, the cold guard or a
         #: discharge hands back to when it ends, inside the limit's band.
         self._limit_holds = False
@@ -324,7 +330,8 @@ class Power(Plugin):
             or self._config.charge_limit > 0
             or self._config.ceiling_uv
             or self._cold
-            or self._cold_holds
+            or self._battery_heat >= STOP
+            or self._temperature_holds
         )
         if charger is not None and controlled:
             voltage = ceiling_voltage(battery, self._config.battery_resistance_uohm) if battery else None
@@ -372,7 +379,8 @@ class Power(Plugin):
         config = self._config
         self._battery_heat = heat_level(
             battery.integer("temp") if battery else None,
-            (config.battery_warm_dc, config.battery_hot_dc),
+            (config.battery_warm_dc, config.battery_hot_dc)
+            + ((config.battery_stop_dc,) if config.battery_stop_dc > 0 else ()),
             config.heat_hysteresis_dc,
             self._battery_heat,
         )
@@ -382,7 +390,7 @@ class Power(Plugin):
             config.heat_hysteresis_dc,
             self._skin_heat,
         )
-        heat = max(self._battery_heat, self._skin_heat)
+        heat = min(max(self._battery_heat, self._skin_heat), HOT)
         if heat != self._heat:
             self.ctx.log.info("heat level %s (battery %s, skin %s)", heat, self._battery_heat, self._skin_heat)
             self._heat = heat
@@ -541,13 +549,15 @@ class Power(Plugin):
             self._ceiling_holds = False
             current = await self._hand_back(control)
             released = current is Behaviour.AUTO
-        if self._cold >= COLD:
-            self._cold_holds = True
+        if self._cold >= COLD or self._battery_heat >= STOP:
+            if not self._temperature_holds:
+                self.ctx.log.info("charging stops: battery %s", "cold" if self._cold >= COLD else "too hot")
+            self._temperature_holds = True
             if current is not Behaviour.INHIBIT_CHARGE:
                 await self._write(control, Behaviour.INHIBIT_CHARGE)
             return
-        if self._cold_holds:
-            self._cold_holds = False
+        if self._temperature_holds:
+            self._temperature_holds = False
             current = await self._hand_back(control)
             released = current is Behaviour.AUTO
         if self.discharge_floor_uv:
