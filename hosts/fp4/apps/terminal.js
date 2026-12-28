@@ -3,7 +3,10 @@ var le=Array.isArray,xe=Array.prototype.indexOf,at=Array.prototype.includes,tc=A
     /* The least height and width of something to press. */--ui-target: 24px;
     /* The least height of one entry in a list. */--ui-row: 20px;}
 
-  /* A finger needs 44px; the phone's text is 16px, as Android's and iOS's. */:root[data-touch] {--ui-text: 16px;--ui-text-small: 14px;--ui-icon: 20px;--ui-target: 44px;--ui-row: 48px;}:root {
+  /* A finger needs 44px; the phone's text is 16px, as Android's and iOS's. */:root[data-touch] {--ui-text: 16px;--ui-text-small: 14px;--ui-icon: 20px;--ui-target: 44px;--ui-row: 48px;}
+
+  /* A control drawn smaller than --ui-target keeps its look and takes a
+     press over the whole target: the box grows around it, never shrinks. */.hit {position:relative;}.hit::after {content:"";position:absolute;inset:min(0px, calc((100% - var(--ui-target)) / 2));}:root {
     /* A shell sets its own on the element that holds its bar. Nothing here
        derives from it: a var() resolves where it is declared, so a derived
        token would keep this value under that element. */--bar-height: 32px;
