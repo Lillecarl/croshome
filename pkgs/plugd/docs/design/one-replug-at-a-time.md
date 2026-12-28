@@ -58,8 +58,9 @@ its role with a partner. Within one refresh, `_behave` can replug and the
 4. `stop` sets `self._stopped`, then takes `_refreshing` inside a shielded
    cancel scope. The supervisor cancels `stop` after `STOP_GRACE` (5 s), and a
    replug can hold the lock longer: unshielded, the grace would cancel `stop`
-   before it hands charging back. Shielded, the grace only logs a warning, as
-   it does today for `leave_source`. Under the lock, `refresh` and the power
+   before it hands charging back. Shielded, the grace delivers no
+   cancellation, so stop runs to its end and the supervisor logs no grace
+   warning. Under the lock, `refresh` and the power
    bank methods do nothing once `_stopped` is set (`refresh` still returns the
    supplies), so a D-Bus call during or after `stop` writes nothing.
 
@@ -102,6 +103,16 @@ that is not new.
 - Timer replug, then a drop while it holds the source, then a refresh: one
   source phase. Then charger online, refresh, offline, refresh: two.
 - Limit release and a drop in the same refresh: one source phase.
-- A D-Bus `Supplies` call after `stop`: no write to `charge_behaviour` or
-  `port_type`.
+- D-Bus `Supplies`, `StartPowerBank`, `SetPortMode` and `StopPowerBank`
+  after `stop`: the two that change the port are refused, and nothing writes
+  `charge_behaviour` or `port_type`.
+
+## Code review (fresh, after the code)
+
+| finding | decision |
+|---|---|
+| test 4 raced the 0.2 s timer and used a fixed sleep | fixed: timer at 1 s, the test waits on an event the timer sets |
+| the grace warning does not log under the shield | fixed: Design 4 text |
+| `set_port_mode` flagged a write of the type the port has | fixed: flag only when the type changes |
+| test 3 called `refresh()`, not D-Bus | fixed: D-Bus calls after stop |
 - Timer replug with power bank mode on: no source phase from the timer.

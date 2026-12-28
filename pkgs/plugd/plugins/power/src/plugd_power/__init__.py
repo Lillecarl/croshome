@@ -21,7 +21,7 @@ from plugd.manager import MANAGE_ACTION
 from plugd_power.details import Value, details, variants
 from plugd_power.estimate import Profile, load_profile
 from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_level
-from plugd_power.limit import Behaviour, active, decide
+from plugd_power.limit import Behaviour, active, bracketed, decide
 from plugd_power.pps import FIXED_ONLINE, PPS_ONLINE, Range, Seek, pps_offered, seek_step
 from plugd_power.replug import leave_source, reclaim_sink, replug
 from plugd_power.supply import Reading, State, Supply, ceiling_voltage, derive, pick, read_all, screen_on
@@ -262,6 +262,11 @@ class Power(Plugin):
         # The sampler, uevents and D-Bus calls all refresh; interleaved, one
         # refresh's write to charge_behaviour can land after a newer one's.
         self._refreshing = anyio.Lock()
+        #: A write since the last refresh cycled the port's contract, so a
+        #: charger drop that refresh sees is plugd's own (croshome#49).
+        self._port_written = False
+        #: D-Bus calls still arrive during and after stop: they write nothing.
+        self._stopped = False
         self.power_bank = False
         #: The port's role outside power bank mode.
         self.port_mode = config.replug_role
@@ -277,6 +282,8 @@ class Power(Plugin):
 
     async def refresh(self) -> list[Supply]:
         async with self._refreshing:
+            if self._stopped:
+                return await read_all(self._root)
             return await self._refresh()
 
     async def _refresh(self) -> list[Supply]:
@@ -288,7 +295,8 @@ class Power(Plugin):
             self._profile,
             self._config.battery_resistance_uohm,
         )
-        dropped = self.reading.charger_online and not reading.charger_online
+        dropped = self.reading.charger_online and not reading.charger_online and not self._port_written
+        self._port_written = False
         if reading != self.reading:
             if reading.state != self.reading.state:
                 self.ctx.log.info("battery %s at %s %%", reading.state, reading.percentage)
@@ -315,7 +323,7 @@ class Power(Plugin):
         # A power bank can also drop out in the middle of a charge, with no
         # hold on charging: fp4 2026-12-28 10:21, the PPS contract restarted
         # and the bank let go 16 s later. A replug brought it back.
-        if dropped and self._held is None and not self.power_bank:
+        if dropped and not self._port_written and self._held is None and not self.power_bank:
             await self._replug_now()
         if not self.power_bank:
             await self._reclaim_sink()
@@ -410,7 +418,7 @@ class Power(Plugin):
             raise DBusError(ERROR_REFUSED, "no power bank port configured")
         await self.refresh()
         async with self._refreshing:
-            refusal = self._power_bank_refusal()
+            refusal = "plugd is stopping" if self._stopped else self._power_bank_refusal()
             if refusal:
                 raise DBusError(ERROR_REFUSED, refusal)
             if self.power_bank:
@@ -429,22 +437,30 @@ class Power(Plugin):
         if not self._config.power_bank_port:
             raise DBusError(ERROR_REFUSED, "no power bank port configured")
         async with self._refreshing:
+            if self._stopped:
+                raise DBusError(ERROR_REFUSED, "plugd is stopping")
             self.port_mode = mode
             if self.power_bank:
                 await self._leave_power_bank("asked")
             else:
-                await self._power_bank_control().write_text(mode)
+                control = self._power_bank_control()
+                # tcpm ignores a write of the type the port has: no contract cycle.
+                if bracketed(await control.read_text()) != mode:
+                    self._port_written = True
+                await control.write_text(mode)
         self.ctx.log.info("port mode %s", mode)
         self._interface.emit_properties_changed({"PortMode": mode})
 
     async def stop_power_bank(self, reason: str) -> None:
         async with self._refreshing:
-            await self._leave_power_bank(reason)
+            if not self._stopped:
+                await self._leave_power_bank(reason)
 
     async def _leave_power_bank(self, reason: str) -> None:
         if not self.power_bank:
             return
         self.power_bank = False
+        self._port_written = True
         await leave_source(self._power_bank_control(), self.port_mode, self._config.replug_hold)
         self.ctx.log.info("power bank off: %s", reason)
         self._interface.emit_properties_changed({"PowerBank": False, "PortMode": self.port_mode})
@@ -533,6 +549,14 @@ class Power(Plugin):
         self._held = None if behaviour is Behaviour.AUTO else control
 
     async def stop(self) -> None:
+        self._stopped = True
+        # The supervisor cancels stop after STOP_GRACE, and a replug can hold
+        # the lock longer: unshielded, stop would never hand charging back.
+        with anyio.CancelScope(shield=True):
+            async with self._refreshing:
+                await self._stop()
+
+    async def _stop(self) -> None:
         # Never leave the battery uncharged, or charging slowly, after plugd is gone.
         if self._held is not None:
             await self._write(self._held, Behaviour.AUTO)
@@ -562,7 +586,11 @@ class Power(Plugin):
 
     async def _replug(self) -> None:
         await anyio.sleep(self._config.replug_after)
-        await self._replug_now()
+        # Here, not in _replug_now: _refresh calls that under the lock, and
+        # an anyio lock is not reentrant.
+        async with self._refreshing:
+            if not self.power_bank:
+                await self._replug_now()
 
     async def _reclaim_sink(self) -> None:
         if not self._config.replug_port:
@@ -578,6 +606,7 @@ class Power(Plugin):
             return
         try:
             self._reclaimed = await reclaim_sink(port, self.port_mode, self._config.replug_hold, self.ctx.log)
+            self._port_written = self._port_written or self._reclaimed
         except OSError as error:
             self.ctx.log.warning("attaching %s as the sink failed: %s", port, error)
 
@@ -586,8 +615,11 @@ class Power(Plugin):
             return
         port = anyio.Path(self._config.typec) / self._config.replug_port
         try:
-            await replug(port, self.port_mode, self._config.replug_hold, self.ctx.log)
+            if await replug(port, self.port_mode, self._config.replug_hold, self.ctx.log):
+                self._port_written = True
         except OSError as error:
+            # It may have failed after the source write.
+            self._port_written = True
             self.ctx.log.warning("replug of %s failed: %s", port, error)
 
     async def _pd_path(self) -> anyio.Path | None:
