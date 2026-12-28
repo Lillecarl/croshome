@@ -49,10 +49,21 @@ async def leave_source(control: anyio.Path, role: str, hold: float) -> None:
     win the source role: the phone then charges the bank. tcpm keeps an
     attached sink when the type widens to dual. A port left a source never
     charges again, so this runs even when the caller is cancelled.
+
+    Source to sink can leave the phone the source all the same (fp4
+    2026-12-28 13:44, power_role ``[source]`` under port_type ``[sink]``),
+    and tcpm ignores a write of the type the port has. Dual then sink
+    attaches it as the sink.
     """
+    power_role = control.with_name("power_role")
     with anyio.CancelScope(shield=True):
         await control.write_text("sink")
         await anyio.sleep(hold)
+        if await power_role.exists() and bracketed(await power_role.read_text()) == "source":
+            await control.write_text("dual")
+            await anyio.sleep(hold)
+            await control.write_text("sink")
+            await anyio.sleep(hold)
         await control.write_text(role)
 
 

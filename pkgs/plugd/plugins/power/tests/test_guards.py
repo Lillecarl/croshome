@@ -9,7 +9,7 @@ from plugd.testing import call, daemon
 from plugd_power import INTERFACE
 from plugd_power.guard import Ceiling, ceiling_step, heat_level
 from plugd_power.pps import Range, Seek, pps_offered, seek_step
-from plugd_power.replug import reclaim_sink, replug
+from plugd_power.replug import leave_source, reclaim_sink, replug
 from plugd_power.uevent import Uevent
 from test_power import FP4, POWER, power_plugin, write_tree
 
@@ -352,3 +352,25 @@ async def test_a_phone_that_feeds_a_pd_partner_attaches_again_as_the_sink(tmp_pa
     (partner / "supports_usb_power_delivery").unlink()
     partner.rmdir()
     assert not await reclaim_sink(anyio.Path(port), "dual", 0.01, log)
+
+
+async def test_a_port_still_the_source_under_sink_goes_through_dual(tmp_path: Path) -> None:
+    port = tmp_path / "typec" / "port0"
+    port.mkdir(parents=True)
+    control = port / "port_type"
+    control.write_text("dual source [sink]\n")
+    (port / "power_role").write_text("[source] sink\n")
+    seen: list[str] = []
+
+    async def watch() -> None:
+        while True:
+            seen.append(control.read_text())
+            await anyio.sleep(0.005)
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(watch)
+        await leave_source(anyio.Path(control), "sink", 0.05)
+        tg.cancel_scope.cancel()
+    seen = [text for text in seen if text]
+    phases = [text for i, text in enumerate(seen) if i == 0 or seen[i - 1] != text]
+    assert phases[1:] == ["sink", "dual", "sink"]
