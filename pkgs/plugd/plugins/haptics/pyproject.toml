@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plugd-haptics"
+version = "0.1.0"
+description = "plugd plugin: one strength for every vibration of the phone's motor"
+requires-python = ">=3.14"
+dependencies = ["plugd"]
+
+[project.entry-points."plugd.plugins"]
+haptics = "plugd_haptics:Haptics"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+anyio_mode = "auto"
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plugd_haptics"]

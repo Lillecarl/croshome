@@ -47,6 +47,7 @@ buildPythonPackage (finalAttrs: {
     */
     plugins = {
       emrtd = callPackage ./plugins/emrtd { plugd = finalAttrs.finalPackage; };
+      haptics = callPackage ./plugins/haptics { plugd = finalAttrs.finalPackage; };
       hello = callPackage ./plugins/hello { plugd = finalAttrs.finalPackage; };
       nfc = callPackage ./plugins/nfc { plugd = finalAttrs.finalPackage; };
       power = callPackage ./plugins/power { plugd = finalAttrs.finalPackage; };

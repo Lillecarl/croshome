@@ -1,7 +1,8 @@
 # plugd's system instance: the NFC reader for Domicile apps, handed over
 # from Android in Waydroid on Acquire (pkgs/plugd/plugins/nfc), and the
 # battery log in /var/lib/plugd/plugd.sqlite (pkgs/plugd/plugins/power),
-# and ID cards and passports read through that reader (pkgs/plugd/plugins/emrtd).
+# ID cards and passports read through that reader (pkgs/plugd/plugins/emrtd),
+# and every vibration's strength (pkgs/plugd/plugins/haptics).
 { config, lib, ... }:
 {
   imports = [ ../../modules/nixos/plugd.nix ];
@@ -12,6 +13,7 @@
       ps.nfc
       ps.power
       ps.emrtd
+      ps.haptics
     ];
     # Info lines: the charger's PPS steps, heat levels and replugs.
     verbose = 1;
