@@ -15,6 +15,17 @@
     ];
     settings.nfc.waydroid = lib.getExe' config.virtualisation.waydroid.package "waydroid";
     # The battery rests at 80 % on the charger (croshome#29).
-    settings.power.charge_limit = 80;
+    settings.power = {
+      charge_limit = 80;
+      # The cell's float voltage is 4.4 V; stock firmware drops it to 4.1 V
+      # at 45 °C (qg-batterydata-fp4-veken-4360mah.dtsi).
+      heat_guard = true;
+      skin_zone = "chg-skin-thermal";
+      ceiling_uv = 4350000;
+      hot_ceiling_uv = 4100000;
+      pps = true;
+      # A PD charger can stay off after a reboot until the cable is pulled.
+      replug_port = "port0";
+    };
   };
 }
