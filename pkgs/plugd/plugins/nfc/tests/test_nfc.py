@@ -22,8 +22,6 @@ if TYPE_CHECKING:
     from dbus_fast.aio import MessageBus
     from plugd_nfc.android import Android
 
-pytestmark = pytest.mark.anyio
-
 NFC = (bus_name("nfc"), object_path("nfc"), INTERFACE)
 
 

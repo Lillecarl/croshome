@@ -14,6 +14,7 @@ power = "plugd_power:Power"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+anyio_mode = "auto"
 
 [tool.hatch.build]
 ignore-vcs = true

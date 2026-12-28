@@ -9,8 +9,6 @@ from plugd_emrtd.card import Card, CardError
 from plugd_emrtd.document import WrongPassword, read_document
 from plugd_emrtd.pace import Password
 
-pytestmark = pytest.mark.anyio
-
 COM = tlv.encode(0x60, tlv.encode(0x5F01, b"0108") + tlv.encode(0x5C, b"\x61\x75\x6e\x77"))
 DG1 = tlv.encode(0x61, tlv.encode(0x5F1F, b"I<SWESPECIMEN" + b"<" * 77))
 DG2 = tlv.encode(0x75, bytes(range(256)) * 40)

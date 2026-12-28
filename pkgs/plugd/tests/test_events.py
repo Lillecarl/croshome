@@ -3,11 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import anyio
-import pytest
 
 from plugd.events import Binding, Delivery, Event, Hub, Mailbox
-
-pytestmark = pytest.mark.anyio
 
 
 @dataclass(frozen=True, slots=True)

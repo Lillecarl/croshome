@@ -15,8 +15,6 @@ from test_power import POWER, get, power_plugin, write_tree
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.anyio
-
 
 def port(tmp_path: Path) -> Path:
     control = tmp_path / "typec" / "port0" / "port_type"

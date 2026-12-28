@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import anyio
-import pytest
 from plugd.supervisor import Spec
 from plugd.testing import daemon
 from plugd_power.details import BatteryMode, battery_mode, details
@@ -15,8 +14,6 @@ from test_power import FP4, get, power_plugin, write_tree
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-pytestmark = pytest.mark.anyio
 
 
 def test_the_battery_mode_names_supplying_draining_resting_and_charging() -> None:

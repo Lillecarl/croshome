@@ -15,8 +15,6 @@ from plugd_emrtd.pace import Mapping, Password, kdf, map_generic, parse_card_acc
 from plugd_emrtd.sm import SecureMessaging
 from transcript import Transcript
 
-pytestmark = pytest.mark.anyio
-
 ICAO_CARD_ACCESS = bytes.fromhex("31143012060A04007F0007020204020202010202010D")
 OUR_CARD_ACCESS = bytes.fromhex("31283012060a04007f000702020402040201020201103012060a04007f00070202040604020102020110")
 ICAO_MRZ = Password.mrz("T22000129", "640812", "101031")

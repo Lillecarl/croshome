@@ -1,12 +1,9 @@
 from __future__ import annotations
 
 import anyio
-import pytest
 import toyplugins
 
 from plugd.watchdog import LoopWatchdog
-
-pytestmark = pytest.mark.anyio
 
 
 async def test_the_watchdog_names_the_plugin_that_blocks_the_loop() -> None:

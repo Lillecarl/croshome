@@ -4,14 +4,11 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 import anyio
-import pytest
 
 from plugd.store import Store, stamp
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-pytestmark = pytest.mark.anyio
 
 
 def _rows_on_disk(path: Path) -> list[tuple[object, ...]]:

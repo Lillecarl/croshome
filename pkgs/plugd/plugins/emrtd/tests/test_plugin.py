@@ -25,8 +25,6 @@ from plugd.testing import call, daemon
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.anyio
-
 EMRTD = (bus_name("emrtd"), object_path("emrtd"), INTERFACE)
 OFFLINE = {"cscas": "/nonexistent", "crl_url": ""}
 

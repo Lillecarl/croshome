@@ -21,8 +21,6 @@ if TYPE_CHECKING:
     from anyio.streams.memory import MemoryObjectReceiveStream
     from dbus_fast.aio import MessageBus
 
-pytestmark = pytest.mark.anyio
-
 POWER = (bus_name("power"), object_path("power"))
 
 # Read from the FP4 on 2026-12-27, on the charger (croshome#27).

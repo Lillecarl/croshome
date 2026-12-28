@@ -9,8 +9,6 @@ import pytest
 from PIL import Image, ImageFilter
 from plugd_emrtd.ocr import Ocr, Word, can_candidates, find_can, word_from_box
 
-pytestmark = pytest.mark.anyio
-
 SPECIMEN = Path(__file__).parent / "data" / "specimen-se-id-2022.jpg"
 SPECIMEN_CAN = "123456"
 

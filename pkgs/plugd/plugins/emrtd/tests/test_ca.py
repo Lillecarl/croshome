@@ -12,8 +12,6 @@ from plugd_emrtd.pace import Password
 from plugd_emrtd.passive import State, Step
 from test_document import COM, DG1, DG2, SOD
 
-pytestmark = pytest.mark.anyio
-
 MRZ = Password.mrz("L898902C", "690806", "940623")
 
 

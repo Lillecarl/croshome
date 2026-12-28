@@ -9,8 +9,6 @@ from plugd_emrtd.pace import Password
 from plugd_emrtd.sm import DES3, SecureMessaging
 from transcript import Transcript
 
-pytestmark = pytest.mark.anyio
-
 # Appendix D.2: document L898902C<, born 1969-08-06, expiring 1994-06-23.
 ICAO_MRZ = Password.mrz("L898902C", "690806", "940623")
 RND_IC = "4608F91988702212"

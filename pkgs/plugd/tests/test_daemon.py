@@ -24,8 +24,6 @@ if TYPE_CHECKING:
     from dbus_fast.aio import MessageBus
 
 
-pytestmark = pytest.mark.anyio
-
 ECHO_INTERFACE = "dev.lillecarl.plugd.test.Echo"
 
 

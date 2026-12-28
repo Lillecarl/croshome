@@ -4,7 +4,6 @@ import logging
 from typing import TYPE_CHECKING
 
 import anyio
-import pytest
 from plugd.supervisor import Spec
 from plugd.testing import call, daemon
 from plugd_power import INTERFACE
@@ -17,8 +16,6 @@ from test_power import FP4, POWER, power_plugin, write_tree
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
-
-pytestmark = pytest.mark.anyio
 
 CHARGER = "pm7250b-charger"
 PD = "tcpm-source-psy-c440000.spmi:pmic@2:typec@1500"
