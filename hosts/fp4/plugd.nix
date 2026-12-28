@@ -13,6 +13,8 @@
       ps.power
       ps.emrtd
     ];
+    # Info lines: the charger's PPS steps, heat levels and replugs.
+    verbose = 1;
     settings.nfc.waydroid = lib.getExe' config.virtualisation.waydroid.package "waydroid";
     # The battery rests at 80 % on the charger (croshome#29).
     settings.power = {
