@@ -232,6 +232,8 @@ async def test_a_port_without_a_partner_is_replugged_and_one_with_a_partner_is_n
         tg.cancel_scope.cancel()
     seen.append(control.read_text())
     # Source, then sink to attach as the sink, then the normal role.
+    # A read can land between write_text's truncate and its write: skip those.
+    seen = [text for text in seen if text]
     phases = [text for i, text in enumerate(seen) if i == 0 or seen[i - 1] != text]
     assert phases[1:] == ["source", "sink", "dual"]
     assert control.read_text() == "dual"

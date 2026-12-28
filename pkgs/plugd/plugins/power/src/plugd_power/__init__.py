@@ -12,15 +12,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Final
 
 import anyio
+from dbus_fast import DBusError, Variant
 from dbus_fast.annotations import DBusBool, DBusDouble, DBusSignature, DBusStr
 from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_method, dbus_property
 from plugd import Context, NoReply, Plugin, caller, stamp
 from plugd.manager import MANAGE_ACTION
 
+from plugd_power.details import Value, details, variants
 from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_level
 from plugd_power.limit import Behaviour, active, decide
 from plugd_power.pps import FIXED_ONLINE, PPS_ONLINE, Range, Seek, pps_offered, seek_step
-from plugd_power.replug import replug
+from plugd_power.replug import leave_source, replug
 from plugd_power.supply import Reading, State, Supply, derive, pick, read_all, screen_on
 from plugd_power.uevent import Uevent, listen
 
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 INTERFACE: Final = "dev.lillecarl.plugd.Power1"
+ERROR_REFUSED: Final = f"{INTERFACE}.Error.Refused"
 BATTERY_TYPES: Final = ("Battery",)
 CHARGER_TYPES: Final = ("USB", "Mains", "USB_C", "USB_PD", "Wireless")
 PD_SUPPLY_PREFIX: Final = "tcpm-source-psy-"
@@ -48,6 +51,7 @@ INSERT_EVENT: Final = "INSERT INTO power_event VALUES (?,?,?,?,?,?)"
 UNKNOWN_NUMBER: Final = -1.0
 
 SupplyAttributes = Annotated[dict[str, dict[str, str]], DBusSignature("a{sa{ss}}")]
+DetailsDict = Annotated[dict[str, Variant], DBusSignature("a{sv}")]
 
 
 class PowerInterface(ServiceInterface):
@@ -94,6 +98,27 @@ class PowerInterface(ServiceInterface):
     async def stop_discharge(self) -> NoReply:
         await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
         await self._plugin.start_discharge(0.0)
+
+    @dbus_property(name="Details", access=PropertyAccess.READ)
+    def details(self) -> DetailsDict:
+        """Battery, charger and USB PD numbers for a panel; absent keys are not reported."""
+        return variants(self._plugin.details)
+
+    @dbus_property(name="PowerBank", access=PropertyAccess.READ)
+    def power_bank(self) -> DBusBool:
+        """Whether the phone supplies power over USB-C."""
+        return self._plugin.power_bank
+
+    @dbus_method(name="StartPowerBank")
+    async def start_power_bank(self) -> NoReply:
+        """Supply power over USB-C, until StopPowerBank, the floor, heat or plugd's stop."""
+        await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
+        await self._plugin.start_power_bank()
+
+    @dbus_method(name="StopPowerBank")
+    async def stop_power_bank(self) -> NoReply:
+        await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
+        await self._plugin.stop_power_bank("asked")
 
     @dbus_method(name="Supplies")
     async def supplies(self) -> SupplyAttributes:
@@ -169,6 +194,10 @@ class Power(Plugin):
         replug_port: str = ""
         #: The port's normal role, which a replug ends in.
         replug_role: str = "dual"
+        #: A Type-C port that power bank mode makes a source; empty is off.
+        power_bank_port: str = ""
+        #: Power bank mode stops at this battery percentage.
+        power_bank_floor: float = 20.0
         replug_after: float = 20.0
         replug_hold: float = 3.0
 
@@ -197,6 +226,8 @@ class Power(Plugin):
         # The sampler, uevents and D-Bus calls all refresh; interleaved, one
         # refresh's write to charge_behaviour can land after a newer one's.
         self._refreshing = anyio.Lock()
+        self.power_bank = False
+        self.details: dict[str, Value] = {}
         self._interface = PowerInterface(self)
         ctx.export(self._interface)
 
@@ -219,11 +250,27 @@ class Power(Plugin):
         battery = pick(supplies, self._config.battery, BATTERY_TYPES)
         if charger is not None and self._config.heat_guard:
             await self._guard_heat(battery, self._root / charger.name / "constant_charge_current")
+        if self.power_bank:
+            refusal = self._power_bank_refusal()
+            if refusal:
+                await self._leave_power_bank(refusal)
         controlled = self.discharge_floor_uv or self._held or self._config.charge_limit > 0 or self._config.ceiling_uv
         if charger is not None and controlled:
             voltage = battery.integer("voltage_now") if battery else None
             await self._behave(self._root / charger.name / "charge_behaviour", reading, voltage)
+        self._publish_details(battery, charger, supplies)
         return supplies
+
+    def _publish_details(self, battery: Supply | None, charger: Supply | None, supplies: list[Supply]) -> None:
+        name = self._config.pd_supply
+        pd = next(
+            (s for s in supplies if s.name == name or (not name and s.name.startswith(PD_SUPPLY_PREFIX))),
+            None,
+        )
+        values = details(battery, charger, pd, power_bank=self.power_bank, heat=self._heat, ceiling=self._ceiling.value)
+        if values != self.details:
+            self.details = values
+            self._interface.emit_properties_changed({"Details": variants(values)})
 
     async def _skin_temp_dc(self) -> int | None:
         if not self._config.skin_zone:
@@ -270,6 +317,45 @@ class Power(Plugin):
             return
         self._lowered = None if wanted == config.cool_current_ua else control
         self.ctx.log.info("charge current %s µA at heat level %s", wanted, heat)
+
+    def _power_bank_refusal(self) -> str:
+        """Why power bank mode may not run now; empty when it may."""
+        percentage = self.reading.percentage
+        if percentage is not None and percentage <= self._config.power_bank_floor:
+            return f"battery at {percentage} %, floor {self._config.power_bank_floor} %"
+        if self._heat >= HOT:
+            return "battery or skin hot"
+        return ""
+
+    def _power_bank_control(self) -> anyio.Path:
+        return anyio.Path(self._config.typec) / self._config.power_bank_port / "port_type"
+
+    async def start_power_bank(self) -> None:
+        if not self._config.power_bank_port:
+            raise DBusError(ERROR_REFUSED, "no power bank port configured")
+        await self.refresh()
+        async with self._refreshing:
+            refusal = self._power_bank_refusal()
+            if refusal:
+                raise DBusError(ERROR_REFUSED, refusal)
+            if self.power_bank:
+                return
+            await self._power_bank_control().write_text("source")
+            self.power_bank = True
+        self.ctx.log.info("power bank on")
+        self._interface.emit_properties_changed({"PowerBank": True})
+
+    async def stop_power_bank(self, reason: str) -> None:
+        async with self._refreshing:
+            await self._leave_power_bank(reason)
+
+    async def _leave_power_bank(self, reason: str) -> None:
+        if not self.power_bank:
+            return
+        self.power_bank = False
+        await leave_source(self._power_bank_control(), self._config.replug_role, self._config.replug_hold)
+        self.ctx.log.info("power bank off: %s", reason)
+        self._interface.emit_properties_changed({"PowerBank": False})
 
     async def start_discharge(self, floor: float) -> None:
         self.discharge_floor_uv = round(floor * 1e6)
@@ -335,6 +421,9 @@ class Power(Plugin):
             await self._lowered.write_text(str(self._config.cool_current_ua))
         if self._pps_supply is not None:
             await (self._pps_supply / "online").write_text(str(FIXED_ONLINE))
+        if self.power_bank:
+            self.power_bank = False
+            await leave_source(self._power_bank_control(), self._config.replug_role, self._config.replug_hold)
 
     async def run(self) -> None:
         for statement in SCHEMA:

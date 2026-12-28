@@ -37,13 +37,20 @@ async def replug(port: anyio.Path, role: str, hold: float, log: Logger) -> bool:
     try:
         await anyio.sleep(hold)
     finally:
-        # Source straight to dual resets the port, and a dual-role power
-        # bank can win the source role: the phone then charges the bank.
-        # tcpm keeps an attached sink when the type widens to dual. A port
-        # left a source never charges again, so this runs even on stop.
-        with anyio.CancelScope(shield=True):
-            await control.write_text("sink")
-            await anyio.sleep(hold)
-            await control.write_text(role)
+        await leave_source(control, role, hold)
     log.info("%s back to %s", port.name, role)
     return True
+
+
+async def leave_source(control: anyio.Path, role: str, hold: float) -> None:
+    """End a port's source role through the sink role, in *role*.
+
+    Source straight to dual resets the port, and a dual-role power bank can
+    win the source role: the phone then charges the bank. tcpm keeps an
+    attached sink when the type widens to dual. A port left a source never
+    charges again, so this runs even when the caller is cancelled.
+    """
+    with anyio.CancelScope(shield=True):
+        await control.write_text("sink")
+        await anyio.sleep(hold)
+        await control.write_text(role)

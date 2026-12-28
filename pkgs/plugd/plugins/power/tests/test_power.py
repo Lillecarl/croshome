@@ -133,7 +133,8 @@ async def test_a_uevent_updates_the_state_and_both_reach_the_log(bus_address: st
         changes: list[dict[str, object]] = []
 
         def on_message(msg: Message) -> None:
-            if msg.message_type is MessageType.SIGNAL and msg.member == "PropertiesChanged":
+            # Details changes arrive as signals of their own.
+            if msg.message_type is MessageType.SIGNAL and msg.member == "PropertiesChanged" and "State" in msg.body[1]:
                 changes.append({k: v.value for k, v in msg.body[1].items()})
 
         client.add_message_handler(on_message)

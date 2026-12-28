@@ -25,6 +25,9 @@ ATTRIBUTES: Final = (
     "temp",
     "usb_type",
     "constant_charge_current",
+    "charge_behaviour",
+    "charge_full",
+    "charge_now",
 )
 
 
