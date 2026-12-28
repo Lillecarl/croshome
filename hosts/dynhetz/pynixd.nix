@@ -97,9 +97,8 @@ in
   ];
 
   # Nix 2.35 names the socket-activated descriptor `nix-daemon.socket` in
-  # LISTEN_FDNAMES, and the upstream socket unit pynixd listens behind relies
-  # on that name. Under 2.34 the socket activates on nothing and every client
-  # hangs, so `replace` needs this version.
+  # LISTEN_FDNAMES, and nix-daemon-fallback.socket relies on that name. Under
+  # 2.34 the socket activates on nothing and every client hangs.
   nix.package = pkgs.nixVersions.latest;
 
   # The AWS key of IAM user pynixd-cloud-builder, an AWS shared credentials
@@ -142,13 +141,13 @@ in
 
   services.pynixd = {
     enable = true;
-    # `replace`: pynixd takes /nix/var/nix/daemon-socket/socket and nix-daemon
-    # moves behind it as nix-daemon-upstream.socket/.service, so every client
-    # reaches pynixd. pynixd runs the builds itself (`stores.local.daemon`
-    # below); nix-daemon only waits there as a way back. The module masks Nix's own two units, so switch-to-configuration moves
-    # the sockets in both directions with no hand step.
+    # `replace`: pynixd takes /nix/var/nix/daemon-socket/socket, manages the
+    # store and runs the builds itself. The module masks Nix's own two units,
+    # so switch-to-configuration moves the sockets in both directions with no
+    # hand step.
     #
-    # If pynixd misbehaves, the real daemon is still on the upstream socket:
+    # If pynixd misbehaves, Nix's own daemon is installed and stopped:
+    #   systemctl start nix-daemon-fallback.socket
     #   nix --store unix:///nix/var/nix/daemon-socket/upstream ...
     mode = "replace";
     # The way back if daemonless pynixd breaks, with no build and no daemon:
@@ -501,6 +500,22 @@ in
             max_lifetime = 6 * 3600;
             installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-x86_64-linux.tar.zst";
           };
+          # VM tests that need a quiet host (nixidae/nixidae#2360): 8 vCPU,
+          # 64 GiB, an NVMe disk of its own, nested virtualization. Spot in
+          # eu-north-1 on 2026-12-28, $/h: 0.085-0.097, 0.112-0.159,
+          # 0.109-0.169.
+          templates.spot-x86-kvm = {
+            instance_types = [
+              "i7i.2xlarge"
+              "r8id.2xlarge"
+              "i7ie.2xlarge"
+            ];
+            root_gib = 64;
+            max_lifetime = 2 * 3600;
+            bootstrap_deadline = 300;
+            instance_store = true;
+            nested_virtualization = true;
+          };
         };
         # aarch64-darwin builders as NoMac Macs: an M5 Pro VM with 6 cores
         # and 8 GB, $0.90 an hour by the minute. One builds from start in
@@ -591,6 +606,25 @@ in
               slots = 2;
               idle_seconds = 600;
               launch_timeout = 300;
+            }
+            # A test asks for the feature `aws-spot-kvm`, which dynhetz does
+            # not offer. One slot: a test there has the machine to itself.
+            {
+              name = "aws-x86-kvm";
+              template = "spot-x86-kvm";
+              systems = [ "x86_64-linux" ];
+              features = [
+                "aws-spot-kvm"
+                "kvm"
+                "nixos-test"
+                "big-parallel"
+                "uid-range"
+              ];
+              mandatory_features = [ "aws-spot-kvm" ];
+              max_instances = 1;
+              slots = 1;
+              idle_seconds = 300;
+              launch_timeout = 360;
             }
           ]
           ++ [
