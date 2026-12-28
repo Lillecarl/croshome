@@ -267,6 +267,7 @@ class Power(Plugin):
             self._profile,
             self._config.battery_resistance_uohm,
         )
+        dropped = self.reading.charger_online and not reading.charger_online
         if reading != self.reading:
             if reading.state != self.reading.state:
                 self.ctx.log.info("battery %s at %s %%", reading.state, reading.percentage)
@@ -290,6 +291,11 @@ class Power(Plugin):
         if charger is not None and controlled:
             voltage = ceiling_voltage(battery, self._config.battery_resistance_uohm) if battery else None
             await self._behave(self._root / charger.name / "charge_behaviour", reading, voltage)
+        # A power bank can also drop out in the middle of a charge, with no
+        # hold on charging: fp4 2026-12-28 10:21, the PPS contract restarted
+        # and the bank let go 16 s later. A replug brought it back.
+        if dropped and self._held is None and not self.power_bank:
+            await self._replug_now()
         self._publish_details(battery, charger, supplies)
         return supplies
 

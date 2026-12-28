@@ -302,6 +302,38 @@ async def test_a_discharge_that_ends_in_charging_replugs_a_port_with_no_partner(
         assert port_type.read_text() == "dual"
 
 
+async def test_a_charger_that_drops_out_unheld_is_replugged(bus_address: str, tmp_path: Path) -> None:
+    typec = tmp_path / "typec"
+    (typec / "port0").mkdir(parents=True)
+    port_type = typec / "port0" / "port_type"
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    # At 87 % a limit of 80 holds charging off: the bank's drop is expected then.
+    for limit, after in ((0.0, "dual"), (80.0, "[dual] source sink\n")):
+        sysfs = tmp_path / f"power_supply-{limit}"
+        write_tree(sysfs, FP4)
+        (sysfs / "pm7250b-charger" / "charge_behaviour").write_text("[auto] inhibit-charge force-discharge\n")
+        port_type.write_text("[dual] source sink\n")
+        settings = {
+            "sysfs": str(sysfs),
+            "backlight": str(tmp_path / "none"),
+            "interval": 3600.0,
+            "charge_limit": limit,
+            "typec": str(typec),
+            "replug_port": "port0",
+            "replug_after": 3600.0,
+            "replug_hold": 0.01,
+        }
+        async with daemon(bus_address, tmp_path / f"state-{limit}", [Spec("power", power_plugin(receive), settings)]) as (
+            _sup,
+            client,
+        ):
+            await call(client, *POWER, INTERFACE, "Supplies")
+            assert port_type.read_text() == "[dual] source sink\n"
+            write_tree(sysfs, {"pm7250b-charger": {"online": "0"}})
+            await call(client, *POWER, INTERFACE, "Supplies")
+            assert port_type.read_text() == after
+
+
 async def test_a_stopped_discharge_charges_again(bus_address: str, tmp_path: Path) -> None:
     sysfs = tmp_path / "power_supply"
     write_tree(sysfs, FP4)
