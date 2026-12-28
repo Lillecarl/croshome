@@ -38,6 +38,28 @@ examples are tool syntax, not permission.
 
 The test is whether you would be guessing. If you would not, act.
 
+## Find what exists before a new one is ordered or written
+
+Binds whoever orders, designs, writes, reviews or reports. The order comes
+first: "add an X" or "study which X" already claims that no X exists.
+
+Trigger: anything new with its own name -- class, module, helper, script, hook,
+setting, metric, dependency, doc, rule. These words alone: cache, memo, bounded
+map, queue, pool, retry, lock, limiter, registry, parser, wrapper.
+
+- Search by mechanism and synonyms (cache: memo, lru, ttl, bounded) and by the
+  value itself (who already keeps this hash?). Places: names in the code,
+  settings, metrics, docs, the dependency list, issues open and closed.
+- Found: use it or extend it. A second one needs a measurement that the first
+  fails: its own metrics and limits, read before any study of alternatives.
+- Show it in the order, issue or commit body: `exists: <path> <Name>, <why it
+  does or does not serve>`, or `none found: <terms>, <places>`.
+- An order or change without that line: its receiver or reviewer searches
+  first, and answers with the result before building or approving.
+- "It is already remembered somewhere" is not a finding. Report path and name.
+
+User's memory is never the check: do not ask User whether one exists.
+
 ## Offer both routes before you build a workaround
 
 This is the case that looks like acting and is not.
