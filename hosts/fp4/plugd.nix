@@ -27,10 +27,11 @@
     settings.power = {
       charge_limit = 80;
       # The kernel's percentage is the terminal voltage on a straight line;
-      # plugd reads the cell's OCV table instead (croshome#48). 0.22 Ω:
-      # 4.350 -> 4.134 V when 0.98 A stopped, measured 2026-12-28.
+      # plugd reads the cell's OCV table instead (croshome#48). 0.11 Ω:
+      # 4.350 -> 4.134 V when 1.96 A stopped, measured 2026-12-28 (the
+      # gauge read 0.98 A before kernel patch 0050 doubled its scale).
       battery_profile = "fairphone-fp4";
-      battery_resistance_uohm = 220000;
+      battery_resistance_uohm = 110000;
       # The cell's float voltage is 4.4 V; stock firmware drops it to 4.1 V
       # at 45 °C (qg-batterydata-fp4-veken-4360mah.dtsi).
       heat_guard = true;
