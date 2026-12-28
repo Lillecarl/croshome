@@ -72,11 +72,13 @@ in
           server_host_key_paths = [ "/Users/lillecarl/.ssh/id_ed25519" ];
         };
 
-        # This Mac's nix-daemon owns the store and runs the builds. Unset,
-        # `managed` means that pynixd does both (nixidae/nixidae#2315).
+        # This Mac's nix-daemon owns the store and runs the builds. nix-darwin
+        # needs `managed` stated (nixidae/nixidae#2315).
         stores.local = {
           type = "local-socket";
           managed = false;
+          # The monitor reads the machine's load from /proc.
+          monitor = false;
         };
 
         stores.vz-builder = {
