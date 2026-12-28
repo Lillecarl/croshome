@@ -335,6 +335,7 @@ in
     home.packages = [
       agentHooks
       (pkgs.callPackage ./prefer-pynix.nix { nixidae = inputs.nixidae.outPath; })
+      (pkgs.callPackage ./list-existing.nix { })
     ]
     # The overlay in ../pkgs tracks upstream releases rather than the nixpkgs
     # pin, and picks the build for the host platform, so this one attribute

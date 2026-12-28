@@ -54,6 +54,7 @@
         skills.textual = ./loadout-skills/textual;
         claude.plugins.prefer-pynix =
           (pkgs.callPackage ./prefer-pynix.nix { nixidae = inputs.nixidae.outPath; }).plugin;
+        claude.plugins.list-existing = (pkgs.callPackage ./list-existing.nix { }).plugin;
         # dynamcp's compact tool refuses a context under 30% of the window.
         claude.settings.env.DYNAMCP_MIN_COMPACT_PERCENT = "30";
         # office_read and office_convert, on headless LibreOffice.
