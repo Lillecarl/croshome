@@ -194,6 +194,9 @@ class Power(Plugin):
         self._lowered: anyio.Path | None = None
         self._skin: anyio.Path | None = None
         self._pps_supply: anyio.Path | None = None
+        # The sampler, uevents and D-Bus calls all refresh; interleaved, one
+        # refresh's write to charge_behaviour can land after a newer one's.
+        self._refreshing = anyio.Lock()
         self._interface = PowerInterface(self)
         ctx.export(self._interface)
 
@@ -201,6 +204,10 @@ class Power(Plugin):
         return listen("power_supply")
 
     async def refresh(self) -> list[Supply]:
+        async with self._refreshing:
+            return await self._refresh()
+
+    async def _refresh(self) -> list[Supply]:
         supplies = await read_all(self._root)
         charger = pick(supplies, self._config.charger, CHARGER_TYPES)
         reading = derive(pick(supplies, self._config.battery, BATTERY_TYPES), charger)
