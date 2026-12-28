@@ -10,7 +10,8 @@ desk (panel = CSS x 2.5):
   464..716. Measured from a screenshot of the Svelte greeter, 2026-12-17.
 
 Both submit on the fourth digit (pinLength 4). Usage: unlock.py [PIN]
-(default 1234). Prints {"screen": ..., "locked": ...} as JSON; exit 1 if the
+[--force] (default 1234). Exit 3 while a person uses the phone, unless
+--force (guard.py). Prints {"screen": ..., "locked": ...} as JSON; exit 1 if the
 desk is still locked or no session came up. adb or SSH as in link.py.
 """
 
@@ -21,6 +22,7 @@ import sys
 
 import anyio
 
+from guard import IN_USE_EXIT, InUse, step_aside
 from link import Phone
 from tap import tap
 
@@ -101,12 +103,19 @@ async def unlock(phone: Phone, pin: str) -> dict[str, str | bool | None]:
     }
 
 
-async def main(pin: str) -> int:
+async def main(pin: str, force: bool) -> int:
     async with Phone() as phone:
+        if not force:
+            try:
+                await step_aside(phone)
+            except InUse as used:
+                sys.stderr.write(f"unlock.py: {used}\n")
+                return IN_USE_EXIT
         result = await unlock(phone, pin)
     print(json.dumps(result))
     return 0 if result["locked"] is False else 1
 
 
 if __name__ == "__main__":
-    sys.exit(anyio.run(main, sys.argv[1] if len(sys.argv) > 1 else "1234"))
+    args = [arg for arg in sys.argv[1:] if arg != "--force"]
+    sys.exit(anyio.run(main, args[0] if args else "1234", "--force" in sys.argv[1:]))

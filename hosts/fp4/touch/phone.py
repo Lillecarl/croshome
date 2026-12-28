@@ -8,6 +8,9 @@ phone.py press X Y SECONDS [NAME]   long press
 phone.py key power|up|down [NAME] [--hold S]   press a hardware key
 phone.py domicile ARGS...       run the domicile CLI as the desk user
 
+Input commands step aside while a person uses the phone (guard.py): exit 3,
+unless --force comes before the command.
+
 adb over USB by default; PHONE_SSH and PHONE_SSH_JUMP select SSH (see link.py).
 """
 
@@ -19,10 +22,13 @@ import sys
 
 import anyio
 
+from guard import IN_USE_EXIT, InUse, step_aside
 from link import Phone
 from tap import EV_ABS, EV_KEY, EV_SYN, POS_X, POS_Y, event, tap
 
 SCALE = 2.5
+#: Commands that put input in, and so step aside while a person uses the phone.
+INPUT = frozenset({"tap", "press", "swipe", "key", "chord"})
 TOUCH = "/dev/input/event3"
 # Each key has its own device: a write there reaches every reader of it.
 KEYS = {
@@ -109,6 +115,9 @@ async def gesture(
 
 def parse() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--force", action="store_true", help="act even while a person uses the phone"
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("shot")
     p.add_argument("name")
@@ -152,6 +161,13 @@ async def main(args: argparse.Namespace) -> int:
                 f"phone.py: skin at {skin:.1f} °C, over {HOT}: let it cool\n"
             )
             return 2
+
+        if args.cmd in INPUT and not args.force:
+            try:
+                await step_aside(phone)
+            except InUse as used:
+                sys.stderr.write(f"phone.py: {used}\n")
+                return IN_USE_EXIT
 
         if args.cmd in ("tap", "press", "swipe"):
             await wake(phone)
