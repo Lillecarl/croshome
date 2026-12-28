@@ -3,7 +3,12 @@
 # battery log in /var/lib/plugd/plugd.sqlite (pkgs/plugd/plugins/power),
 # ID cards and passports read through that reader (pkgs/plugd/plugins/emrtd),
 # and every vibration's strength (pkgs/plugd/plugins/haptics).
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   imports = [ ../../modules/nixos/plugd.nix ];
 
@@ -44,4 +49,9 @@
       power_bank_port = "port0";
     };
   };
+
+  # A killed plugd runs no stop hook, and one that does not come back would
+  # leave inhibit-charge or force-discharge set: hand charging back here.
+  # A plugd that does start resets a left hold itself (croshome#43).
+  systemd.services.plugd.serviceConfig.ExecStopPost = "-${pkgs.runtimeShell} -c 'echo auto > /sys/class/power_supply/pm7250b-charger/charge_behaviour'";
 }
