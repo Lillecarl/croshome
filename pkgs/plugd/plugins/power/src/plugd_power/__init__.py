@@ -274,6 +274,8 @@ class Power(Plugin):
         #: D-Bus calls still arrive during and after stop: they write nothing.
         self._stopped = False
         self.power_bank = False
+        #: A partner was on the port during this power bank run.
+        self._bank_partner = False
         #: The port's role outside power bank mode.
         self.port_mode = config.replug_role
         #: A reclaim ran since the partner attached.
@@ -312,7 +314,7 @@ class Power(Plugin):
         if charger is not None and self._config.heat_guard:
             await self._guard_heat(battery, self._root / charger.name / "constant_charge_current")
         if self.power_bank:
-            refusal = self._power_bank_refusal()
+            refusal = self._power_bank_refusal() or await self._partner_left()
             if refusal:
                 await self._leave_power_bank(refusal)
         controlled = (
@@ -417,6 +419,18 @@ class Power(Plugin):
             return "battery or skin hot"
         return ""
 
+    async def _partner_left(self) -> str:
+        """Why power bank mode ends because its partner left; empty while it may run.
+
+        A port with no partner yet keeps supplying: the person turns the mode
+        on, then plugs the device in.
+        """
+        port = anyio.Path(self._config.typec) / self._config.power_bank_port
+        if await port.with_name(f"{port.name}-partner").exists():
+            self._bank_partner = True
+            return ""
+        return "the partner left" if self._bank_partner else ""
+
     def _power_bank_control(self) -> anyio.Path:
         return anyio.Path(self._config.typec) / self._config.power_bank_port / "port_type"
 
@@ -432,6 +446,7 @@ class Power(Plugin):
                 return
             await self._power_bank_control().write_text("source")
             self.power_bank = True
+            self._bank_partner = False
         self.ctx.log.info("power bank on")
         self._interface.emit_properties_changed({"PowerBank": True, "PortMode": "source"})
 

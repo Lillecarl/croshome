@@ -130,3 +130,23 @@ async def test_the_port_receives_only_until_another_mode_is_chosen(bus_address: 
         with pytest.raises(DBusError) as refused:
             await call(client, *POWER, INTERFACE, "SetPortMode", "s", ["both"])
         assert refused.value.type == ERROR_REFUSED
+
+
+async def test_power_bank_mode_stops_when_the_partner_leaves(bus_address: str, tmp_path: Path) -> None:
+    sysfs = guarded_tree(tmp_path)
+    control = port(tmp_path)
+    partner = tmp_path / "typec" / "port0-partner"
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    spec = Spec("power", power_plugin(receive), settings(tmp_path, sysfs))
+    async with daemon(bus_address, tmp_path / "state", [spec]) as (_sup, client):
+        await call(client, *POWER, INTERFACE, "StartPowerBank")
+        # Nothing on the cable yet: the mode waits for one.
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "source"
+        partner.mkdir()
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "source"
+        partner.rmdir()
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == "sink"
+        assert await get(client, "PowerBank") is False
