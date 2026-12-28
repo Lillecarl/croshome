@@ -18,19 +18,27 @@ if TYPE_CHECKING:
     from logging import Logger
 
 
-async def replug(port: anyio.Path, hold: float, log: Logger) -> bool:
-    """Replug *port* if it has no partner; return whether it did."""
+async def replug(port: anyio.Path, role: str, hold: float, log: Logger) -> bool:
+    """Replug *port* if it has no partner or is not in *role*; return whether it did.
+
+    The port ends in *role*, not the role it had: a replug cut short by a
+    kill leaves the port a source, which next to a dual-role power bank
+    has a partner and charges the bank from the phone.
+    """
     partner = port.with_name(f"{port.name}-partner")
-    if not await port.is_dir() or await partner.exists():
+    if not await port.is_dir():
         return False
     control = port / "port_type"
-    before = bracketed(await control.read_text()) or "dual"
-    log.info("no partner on %s: replugging as a source for %s s", port.name, hold)
+    current = bracketed(await control.read_text())
+    if current == role and await partner.exists():
+        return False
+    log.info("%s is %s, partner %s: replugging as a source for %s s", port.name, current, await partner.exists(), hold)
     await control.write_text("source")
     try:
         await anyio.sleep(hold)
     finally:
         # A port left a source never charges again: restore it even on stop.
         with anyio.CancelScope(shield=True):
-            await control.write_text(before)
+            await control.write_text(role)
+    log.info("%s back to %s", port.name, role)
     return True

@@ -228,12 +228,22 @@ async def test_a_port_without_a_partner_is_replugged_and_one_with_a_partner_is_n
     log = logging.getLogger("test")
     async with anyio.create_task_group() as tg:
         tg.start_soon(watch)
-        assert await replug(anyio.Path(typec / "port0"), 0.1, log)
+        assert await replug(anyio.Path(typec / "port0"), "dual", 0.1, log)
         tg.cancel_scope.cancel()
     assert "source" in seen
     assert control.read_text() == "dual"
 
+    # A port a killed replug left a source ends in its normal role.
+    control.write_text("dual [source] sink\n")
+    assert await replug(anyio.Path(typec / "port0"), "dual", 0.01, log)
+    assert control.read_text() == "dual"
+
     (typec / "port0-partner").mkdir()
     control.write_text("[dual] source sink\n")
-    assert not await replug(anyio.Path(typec / "port0"), 0.1, log)
+    assert not await replug(anyio.Path(typec / "port0"), "dual", 0.1, log)
     assert control.read_text() == "[dual] source sink\n"
+
+    # Stuck a source with a dual-role bank as its partner: replugged too.
+    control.write_text("dual [source] sink\n")
+    assert await replug(anyio.Path(typec / "port0"), "dual", 0.01, log)
+    assert control.read_text() == "dual"

@@ -167,6 +167,8 @@ class Power(Plugin):
         #: *replug_after* seconds after the start; empty is off.
         typec: str = "/sys/class/typec"
         replug_port: str = ""
+        #: The port's normal role, which a replug ends in.
+        replug_role: str = "dual"
         replug_after: float = 20.0
         replug_hold: float = 3.0
 
@@ -342,7 +344,7 @@ class Power(Plugin):
         await anyio.sleep(self._config.replug_after)
         port = anyio.Path(self._config.typec) / self._config.replug_port
         try:
-            await replug(port, self._config.replug_hold, self.ctx.log)
+            await replug(port, self._config.replug_role, self._config.replug_hold, self.ctx.log)
         except OSError as error:
             self.ctx.log.warning("replug of %s failed: %s", port, error)
 
