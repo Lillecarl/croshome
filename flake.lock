@@ -500,11 +500,11 @@
     "pyedit": {
       "flake": false,
       "locked": {
-        "lastModified": 1796687658,
-        "narHash": "sha256-4Gg0w+mWcds0XRtJevTcB06SWApPsXqumCuvLqWEqvY=",
+        "lastModified": 1798481868,
+        "narHash": "sha256-KEdosWYahG64sOPzjmuqEw8jvU14FC+HFnzqlvomTqw=",
         "owner": "Lillecarl",
         "repo": "pyedit",
-        "rev": "5f5fb5c876f80f7832dde4f6300823338764591a",
+        "rev": "9bcceebb472249720b736195dde6f4997bb06077",
         "type": "github"
       },
       "original": {
