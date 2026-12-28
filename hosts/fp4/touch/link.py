@@ -10,14 +10,16 @@ from __future__ import annotations
 import os
 import shlex
 import tempfile
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
 import anyio
 import asyncssh
+from anyio.streams.text import TextReceiveStream
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from types import TracebackType
 
 
@@ -84,6 +86,25 @@ class Phone:
                 f"{command!r} exited {ran.returncode}: {ran.stderr.decode(errors='replace').strip()}"
             )
         return ran
+
+    @asynccontextmanager
+    async def stream(self, command: str) -> AsyncIterator[AsyncIterator[str]]:
+        """A long-running command's output lines, until the block exits.
+
+        On a pty, so the command gets SIGHUP when the block exits or the link
+        drops: nothing it holds outlives the caller.
+        """
+        if self._conn is not None:
+            async with self._conn.create_process(
+                "sudo -n sh -c " + shlex.quote(command), term_type="dumb"
+            ) as process:
+                yield (str(line) async for line in process.stdout)
+            return
+        async with await anyio.open_process(["adb", "shell", "-t", command]) as process:
+            if process.stdout is None:
+                raise PhoneError("adb shell gave no stdout")
+            yield (line async for line in TextReceiveStream(process.stdout))
+            process.terminate()
 
     async def text(self, command: str, *, check: bool = True) -> str:
         return (await self.run(command, check=check)).text

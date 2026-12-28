@@ -73,34 +73,39 @@ async def type_pin(
     )
 
 
+async def unlock(phone: Phone, pin: str) -> dict[str, str | bool | None]:
+    """Unlock whichever screen shows; ``locked`` is False on success."""
+    user = await desk_status(phone, USER_DESK)
+    if user is None:
+        if await desk_status(phone, GREETER_DESK) is None:
+            return {"screen": "none", "locked": None}
+        await phone.run(GREETER_DESK.format("wake-displays"), check=False)
+        await anyio.sleep(0.8)
+        await type_pin(phone, pin, [pad_position(d, GREETER_ROWS) for d in pin])
+        # The session takes a few seconds to come up after the greeter.
+        for _ in range(20):
+            await anyio.sleep(1)
+            user = await desk_status(phone, USER_DESK)
+            if user is not None:
+                break
+        return {"screen": "greeter", **(user or {"locked": None})}
+    if not user["locked"]:
+        return {"screen": "desk", **user}
+    await phone.run(USER_DESK.format("wake-displays"))
+    await anyio.sleep(0.8)
+    await type_pin(phone, pin, [pad_position(d, LOCK_ROWS) for d in pin])
+    await anyio.sleep(2)
+    return {
+        "screen": "lock",
+        **(await desk_status(phone, USER_DESK) or {"locked": True}),
+    }
+
+
 async def main(pin: str) -> int:
     async with Phone() as phone:
-        user = await desk_status(phone, USER_DESK)
-        if user is None:
-            if await desk_status(phone, GREETER_DESK) is None:
-                print(json.dumps({"screen": "none", "locked": None}))
-                return 1
-            await phone.run(GREETER_DESK.format("wake-displays"), check=False)
-            await anyio.sleep(0.8)
-            await type_pin(phone, pin, [pad_position(d, GREETER_ROWS) for d in pin])
-            # The session takes a few seconds to come up after the greeter.
-            for _ in range(20):
-                await anyio.sleep(1)
-                user = await desk_status(phone, USER_DESK)
-                if user is not None:
-                    break
-            print(json.dumps({"screen": "greeter", **(user or {"locked": None})}))
-            return 0 if user is not None and not user["locked"] else 1
-        if not user["locked"]:
-            print(json.dumps({"screen": "desk", **user}))
-            return 0
-        await phone.run(USER_DESK.format("wake-displays"))
-        await anyio.sleep(0.8)
-        await type_pin(phone, pin, [pad_position(d, LOCK_ROWS) for d in pin])
-        await anyio.sleep(2)
-        after = await desk_status(phone, USER_DESK) or {"locked": True}
-        print(json.dumps({"screen": "lock", **after}))
-        return 1 if after["locked"] else 0
+        result = await unlock(phone, pin)
+    print(json.dumps(result))
+    return 0 if result["locked"] is False else 1
 
 
 if __name__ == "__main__":
