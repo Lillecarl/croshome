@@ -132,6 +132,11 @@ class PowerInterface(ServiceInterface):
         await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
         await self._plugin.set_port_mode(mode)
 
+    @dbus_property(name="Replugging", access=PropertyAccess.READ)
+    def replugging(self) -> DBusBool:
+        """plugd wrote the port a moment ago: a charger change now is plugd's, not a cable's."""
+        return self._plugin.replugging
+
     @dbus_property(name="PowerBank", access=PropertyAccess.READ)
     def power_bank(self) -> DBusBool:
         """Whether the phone supplies power over USB-C."""
@@ -309,6 +314,11 @@ class Power(Plugin):
         #: A write since the last refresh cycled the port's contract, so a
         #: charger drop that refresh sees is plugd's own (croshome#49).
         self._port_written = False
+        #: Replugging: a port write holds it for one ``replug_hold`` after it
+        #: (croshome#54). A power bank that a replug wakes is no person's plug.
+        self.replugging = False
+        self._replugging_until = 0.0
+        self._replug_marked = anyio.Event()
         #: D-Bus calls still arrive during and after stop: they write nothing.
         self._stopped = False
         self.power_bank = False
@@ -511,6 +521,7 @@ class Power(Plugin):
             if self.power_bank:
                 return
             await self._power_bank_control().write_text("source")
+            self._wrote_port()
             self.power_bank = True
             self._bank_partner = False
         self.ctx.log.info("power bank on")
@@ -534,7 +545,7 @@ class Power(Plugin):
                 control = self._power_bank_control()
                 # tcpm ignores a write of the type the port has: no contract cycle.
                 if bracketed(await control.read_text()) != mode:
-                    self._port_written = True
+                    self._wrote_port()
                 await control.write_text(mode)
         self.ctx.log.info("port mode %s", mode)
         self._interface.emit_properties_changed({"PortMode": mode})
@@ -548,7 +559,7 @@ class Power(Plugin):
         if not self.power_bank:
             return
         self.power_bank = False
-        self._port_written = True
+        self._wrote_port()
         await leave_source(self._power_bank_control(), self.port_mode, self._config.replug_hold)
         self.ctx.log.info("power bank off: %s", reason)
         self._interface.emit_properties_changed({"PowerBank": False, "PortMode": self.port_mode})
@@ -721,6 +732,7 @@ class Power(Plugin):
         self._loaded.set()
         async with anyio.create_task_group() as tg:
             tg.start_soon(self._watch)
+            tg.start_soon(self._end_replugging)
             if self._config.replug_port:
                 tg.start_soon(self._replug)
             if self._config.pps:
@@ -734,6 +746,30 @@ class Power(Plugin):
         async with self._refreshing:
             if not self.power_bank:
                 await self._replug_now()
+
+    def _wrote_port(self) -> None:
+        """Mark a write of plugd's own to the port, under the refresh lock.
+
+        A reading the write changes comes from a later refresh, so the mark
+        is on the bus before it.
+        """
+        self._port_written = True
+        self._replugging_until = anyio.current_time() + self._config.replug_hold
+        self._replug_marked.set()
+        if not self.replugging:
+            self.replugging = True
+            self._interface.emit_properties_changed({"Replugging": True})
+
+    async def _end_replugging(self) -> None:
+        while True:
+            await self._replug_marked.wait()
+            self._replug_marked = anyio.Event()
+            # tcpm announces no end to a contract cycle, and a partner that
+            # never answers looks the same: the hold after the write ends it.
+            await anyio.sleep(self._replugging_until - anyio.current_time())
+            if anyio.current_time() >= self._replugging_until:
+                self.replugging = False
+                self._interface.emit_properties_changed({"Replugging": False})
 
     async def _reclaim_sink(self) -> None:
         if not self._config.replug_port:
@@ -749,7 +785,8 @@ class Power(Plugin):
             return
         try:
             self._reclaimed = await reclaim_sink(port, self.port_mode, self._config.replug_hold, self.ctx.log)
-            self._port_written = self._port_written or self._reclaimed
+            if self._reclaimed:
+                self._wrote_port()
         except OSError as error:
             self.ctx.log.warning("attaching %s as the sink failed: %s", port, error)
 
@@ -759,10 +796,10 @@ class Power(Plugin):
         port = anyio.Path(self._config.typec) / self._config.replug_port
         try:
             if await replug(port, self.port_mode, self._config.replug_hold, self.ctx.log):
-                self._port_written = True
+                self._wrote_port()
         except OSError as error:
             # It may have failed after the source write.
-            self._port_written = True
+            self._wrote_port()
             self.ctx.log.warning("replug of %s failed: %s", port, error)
 
     async def _pd_path(self) -> anyio.Path | None:
