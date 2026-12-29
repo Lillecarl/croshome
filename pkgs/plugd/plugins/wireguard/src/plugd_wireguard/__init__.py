@@ -42,7 +42,9 @@ class Tunnel:
 
 
 def _rows(text: str, columns: int) -> list[list[str]]:
-    return [row for line in text.splitlines() if len(row := line.split("\t")) == columns]
+    return [
+        row for line in text.splitlines() if len(row := line.split("\t")) == columns
+    ]
 
 
 def tunnels(
