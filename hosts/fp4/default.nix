@@ -206,6 +206,11 @@ in
     # Haptics; feedbackd keeps its profile in GSettings, which needs dconf.
     programs.feedbackd.enable = true;
     programs.dconf.enable = true;
+    # The shell writes ~/.config/feedbackd/themes/domicile.json: each kind
+    # of vibration at its own strength over feedbackd's default theme.
+    programs.dconf.profiles.user.databases = [
+      { settings."org/sigxcpu/feedbackd".theme = "domicile"; }
+    ];
     services.dbus.packages = [
       # Call audio routing, D-Bus activated.
       pkgs.callaudiod
