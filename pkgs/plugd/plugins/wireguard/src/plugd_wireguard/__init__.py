@@ -28,7 +28,7 @@ from plugd import Context, NoReply, Plugin, caller
 from plugd.manager import MANAGE_ACTION
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 INTERFACE: Final = "dev.lillecarl.plugd.WireGuard1"
 
@@ -142,6 +142,26 @@ def merged(kernel: list[Tunnel], profiles: Iterable[str]) -> list[Tunnel]:
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class Profile:
+    uuid: str
+    #: ``ipv4.addresses`` as nmcli prints it; empty for none.
+    addresses: str
+
+
+def alternatives(name: str, profiles: Mapping[str, Profile]) -> list[str]:
+    """The other profiles holding *name*'s addresses: the same tunnel through
+    another endpoint, of which one runs at a time, as two would hold one
+    address and one route.
+    """
+    own = profiles[name].addresses
+    return [
+        other
+        for other, profile in profiles.items()
+        if other != name and own and profile.addresses == own
+    ]
+
+
 #: ``Connection 'wg0' (UUID) successfully added.``
 _ADDED: Final = re.compile(r"\(([0-9a-f-]{36})\)")
 
@@ -218,8 +238,8 @@ class WireGuard(Plugin):
         result = await anyio.run_process([self.config.nmcli, *args])
         return result.stdout.decode()
 
-    async def profiles(self) -> dict[str, str]:
-        """Each saved WireGuard profile's interface name, to its UUID."""
+    async def profiles(self) -> dict[str, Profile]:
+        """Each saved WireGuard profile, by its interface name."""
         if not self.config.nmcli:
             return {}
         try:
@@ -228,14 +248,15 @@ class WireGuard(Plugin):
             )
             found = {}
             for uuid in wireguard_profiles(listed):
-                name = await self._nmcli(
+                values = await self._nmcli(
                     "--get-values",
-                    "connection.interface-name",
+                    "connection.interface-name,ipv4.addresses",
                     "connection",
                     "show",
                     uuid,
                 )
-                found[name.strip()] = uuid
+                name, _, addresses = values.partition("\n")
+                found[name.strip()] = Profile(uuid, addresses.strip())
         except (OSError, subprocess.CalledProcessError) as error:
             self.ctx.log.warning("NetworkManager profiles unread: %s", error)
             return {}
@@ -254,9 +275,17 @@ class WireGuard(Plugin):
 
     async def set_up(self, name: str, up: bool) -> None:
         state = "up" if up else "down"
-        uuid = (await self.profiles()).get(name)
-        if uuid is not None:
-            await self._nmcli("--wait", NMCLI_WAIT, "connection", state, uuid)
+        profiles = await self.profiles()
+        profile = profiles.get(name)
+        if profile is not None:
+            if up:
+                for other in alternatives(name, profiles):
+                    # Not running is fine: nmcli then exits 10.
+                    await anyio.run_process(
+                        [self.config.nmcli, "connection", "down", profiles[other].uuid],
+                        check=False,
+                    )
+            await self._nmcli("--wait", NMCLI_WAIT, "connection", state, profile.uuid)
         elif name in (await self._wg("interfaces")).split():
             await anyio.run_process([self.config.ip, "link", "set", "dev", name, state])
         else:

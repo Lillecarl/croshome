@@ -10,8 +10,10 @@ from plugd.supervisor import Spec
 from plugd.testing import call, daemon
 from plugd_wireguard import (
     INTERFACE,
+    Profile,
     Tunnel,
     WireGuard,
+    alternatives,
     imported_uuid,
     merged,
     terse_fields,
@@ -67,6 +69,48 @@ def test_a_profile_the_kernel_lacks_is_listed_down() -> None:
         up,
         Tunnel("away", False, "", 0, 0, 0, 0),
     ]
+
+
+def test_profiles_holding_the_same_address_are_alternatives() -> None:
+    profiles = {
+        "backbone": Profile("a", "10.44.0.5/32"),
+        "backbone-443": Profile("b", "10.44.0.5/32"),
+        "home": Profile("c", "192.0.2.9/32"),
+        "bare": Profile("d", ""),
+        "bare-too": Profile("e", ""),
+    }
+    assert alternatives("backbone-443", profiles) == ["backbone"]
+    assert alternatives("home", profiles) == []
+    assert alternatives("bare", profiles) == []
+
+
+async def test_bringing_one_up_takes_its_alternatives_down_first(
+    bus_address: str, tmp_path: Path
+) -> None:
+    settings = fake_tools(tmp_path)
+    nmcli = tmp_path / "nmcli"
+    held = {
+        "a": "backbone\n10.44.0.5/32",
+        "b": "backbone-443\n10.44.0.5/32",
+        "c": "home\n192.0.2.9/32",
+    }
+    listed = "".join(f"{uuid}:wireguard:/run/{uuid}.nmconnection\n" for uuid in held)
+    nmcli.write_text(
+        f"#!{sys.executable}\nimport sys\nargs = sys.argv[1:]\n"
+        f"open({str(tmp_path / 'nmcli.log')!r}, 'a').write(' '.join(args) + '\\n')\n"
+        f"if args[:1] == ['--terse']: sys.stdout.write({listed!r})\n"
+        f"elif args[:1] == ['--get-values']: print({held!r}[args[-1]])\n"
+    )
+    async with daemon(
+        bus_address, tmp_path / "state", [Spec("wireguard", WireGuard, settings)]
+    ) as (_sup, client):
+        await call(client, *WIREGUARD, INTERFACE, "SetUp", "sb", ["backbone-443", True])
+    switches = [
+        line
+        for line in (tmp_path / "nmcli.log").read_text().splitlines()
+        if " connection up " in f" {line}" or " connection down " in f" {line}"
+    ]
+    assert switches == ["connection down a", "--wait 15 connection up b"]
 
 
 def test_the_import_reply_names_the_new_profile() -> None:
