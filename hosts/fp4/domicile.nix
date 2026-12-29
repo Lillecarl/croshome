@@ -47,6 +47,28 @@ let
     feedbackTheme = "${config.programs.feedbackd.package}/share/feedbackd/themes/default.json";
     # Chromium's three blues around the NixOS snowflake.
     wallpaper = "${../../assets/domicile/wallpaper.png}";
+    # The keyboard's word suggestions: the 50k most common words in
+    # OpenSubtitles 2018, Swedish and English (hermitdave/FrequencyWords,
+    # content CC-BY-SA-4.0).
+    wordLists =
+      map
+        (
+          { language, hash }:
+          "${pkgs.fetchurl {
+            url = "https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/${language}/${language}_50k.txt";
+            inherit hash;
+          }}"
+        )
+        [
+          {
+            language = "sv";
+            hash = "sha256-Vm0GFKVPPCQ7ykCXybuCTUYnWr/zFYIVfnPBZrcIlQA=";
+          }
+          {
+            language = "en";
+            hash = "sha256-U1H/QFsRJu9VV5HdTZeYpI4+mlAan8SBqdqVd1LPtFg=";
+          }
+        ];
     # The phone's own apps have their permissions with no prompt. NFC
     # photographs an ID card's front for its CAN.
     allow = [
