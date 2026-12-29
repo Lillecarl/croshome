@@ -31,7 +31,15 @@
   users.users.root = {
     initialHashedPassword = lib.mkForce null;
     password = "plsinstallmenow";
+    openssh.authorizedKeys.keyFiles = [
+      ../../lillecarl.pub
+      ../shitbox/lillecarl.pub
+    ];
   };
+
+  # As a rescue system: shitbox's /srv and VM disk are thin LVs, and LVM
+  # refuses to activate those without thin_check.
+  services.lvm.boot.thin.enable = true;
 
   # Size: nixos-anywhere copies the closure in over ssh, so the target needs
   # no nixpkgs source, manuals or git. git alone drags in python3.
@@ -56,7 +64,8 @@
   # iwd with impala, the smaller choice, failed to join on a real laptop.
   services.getty.helpLine = lib.mkForce ''
 
-    Wi-Fi: run `nmtui`. Then ssh in as root, password `plsinstallmenow`.
+    Wi-Fi: run `nmtui`. The address: `ip -brief address`.
+    Then ssh in as root, with lillecarl's key or password `plsinstallmenow`.
   '';
 
   system.stateVersion = lib.trivial.release;
