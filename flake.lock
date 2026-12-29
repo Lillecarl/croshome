@@ -404,11 +404,11 @@
     "mobile-nixos": {
       "flake": false,
       "locked": {
-        "lastModified": 1798510816,
-        "narHash": "sha256-BXMiqOD4i1YRDSMpJGjfXJyxEW/VjKrI7Kguu8jXKwc=",
+        "lastModified": 1798517049,
+        "narHash": "sha256-lRtDXvnc4kHFUIB3FD7HGCnKzrSL8iQDI5AXG6RWTn4=",
         "owner": "Lillecarl",
         "repo": "mobile-nixos",
-        "rev": "21115ff0d10d10717787a622062b20a44b78b044",
+        "rev": "b151cdd627816035597764c753cf4f7540926a9c",
         "type": "github"
       },
       "original": {
