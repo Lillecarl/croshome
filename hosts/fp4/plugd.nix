@@ -34,6 +34,8 @@
     };
     # The battery rests at 80 % on the charger (croshome#29).
     settings.power = {
+      # ShipMode powers off through it, after arming the charger (#38).
+      systemctl = lib.getExe' config.systemd.package "systemctl";
       charge_limit = 80;
       # The kernel's percentage is the terminal voltage on a straight line;
       # plugd reads the cell's OCV table instead (croshome#48). 0.11 Ω:

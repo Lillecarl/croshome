@@ -148,6 +148,16 @@ class PowerInterface(ServiceInterface):
         await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
         await self._plugin.stop_power_bank("asked")
 
+    @dbus_method(name="ShipMode")
+    async def ship_mode(self) -> NoReply:
+        """Power off with the battery cut from the board, for storage.
+
+        The phone stays off, its power key included, until a charger is
+        plugged in. Refused when the charger has no ship mode.
+        """
+        await self._plugin.ctx.authorize(caller(), MANAGE_ACTION)
+        await self._plugin.ship()
+
     @dbus_method(name="Supplies")
     async def supplies(self) -> SupplyAttributes:
         """Every supply's raw attributes, read now."""
@@ -170,6 +180,8 @@ class Power(Plugin):
     class Config:
         sysfs: str = "/sys/class/power_supply"
         backlight: str = "/sys/class/backlight"
+        #: Powers the phone off once ShipMode has armed the charger.
+        systemctl: str = "systemctl"
         #: A supply name; empty picks the first battery with a status.
         battery: str = ""
         #: A supply name; empty picks the first USB or mains supply with a status.
@@ -540,6 +552,17 @@ class Power(Plugin):
         await leave_source(self._power_bank_control(), self.port_mode, self._config.replug_hold)
         self.ctx.log.info("power bank off: %s", reason)
         self._interface.emit_properties_changed({"PowerBank": False, "PortMode": self.port_mode})
+
+    async def ship(self) -> None:
+        charger = pick(await read_all(self._root), self._config.charger, CHARGER_TYPES)
+        arm = None if charger is None else self._root / charger.name / "arm_ship_mode"
+        if charger is None or arm is None or not await arm.exists():
+            raise DBusError(ERROR_REFUSED, "the charger has no ship mode")
+        # The kernel sets ship mode only when the system powers off, so a
+        # failed poweroff leaves the phone running and the arm in place.
+        await arm.write_text("1")
+        self.ctx.log.warning("ship mode armed on %s; powering off", charger.name)
+        await anyio.run_process([self._config.systemctl, "poweroff"])
 
     async def start_discharge(self, floor: float) -> None:
         self.discharge_floor_uv = round(floor * 1e6)
