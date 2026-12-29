@@ -43,7 +43,15 @@ in
     "/srv" = {
       device = "/dev/pool/srv";
       fsType = "btrfs";
-      options = [ "noatime" ];
+      options = [
+        "noatime"
+        # Caches must not stop a boot. nofail drops the ordering before
+        # local-fs.target, so tmpfiles needs its own: it creates /srv/cargo,
+        # which belongs on this volume and not under the mount point.
+        "nofail"
+        "x-systemd.device-timeout=60s"
+        "x-systemd.before=systemd-tmpfiles-setup.service"
+      ];
     };
     "/boot" = {
       device = "/dev/disk/by-partlabel/USBEFI2";
@@ -98,10 +106,22 @@ in
     activation/auto_activation_volume_list = [ "pool/nixos", "pool/swap" ]
   '';
   systemd.services.lvm-activate-rest = {
-    description = "Activate the LVs the initrd leaves alone (VM thin pools)";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "qemuvm-win11.service" ];
-    after = [ "local-fs.target" ];
+    description = "Activate the LVs the initrd leaves alone (/srv, VM thin pools)";
+    # Before /srv, which is on one of them: after local-fs.target, the mount
+    # and this unit wait for each other until the mount times out. Hence no
+    # default dependencies, which order a service after sysinit.target.
+    unitConfig.DefaultDependencies = false;
+    wantedBy = [
+      "srv.mount"
+      "multi-user.target"
+    ];
+    before = [
+      "srv.mount"
+      "qemuvm-win11.service"
+      "shutdown.target"
+    ];
+    conflicts = [ "shutdown.target" ];
+    after = [ "systemd-udevd.service" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
