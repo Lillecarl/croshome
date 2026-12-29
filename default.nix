@@ -217,12 +217,22 @@ rec {
     aosp = fp4-aosp;
   };
   fp4-camera-hal = pkgs.callPackage ./hosts/fp4/waydroid-camera-hal { aosp = fp4-aosp; };
+  fp4-hwcomposer = pkgs.callPackage ./hosts/fp4/waydroid-hwcomposer {
+    aosp = fp4-aosp;
+    minigbm = fp4-minigbm;
+    patches = [ ./hosts/fp4/waydroid-hwcomposer/text-input.patch ];
+  };
+  fp4-keyboard = pkgs.callPackage ./hosts/fp4/waydroid-keyboard { aosp = fp4-aosp; };
 
   # Guests on nixidae's own nixpkgs, not this configuration's: vivarium's
   # guest modules set boot.initrd.systemd.enable, which this nixpkgs rejects.
   tests = import ./tests {
     inherit inputs;
     inherit ((import inputs.nixidae { system = currentSystem; }).vivarium.lib) mkTest;
+    waydroid = {
+      hwcomposer = fp4-hwcomposer.override { arch = "x86_64"; };
+      keyboard = fp4-keyboard;
+    };
   };
 
   hetztop-options = lib.pipe (pkgs.lib.optionAttrSetToDocList hetztop.options) [

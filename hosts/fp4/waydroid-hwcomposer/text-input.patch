@@ -1,0 +1,472 @@
+diff --git a/hwcomposer/Android.bp b/hwcomposer/Android.bp
+index f057bda..ed4099f 100644
+--- a/hwcomposer/Android.bp
++++ b/hwcomposer/Android.bp
+@@ -46,6 +46,7 @@ cc_library_shared {
+     ],
+     srcs: [
+         "extension.cpp",
++        "TextInput.cpp",
+         "gralloc_handler.cpp",
+         "hwcomposer.cpp",
+         "wayland-hwc.cpp",
+diff --git a/hwcomposer/TextInput.cpp b/hwcomposer/TextInput.cpp
+new file mode 100644
+index 0000000..61be9db
+--- /dev/null
++++ b/hwcomposer/TextInput.cpp
+@@ -0,0 +1,368 @@
++/*
++ * Copyright (C) 2026 The Waydroid Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "TextInput.h"
++
++#include <errno.h>
++#include <log/log.h>
++#include <stddef.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <thread>
++
++#include <wayland-client.h>
++#include "text-input-unstable-v3-client-protocol.h"
++
++namespace {
++
++constexpr char SOCKET_NAME[] = "waydroid.text_input";
++constexpr uid_t UID_ROOT = 0;
++constexpr uid_t UID_SYSTEM = 1000;
++constexpr uint32_t MAX_FRAME = 64 * 1024;
++/* A Wayland message is at most 4096 bytes; the protocol caps the text at 4000. */
++constexpr size_t MAX_SURROUNDING = 4000;
++
++/* A frame is a uint32 length, then an operation byte and its fields, all
++ * little endian. A string is a uint32 length and UTF-8. */
++enum : uint8_t {
++    /* from the input method */
++    OP_FIELD = 1,       // hint, purpose, then as OP_SURROUNDING
++    OP_SURROUNDING = 2, // cause, cursor, anchor, text
++    OP_END = 3,
++    /* to the input method */
++    OP_EDIT = 1,        // bytes to delete before and after, commit, preedit
++};
++/* cursor of a field whose text stays in Android, such as a password */
++constexpr uint32_t NO_TEXT = UINT32_MAX;
++
++struct Surrounding {
++    uint32_t cause = 0;
++    uint32_t cursor = NO_TEXT;
++    uint32_t anchor = NO_TEXT;
++    std::string text;
++};
++
++struct Field {
++    uint32_t hint;
++    uint32_t purpose;
++    Surrounding surrounding;
++};
++
++struct Edit {
++    uint32_t before = 0;
++    uint32_t after = 0;
++    std::string commit;
++    std::string preedit;
++};
++
++class Reader {
++  public:
++    explicit Reader(const std::string &data) : data(data) {}
++
++    uint8_t u8() {
++        uint8_t value = 0;
++        take(&value, sizeof(value));
++        return value;
++    }
++    uint32_t u32() {
++        uint32_t value = 0;
++        take(&value, sizeof(value));
++        return value;
++    }
++    std::string string() {
++        const uint32_t size = u32();
++        if (size > data.size() - pos) {
++            valid = false;
++            return {};
++        }
++        pos += size;
++        return data.substr(pos - size, size);
++    }
++    bool ok() const { return valid; }
++
++  private:
++    void take(void *out, size_t size) {
++        if (size > data.size() - pos) {
++            valid = false;
++            return;
++        }
++        memcpy(out, data.data() + pos, size);
++        pos += size;
++    }
++
++    const std::string &data;
++    size_t pos = 0;
++    bool valid = true;
++};
++
++void put_u32(std::string &out, uint32_t value) {
++    out.append(reinterpret_cast<const char *>(&value), sizeof(value));
++}
++
++void put_string(std::string &out, const std::string &value) {
++    put_u32(out, value.size());
++    out.append(value);
++}
++
++bool read_all(int fd, void *data, size_t size) {
++    auto *at = static_cast<char *>(data);
++    while (size > 0) {
++        const ssize_t n = TEMP_FAILURE_RETRY(read(fd, at, size));
++        if (n <= 0)
++            return false;
++        at += n;
++        size -= n;
++    }
++    return true;
++}
++
++/* The Wayland thread and the socket threads share it; `mutex` guards all below it. */
++struct TextInput {
++    struct wl_display *display;
++    struct zwp_text_input_v3 *input;
++
++    std::mutex mutex;
++    int client = -1;
++    bool entered = false;
++    std::optional<Field> field;
++    Edit pending;
++
++    void send_surrounding(const Surrounding &surrounding) {
++        const size_t size = surrounding.text.size();
++        if (surrounding.cursor > size || surrounding.anchor > size || size > MAX_SURROUNDING ||
++            surrounding.text.find('\0') != std::string::npos)
++            return;
++        zwp_text_input_v3_set_surrounding_text(input, surrounding.text.c_str(),
++                                               surrounding.cursor, surrounding.anchor);
++        zwp_text_input_v3_set_text_change_cause(input, surrounding.cause);
++    }
++
++    /* enable resets everything a field has, so each one sends it all. */
++    void enable() {
++        if (!entered || !field)
++            return;
++        zwp_text_input_v3_enable(input);
++        zwp_text_input_v3_set_content_type(input, field->hint, field->purpose);
++        send_surrounding(field->surrounding);
++        commit();
++    }
++
++    void commit() {
++        zwp_text_input_v3_commit(input);
++        wl_display_flush(display);
++    }
++
++    void end_field() {
++        if (!field)
++            return;
++        field.reset();
++        if (!entered)
++            return;
++        zwp_text_input_v3_disable(input);
++        commit();
++    }
++
++    void handle(const std::string &frame) {
++        Reader reader(frame);
++        const uint8_t op = reader.u8();
++        std::scoped_lock lock(mutex);
++        if (op == OP_END) {
++            end_field();
++            return;
++        }
++        if (op != OP_FIELD && op != OP_SURROUNDING)
++            return;
++
++        Field next {};
++        if (op == OP_FIELD) {
++            next.hint = reader.u32();
++            next.purpose = reader.u32();
++        }
++        next.surrounding.cause = reader.u32();
++        next.surrounding.cursor = reader.u32();
++        next.surrounding.anchor = reader.u32();
++        next.surrounding.text = reader.string();
++        if (!reader.ok()) {
++            ALOGE("text input: malformed frame");
++            return;
++        }
++
++        if (op == OP_FIELD) {
++            field = std::move(next);
++            enable();
++        } else if (field) {
++            field->surrounding = std::move(next.surrounding);
++            if (entered) {
++                send_surrounding(field->surrounding);
++                commit();
++            }
++        }
++    }
++
++    /* Runs on the Wayland thread, which must not wait for Android. */
++    void send_edit() {
++        Edit edit;
++        std::swap(edit, pending);
++        if (client == -1 || !field)
++            return;
++        std::string body(1, static_cast<char>(OP_EDIT));
++        put_u32(body, edit.before);
++        put_u32(body, edit.after);
++        put_string(body, edit.commit);
++        put_string(body, edit.preedit);
++        std::string frame;
++        put_string(frame, body);
++        const ssize_t n = TEMP_FAILURE_RETRY(
++                send(client, frame.data(), frame.size(), MSG_DONTWAIT | MSG_NOSIGNAL));
++        if (n != static_cast<ssize_t>(frame.size())) {
++            ALOGE("text input: the input method does not read, dropping it");
++            shutdown(client, SHUT_RDWR);
++        }
++    }
++
++    /* Until the client is gone or the next one takes its place. */
++    void serve(int fd) {
++        uint32_t size;
++        std::string frame;
++        while (read_all(fd, &size, sizeof(size)) && size > 0 && size <= MAX_FRAME) {
++            frame.resize(size);
++            if (!read_all(fd, frame.data(), size))
++                break;
++            handle(frame);
++        }
++        std::scoped_lock lock(mutex);
++        end_field();
++        client = -1;
++        close(fd);
++    }
++
++    void replace_client(std::thread &reader, int fd) {
++        if (reader.joinable()) {
++            {
++                std::scoped_lock lock(mutex);
++                if (client != -1)
++                    shutdown(client, SHUT_RDWR);
++            }
++            reader.join();
++        }
++        {
++            std::scoped_lock lock(mutex);
++            client = fd;
++        }
++        reader = std::thread([this, fd] { serve(fd); });
++    }
++
++    void listen_forever() {
++        const int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++        struct sockaddr_un address {};
++        address.sun_family = AF_UNIX;
++        memcpy(address.sun_path + 1, SOCKET_NAME, strlen(SOCKET_NAME));
++        const socklen_t length = offsetof(struct sockaddr_un, sun_path) + 1 + strlen(SOCKET_NAME);
++        if (server == -1 || bind(server, reinterpret_cast<struct sockaddr *>(&address), length) ||
++            listen(server, 1)) {
++            ALOGE("text input: cannot listen: %s", strerror(errno));
++            if (server != -1)
++                close(server);
++            return;
++        }
++        std::thread reader;
++        while (true) {
++            const int fd = TEMP_FAILURE_RETRY(accept4(server, nullptr, nullptr, SOCK_CLOEXEC));
++            if (fd == -1) {
++                ALOGE("text input: accept: %s", strerror(errno));
++                sleep(1);
++                continue;
++            }
++            /* What is typed passes here, passwords included. */
++            struct ucred peer {};
++            socklen_t size = sizeof(peer);
++            if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) ||
++                (peer.uid != UID_SYSTEM && peer.uid != UID_ROOT)) {
++                ALOGE("text input: refused uid %d", peer.uid);
++                close(fd);
++                continue;
++            }
++            replace_client(reader, fd);
++        }
++    }
++};
++
++void handle_enter(void *data, struct zwp_text_input_v3 *, struct wl_surface *) {
++    auto *self = static_cast<TextInput *>(data);
++    std::scoped_lock lock(self->mutex);
++    self->entered = true;
++    self->enable();
++}
++
++void handle_leave(void *data, struct zwp_text_input_v3 *, struct wl_surface *) {
++    auto *self = static_cast<TextInput *>(data);
++    std::scoped_lock lock(self->mutex);
++    self->entered = false;
++    self->pending = {};
++}
++
++void handle_preedit(void *data, struct zwp_text_input_v3 *, const char *text, int32_t, int32_t) {
++    auto *self = static_cast<TextInput *>(data);
++    std::scoped_lock lock(self->mutex);
++    self->pending.preedit = text ? text : "";
++}
++
++void handle_commit(void *data, struct zwp_text_input_v3 *, const char *text) {
++    auto *self = static_cast<TextInput *>(data);
++    std::scoped_lock lock(self->mutex);
++    self->pending.commit = text ? text : "";
++}
++
++void handle_delete(void *data, struct zwp_text_input_v3 *, uint32_t before, uint32_t after) {
++    auto *self = static_cast<TextInput *>(data);
++    std::scoped_lock lock(self->mutex);
++    self->pending.before = before;
++    self->pending.after = after;
++}
++
++void handle_done(void *data, struct zwp_text_input_v3 *, uint32_t) {
++    auto *self = static_cast<TextInput *>(data);
++    std::scoped_lock lock(self->mutex);
++    self->send_edit();
++}
++
++const struct zwp_text_input_v3_listener text_input_listener = {
++    .enter = handle_enter,
++    .leave = handle_leave,
++    .preedit_string = handle_preedit,
++    .commit_string = handle_commit,
++    .delete_surrounding_text = handle_delete,
++    .done = handle_done,
++};
++
++}  // namespace
++
++void start_text_input(struct wl_display *display, struct wl_seat *seat,
++                      struct zwp_text_input_manager_v3 *manager) {
++    /* Lives as long as the process: its thread does. */
++    auto *self = new TextInput();
++    self->display = display;
++    self->input = zwp_text_input_manager_v3_get_text_input(manager, seat);
++    zwp_text_input_v3_add_listener(self->input, &text_input_listener, self);
++    std::thread([self] { self->listen_forever(); }).detach();
++}
+diff --git a/hwcomposer/TextInput.h b/hwcomposer/TextInput.h
+new file mode 100644
+index 0000000..95c05b2
+--- /dev/null
++++ b/hwcomposer/TextInput.h
+@@ -0,0 +1,29 @@
++/*
++ * Copyright (C) 2026 The Waydroid Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++struct wl_display;
++struct wl_seat;
++struct zwp_text_input_manager_v3;
++
++/* Reports Android's text fields to the compositor as text-input-v3.
++ *
++ * Android tells only its input method about a field. Waydroid's input method
++ * passes that on over the abstract socket "waydroid.text_input", and applies
++ * the edits that come back. */
++void start_text_input(struct wl_display *display, struct wl_seat *seat,
++                      struct zwp_text_input_manager_v3 *manager);
+diff --git a/hwcomposer/wayland-hwc.cpp b/hwcomposer/wayland-hwc.cpp
+index c75d93c..e02e150 100644
+--- a/hwcomposer/wayland-hwc.cpp
++++ b/hwcomposer/wayland-hwc.cpp
+@@ -67,6 +67,7 @@
+ #include <cinttypes>
+ 
+ #include "gralloc_handler.h"
++#include "TextInput.h"
+ 
+ #include <wayland-client.h>
+ #include <wayland-android-client-protocol.h>
+@@ -79,6 +80,7 @@
+ #include "relative-pointer-unstable-v1-client-protocol.h"
+ #include "idle-inhibit-unstable-v1-client-protocol.h"
+ #include "fractional-scale-v1-client-protocol.h"
++#include "text-input-unstable-v3-client-protocol.h"
+ 
+ using ::android::hardware::hidl_string;
+ 
+@@ -1969,6 +1971,9 @@ registry_handle_global(void *data, struct wl_registry *registry,
+                 &wl_data_device_manager_interface, std::min(version,  3U));
+         if (d->data_device_manager && d->seat)
+             d->data_device = wl_data_device_manager_get_data_device(d->data_device_manager, d->seat);
++    } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0) {
++        d->text_input_manager = (struct zwp_text_input_manager_v3 *)wl_registry_bind(registry, id,
++                &zwp_text_input_manager_v3_interface, 1);
+     } else if (strcmp(interface, "gtk_shell1") == 0) {
+         if (version < 6)
+             d->supports_cursor_viewport = false;
+@@ -2124,6 +2129,8 @@ create_display(const char *gralloc)
+     wl_registry_add_listener(display->registry,
+                  &registry_listener, display);
+     wl_display_roundtrip(display->display);
++    if (display->text_input_manager && display->seat)
++        start_text_input(display->display, display->seat, display->text_input_manager);
+ 
+     if (pthread_create(&display->wayland_thread, nullptr, hwc_wayland_thread, display->display) != 0) {
+         ALOGE("Couldn't create wayland thread");
+diff --git a/hwcomposer/wayland-hwc.h b/hwcomposer/wayland-hwc.h
+index 82ebbd5..2897c6d 100644
+--- a/hwcomposer/wayland-hwc.h
++++ b/hwcomposer/wayland-hwc.h
+@@ -327,6 +327,7 @@ struct display {
+     struct wp_fractional_scale_manager_v1 *fractional_scale_manager;
+     struct wl_data_device_manager *data_device_manager;
+     struct wl_data_device *data_device;
++    struct zwp_text_input_manager_v3 *text_input_manager;
+ 
+     int system_version;
+     GrallocType gtype;

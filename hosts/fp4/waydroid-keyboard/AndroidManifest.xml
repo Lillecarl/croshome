@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system uid: hwcomposer serves only it, so no other app can receive
+     what is typed. It needs the platform signature. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.croshome.keyboard"
+    android:versionCode="1"
+    android:sharedUserId="android.uid.system">
+
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+    <application
+        android:label="Host keyboard"
+        android:directBootAware="true">
+        <service
+            android:name=".HostKeyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+        <receiver
+            android:name=".MakeDefault"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
