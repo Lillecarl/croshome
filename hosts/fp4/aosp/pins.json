@@ -95,6 +95,12 @@
    "rev": "62fa09ed43a813d8ff8e89d08a5ecf91dfba2a0a",
    "url": "https://android.googlesource.com/platform/external/boringssl"
   },
+  "external/expat": {
+   "hash": "sha256-mPAzhXosdIEItdpN2dX4fW/2BieCf0TFJuM+CpSJiQw=",
+   "links": [],
+   "rev": "e0834bf839d668bd39ae4fa94015e270ef1bd1b4",
+   "url": "https://android.googlesource.com/platform/external/expat"
+  },
   "external/fmtlib": {
    "hash": "sha256-ywXb9v5r9YDm18GWE70I4822aPnMV0vwxC+biwtD9go=",
    "links": [],
@@ -155,11 +161,29 @@
    "rev": "de97ddab5189d4963022523adc900dc5a1af9f76",
    "url": "https://android.googlesource.com/platform/external/libexif"
   },
+  "external/libffi": {
+   "hash": "sha256-ndxY7kw0o1HTEAAEm/1RGhsr5mEciO1cWmbGI979zGY=",
+   "links": [],
+   "rev": "a8011b453bea48ac68b8c37545b4f04aaf6a9ffc",
+   "url": "https://android.googlesource.com/platform/external/libffi"
+  },
   "external/libjpeg-turbo": {
    "hash": "sha256-VCOvNKoi2VtDGU/o8FliEGfjtBdAwts9wSfpEzjTZQ4=",
    "links": [],
    "rev": "97a06ea3763b647a8b69c3fa43516eb910258f76",
    "url": "https://github.com/LineageOS/android_external_libjpeg-turbo"
+  },
+  "external/libxkbcommon": {
+   "hash": "sha256-43UZ0opTyWvZxf2BuP2d88g2stCV8gI0el93ZCTTlFg=",
+   "links": [],
+   "rev": "1edee3451aba6b841f02b8074a10c4c98121a02a",
+   "url": "https://android.googlesource.com/platform/external/libxkbcommon"
+  },
+  "external/libxml2": {
+   "hash": "sha256-RS6jHkoDh5aFx4EuaV654ibAjGSYKvwOPwohUSnAczg=",
+   "links": [],
+   "rev": "a7f9e5a91482a611cb702301f7f1c9ca5e90867c",
+   "url": "https://android.googlesource.com/platform/external/libxml2"
   },
   "external/libyuv": {
    "hash": "sha256-aT5uIiruYDhz17dQgqt3DADWAwJ+T73KgU8JaCVaUqA=",
@@ -208,6 +232,18 @@
    "links": [],
    "rev": "85ff19dd086929bb58abe444c4dfe2f473494ecd",
    "url": "https://android.googlesource.com/platform/external/tinyxml2"
+  },
+  "external/wayland": {
+   "hash": "sha256-Kf9PTcXuLhG3DnNoAHWJmbwOvnKk1Ix6iu0oj3AQny4=",
+   "links": [],
+   "rev": "21f44c8186caa56b3e01a99554f22ab1aa74094d",
+   "url": "https://android.googlesource.com/platform/external/wayland"
+  },
+  "external/wayland-protocols": {
+   "hash": "sha256-keoNqsMgRuNtTS1rRnN+jYBlGcXfSa6a3o7RVeL5Pic=",
+   "links": [],
+   "rev": "3a0e5d628e797f39e56bebc5554de8fac61f4311",
+   "url": "https://android.googlesource.com/platform/external/wayland-protocols"
   },
   "external/zlib": {
    "hash": "sha256-iFY3jYYQ2FDkJMDLrJ/hUe6R5n6Yeyaq/u4cpUOz1dQ=",

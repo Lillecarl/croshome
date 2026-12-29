@@ -1,0 +1,14 @@
+// LineageOS's libEGL and libui take these from vendor/lineage, which adds
+// flags to them for boards that ask. Waydroid's do not.
+cc_defaults {
+    name: "egl_display_array_defaults",
+}
+
+cc_defaults {
+    name: "gralloc_10_usage_bits_defaults",
+    cppflags: ["-DADDNL_GRALLOC_10_USAGE_BITS=0"],
+}
+
+cc_defaults {
+    name: "nvidia_enhancements_defaults",
+}

@@ -118,7 +118,7 @@ in
   inherit sources;
 
   /**
-    Build single vendor modules of Android 13 for arm64 with AOSP's own Soong.
+    Build single vendor modules of Android 13 with AOSP's own Soong.
 
     Every project is bound read-only into the tree, so a patched project costs
     a build and copies no sources. Builds on x86_64-linux only: Soong 13
@@ -138,6 +138,9 @@ in
     `replace`
     : Sources by project path: a patched AOSP project, or one AOSP does not have
 
+    `arch`
+    : "arm64" or "x86_64"
+
     Other attributes go to `mkDerivation`.
 
     # Type
@@ -152,6 +155,7 @@ in
       installed,
       projects ? [ ],
       replace ? { },
+      arch ? "arm64",
       ...
     }@args:
     let
@@ -176,6 +180,7 @@ in
         "installed"
         "projects"
         "replace"
+        "arch"
       ]
       // {
         dontUnpack = true;
@@ -203,7 +208,7 @@ in
             ln -s --relative ${link.target} ${link.name}
           '') links}
           ${env}/bin/aosp13-env -c '
-            . build/envsetup.sh && lunch nix_vendor_arm64-userdebug \
+            . build/envsetup.sh && lunch nix_vendor_${arch}-userdebug \
               && m -j"$NIX_BUILD_CORES" ${lib.concatStringsSep " " modules}
           '
           runHook postBuild
@@ -212,7 +217,7 @@ in
         installPhase = ''
           runHook preInstall
           mkdir $out
-          cd out/target/product/generic_arm64/vendor
+          cd out/target/product/generic_${arch}/vendor
           cp --parents ${lib.escapeShellArgs installed} $out/
           runHook postInstall
         '';
