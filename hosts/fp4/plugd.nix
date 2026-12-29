@@ -41,6 +41,8 @@
       skin_zone = "chg-skin-thermal";
       ceiling_uv = 4350000;
       hot_ceiling_uv = 4100000;
+      # The charger itself stops at the ceiling, even with plugd down.
+      float_voltage_uv = 4350000;
       pps = true;
       # Fairphone's own sink caps stop at 1.5 A for 9 V (lagoon-fp4.dtsi).
       pps_current_ua = 1500000;

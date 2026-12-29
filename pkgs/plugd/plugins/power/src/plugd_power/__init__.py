@@ -218,6 +218,11 @@ class Power(Plugin):
         ceiling_uv: int = 0
         hot_ceiling_uv: int = 0
         ceiling_hysteresis_uv: int = 100000
+        #: The charger's float voltage in µV (``constant_charge_voltage``): the
+        #: charger itself ends a charge there, with or without plugd. The driver
+        #: sets the battery's design voltage at boot; plugd writes this one back.
+        #: It stays after plugd stops. 0 leaves the driver's.
+        float_voltage_uv: int = 0
         #: Charge through a PPS contract, stepped by the battery current, when the source offers one.
         pps: bool = False
         #: The tcpm supply; empty picks the first named ``tcpm-source-psy-*``.
@@ -279,6 +284,7 @@ class Power(Plugin):
         self._limit_holds = False
         #: The charge current plugd lowered from the cool one, to restore on stop.
         self._lowered: anyio.Path | None = None
+        self._float_voltage_failed = False
         self._skin: anyio.Path | None = None
         self._pps_supply: anyio.Path | None = None
         # The sampler, uevents and D-Bus calls all refresh; interleaved, one
@@ -334,6 +340,8 @@ class Power(Plugin):
         battery = pick(supplies, self._config.battery, BATTERY_TYPES)
         if charger is not None and self._config.heat_guard:
             await self._guard_heat(battery, self._root / charger.name / "constant_charge_current")
+        if charger is not None and self._config.float_voltage_uv:
+            await self._hold_float_voltage(self._root / charger.name / "constant_charge_voltage")
         if self.power_bank:
             refusal = self._power_bank_refusal() or await self._partner_left()
             if refusal:
@@ -397,6 +405,20 @@ class Power(Plugin):
             return int((await self._skin.read_text()).strip()) // 100
         except OSError, ValueError:
             return None
+
+    async def _hold_float_voltage(self, control: anyio.Path) -> None:
+        wanted = self._config.float_voltage_uv
+        try:
+            if int((await control.read_text()).strip()) == wanted:
+                return
+            await control.write_text(str(wanted))
+        except (OSError, ValueError) as error:
+            if not self._float_voltage_failed:
+                self.ctx.log.warning("float voltage %s µV not set: %s", wanted, error)
+            self._float_voltage_failed = True
+            return
+        self._float_voltage_failed = False
+        self.ctx.log.info("float voltage set to %s µV", wanted)
 
     async def _guard_heat(self, battery: Supply | None, control: anyio.Path) -> None:
         config = self._config

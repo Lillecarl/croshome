@@ -80,6 +80,32 @@ def guarded_tree(tmp_path: Path) -> Path:
     return sysfs
 
 
+async def test_the_float_voltage_is_lowered_and_held_after_the_driver_resets_it(
+    bus_address: str, tmp_path: Path
+) -> None:
+    sysfs = guarded_tree(tmp_path)
+    float_voltage = sysfs / CHARGER / "constant_charge_voltage"
+    float_voltage.write_text("4400000\n")
+    _send, receive = anyio.create_memory_object_stream[Uevent](4)
+    settings = {
+        "sysfs": str(sysfs),
+        "backlight": str(tmp_path / "none"),
+        "interval": 3600.0,
+        "float_voltage_uv": 4_350_000,
+    }
+    async with daemon(bus_address, tmp_path / "state", [Spec("power", power_plugin(receive), settings)]) as (
+        _sup,
+        client,
+    ):
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert float_voltage.read_text() == "4350000"
+        float_voltage.write_text("4400000\n")
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert float_voltage.read_text() == "4350000"
+    # The lower float voltage outlives plugd: it backs up the charge limit.
+    assert float_voltage.read_text() == "4350000"
+
+
 async def until(check: Callable[[], bool]) -> None:
     with anyio.fail_after(5):
         while not check():  # noqa: ASYNC110
