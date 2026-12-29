@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from guard import counts, touched
+from fp4tools.guard import counts, touched
 
 # The shape of fp4's /proc/interrupts: per-CPU counts, the chip, its IRQ, the trigger and the name.
 BEFORE = """\

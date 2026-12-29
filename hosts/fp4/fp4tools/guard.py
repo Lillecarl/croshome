@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 import anyio
 
 if TYPE_CHECKING:
-    from link import Phone
+    from .link import Phone
 
 #: IRQ name in /proc/interrupts -> what a person pressed. Volume up is
 #: ``gpio-keys`` in evdev but ``volume_up`` here.
@@ -24,7 +24,7 @@ PHYSICAL: Final = {
     "volume_up": "volume up",
 }
 WINDOW_SECONDS: Final = 2.0
-#: phone.py's exit code when it steps aside, so a caller waits instead of retrying.
+#: The exit code when the tool steps aside, so a caller waits instead of retrying.
 IN_USE_EXIT: Final = 3
 
 
