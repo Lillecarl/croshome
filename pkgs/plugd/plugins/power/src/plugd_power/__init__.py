@@ -284,6 +284,9 @@ class Power(Plugin):
         # The sampler, uevents and D-Bus calls all refresh; interleaved, one
         # refresh's write to charge_behaviour can land after a newer one's.
         self._refreshing = anyio.Lock()
+        #: run() loaded the state an earlier plugd kept. The interface is on the
+        #: bus before that, and a refresh ahead of it lost the limit's hold.
+        self._loaded = anyio.Event()
         #: A write since the last refresh cycled the port's contract, so a
         #: charger drop that refresh sees is plugd's own (croshome#49).
         self._port_written = False
@@ -306,6 +309,7 @@ class Power(Plugin):
         return listen("power_supply")
 
     async def refresh(self) -> list[Supply]:
+        await self._loaded.wait()
         async with self._refreshing:
             if self._stopped:
                 return await read_all(self._root)
@@ -668,6 +672,7 @@ class Power(Plugin):
                 self._profile = await load_profile(self._config.battery_profile)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 self.ctx.log.warning("battery profile %s unusable, using the gauge: %s", self._config.battery_profile, error)
+        self._loaded.set()
         async with anyio.create_task_group() as tg:
             tg.start_soon(self._watch)
             if self._config.replug_port:
