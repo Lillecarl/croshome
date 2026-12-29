@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plugd-wireguard"
+version = "0.1.0"
+description = "plugd plugin: WireGuard tunnel state for the phone shell, and a switch"
+requires-python = ">=3.14"
+dependencies = ["plugd"]
+
+[project.entry-points."plugd.plugins"]
+wireguard = "plugd_wireguard:WireGuard"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+anyio_mode = "auto"
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plugd_wireguard"]

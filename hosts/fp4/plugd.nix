@@ -2,7 +2,8 @@
 # from Android in Waydroid on Acquire (pkgs/plugd/plugins/nfc), and the
 # battery log in /var/lib/plugd/plugd.sqlite (pkgs/plugd/plugins/power),
 # ID cards and passports read through that reader (pkgs/plugd/plugins/emrtd),
-# and every vibration's strength (pkgs/plugd/plugins/haptics).
+# every vibration's strength (pkgs/plugd/plugins/haptics), and the
+# WireGuard tunnels for the shell's panel (pkgs/plugd/plugins/wireguard).
 {
   config,
   lib,
@@ -19,10 +20,15 @@
       ps.power
       ps.emrtd
       ps.haptics
+      ps.wireguard
     ];
     # Info lines: the charger's PPS steps, heat levels and replugs.
     verbose = 1;
     settings.nfc.waydroid = lib.getExe' config.virtualisation.waydroid.package "waydroid";
+    settings.wireguard = {
+      wg = lib.getExe' pkgs.wireguard-tools "wg";
+      ip = lib.getExe' pkgs.iproute2 "ip";
+    };
     # The battery rests at 80 % on the charger (croshome#29).
     settings.power = {
       charge_limit = 80;
