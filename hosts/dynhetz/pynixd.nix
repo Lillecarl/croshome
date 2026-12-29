@@ -154,11 +154,17 @@ in
     #   /run/current-system/specialisation/nix-daemon/bin/switch-to-configuration test
     # `test` keeps the boot entry, so a reboot returns to pynixd.
     fallback = true;
-    # With Nix's evaluator in it, for `route_plugin` below.
+    # With Nix's evaluator in it, for `rules` below.
     package = (import inputs.nixidae { inherit pkgs; }).pynixd.packages.pynixd-nel;
     settings = {
       log_level = "INFO";
       plugins = [ "/etc/pynixd/filter.py" ];
+      # Which single builds go to a pool, for every trusted client: pynixd docs/guides/build-routes.md. A client can send
+      # a rule of its own (`--option pynixd-rule`), or leave this one out (`--option pynixd-host-rules false`).
+      rules = {
+        plugin.factory = "pynixd_nel:Nel";
+        files = [ ./chromium-pool.nix ];
+      };
       # Each build's life as spans in SG1's VictoriaTraces (nixidae/nixidae#1570).
       # Read them with the Jaeger API: /select/jaeger/api/traces?service=pynixd-dynhetz,
       # with `start` and `end` in microseconds.
@@ -394,9 +400,6 @@ in
       # take general load.
       provisioning = {
         provider = "ec2";
-        # A trusted client names the pool of single derivations with a function in Nix, `--option pynixd-route`:
-        # pynixd docs/guides/build-routes.md.
-        route_plugin.factory = "pynixd_nel:open_rules";
         acceptor_host = "dynhetz.ch.se.eu.org";
         acceptor_port = 2235;
         ec2 = {
