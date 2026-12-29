@@ -3,11 +3,11 @@
 Build from the croshome root: `nix build --file . fp4.outputs.default`.
 The `fp4` entry in `../../default.nix` fixes the device and system.
 
-Domicile's engine needs a builder with pynixd's impure cache, and only
-Chromium builds may rent the aws-arm-big machine. `chromium-pool.nix` routes
-those builds, and only those, to it:
+Domicile's engine needs a builder with pynixd's impure cache, and only its
+builds may rent the aws-arm-big machine. dynhetz's pynixd routes them there by
+itself (`../dynhetz/chromium-pool.nix`), so a plain build is enough:
 
-    pynix build --option pynixd-route "$(cat hosts/fp4/chromium-pool.nix)" --file . --attr fp4.outputs.default
+    pynix build --file . --attr fp4.outputs.default
 
 Add `--dry-run` first: it says how many builds go to the pool. Do not pass
 `--option builders pynixd-pool://aws-arm-big`, which sends every build there.

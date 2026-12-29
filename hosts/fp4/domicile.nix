@@ -5,7 +5,7 @@
 # mobile/greeter/dist/greeter.js as ./domicile-greeter.js.
 #
 # Built natively on aarch64-linux (the fork's nix/native.nix), every
-# derivation in the sandbox. ./chromium-pool.nix sends the engine, and only
+# derivation in the sandbox. ../dynhetz/chromium-pool.nix sends the engine, and only
 # it, to the aws-arm-big pool; the engine keeps its build tree in pynixd's
 # impure cache between builds.
 #
