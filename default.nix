@@ -209,7 +209,12 @@ rec {
       pkgs = pkgsFor system;
     };
 
-  fp4-minigbm = import ./hosts/fp4/minigbm { inherit pkgs; };
+  # x86_64-linux only, as AOSP 13's build tools are.
+  fp4-aosp = pkgs.callPackage ./hosts/fp4/aosp { };
+  fp4-minigbm = import ./hosts/fp4/minigbm {
+    inherit pkgs;
+    aosp = fp4-aosp;
+  };
 
   # Guests on nixidae's own nixpkgs, not this configuration's: vivarium's
   # guest modules set boot.initrd.systemd.enable, which this nixpkgs rejects.

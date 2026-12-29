@@ -2,10 +2,9 @@
   Waydroid's minigbm gralloc for the FP4, with waydroid/android_external_minigbm#4 applied: Android's camera
   preview is YV12, and the stock gralloc gives EGL one of its three planes, so SurfaceFlinger draws it black.
 
-  `vendor` holds the built files, laid out as under the phone's /vendor. It builds on x86_64-linux only:
-  AOSP 13 ships its compiler, go and java for no other Linux.
+  `vendor` holds the built files, laid out as under the phone's /vendor.
 */
-{ pkgs }:
+{ pkgs, aosp }:
 let
   inherit (pkgs) fetchFromGitHub fetchurl runCommand;
 
@@ -74,8 +73,38 @@ in
 {
   inherit libdrm libgbm minigbm;
 
-  vendor = pkgs.callPackage ./vendor.nix {
-    inherit libdrm libgbm minigbm;
-    product = ./build/product;
+  vendor = aosp.buildModules {
+    pname = "waydroid-minigbm-vendor";
+    version = "0-unstable-2026-12-17";
+
+    modules = [
+      "libminigbm_gralloc_gbm_mesa"
+      "android.hardware.graphics.allocator@4.0-service.minigbm_gbm_mesa"
+      "android.hardware.graphics.mapper@4.0-impl.minigbm_gbm_mesa"
+      "gralloc.minigbm_gbm_mesa"
+      "libgbm_mesa_wrapper"
+    ];
+    installed = [
+      "bin/hw/android.hardware.graphics.allocator@4.0-service.minigbm_gbm_mesa"
+      "etc/init/android.hardware.graphics.allocator@4.0-service.minigbm_gbm_mesa.rc"
+    ]
+    ++
+      pkgs.lib.concatMap
+        (lib: [
+          "${lib}/libgbm_mesa_wrapper.so"
+          "${lib}/libminigbm_gralloc_gbm_mesa.so"
+          "${lib}/hw/android.hardware.graphics.mapper@4.0-impl.minigbm_gbm_mesa.so"
+          "${lib}/hw/gralloc.minigbm_gbm_mesa.so"
+        ])
+        [
+          "lib"
+          "lib64"
+        ];
+
+    replace = {
+      "external/libdrm" = libdrm;
+      "external/minigbm" = minigbm;
+      "prebuilts/waydroid-gbm" = libgbm;
+    };
   };
 }
