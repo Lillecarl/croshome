@@ -33,5 +33,6 @@ buildPythonPackage {
   meta = {
     description = "plugd plugin: CPU time per binary, CPU and SoC sleep residency, on the power timer";
     inherit (plugd.meta) license platforms;
+    mainProgram = "plugd-energy-report";
   };
 }
