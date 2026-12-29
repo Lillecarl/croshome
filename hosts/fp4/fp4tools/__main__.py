@@ -89,6 +89,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("key", choices=KEYS)
     p.add_argument("name", nargs="?")
     p.add_argument("--hold", type=float, default=0.1)
+    p.add_argument("--times", type=int, default=1)
+    p.add_argument("--gap", type=float, default=0.1)
     p = sub.add_parser(Command.CHORD, help="two hardware keys held together")
     p.add_argument("first", choices=KEYS)
     p.add_argument("second", choices=KEYS)
@@ -176,7 +178,7 @@ async def run(phone: Phone, cmd: Command, args: argparse.Namespace) -> int:
             )
             await after(phone, args.name)
         case Command.KEY:
-            await key(phone, args.key, args.hold)
+            await key(phone, args.key, args.hold, args.times, args.gap)
             await after(phone, args.name)
         case Command.CHORD:
             await chord(phone, args.first, args.second, args.gap, args.hold)

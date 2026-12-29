@@ -104,11 +104,17 @@ def key_event(code: int, down: bool) -> bytes:
     return event(EV_KEY, code, 1 if down else 0) + event(EV_SYN, 0, 0)
 
 
-async def key(phone: Phone, name: str, hold: float = 0.1) -> None:
+async def key(
+    phone: Phone, name: str, hold: float = 0.1, times: int = 1, gap: float = 0.1
+) -> None:
+    """``times`` presses, ``gap`` seconds apart, as a double press of Power: one command, so the gap is the one asked for."""
     device, code = KEYS[name]
-    await play(
-        phone, [key_event(code, True), key_event(code, False)], [hold, 0], device
-    )
+    chunks: list[bytes] = []
+    delays: list[float] = []
+    for _ in range(times):
+        chunks += [key_event(code, True), key_event(code, False)]
+        delays += [hold, gap]
+    await play(phone, chunks, [*delays[:-1], 0], device)
 
 
 async def chord(
