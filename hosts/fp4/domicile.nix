@@ -72,8 +72,8 @@ let
     # The phone's own apps have their permissions with no prompt. NFC
     # photographs an ID card's front for its CAN.
     allow = [
-      "${originOf "camera" apps.camera} camera microphone"
-      "${originOf "nfc" apps.nfc} camera"
+      "${originOf "camera"} camera microphone"
+      "${originOf "nfc"} camera"
     ];
     # Logout, Reboot and Shutdown end the session from one stray tap in the
     # drawer; the power key's menu has them. Android's dialer and messages
@@ -119,13 +119,17 @@ let
   ];
 
   /**
-    An app module's origin: domicile names it after the SHA-256 of the app's
-    root directory (`components/domicile/browser/app_roots.h`), so it moves
-    with every rebuild of the app.
+    The origin of the app module named `name`: domicile names it after the
+    SHA-256 of the app's root, here the link `domicile open --app --name`
+    keeps in the state directory (docs/architecture/APP-MODULES.md#origin),
+    so a rebuild keeps it. The desk's state home is the default one.
   */
   originOf =
-    name: drv:
-    "domicile://app-" + builtins.substring 0 32 (builtins.hashString "sha256" "${drv}/share/domicile-${name}");
+    name:
+    "domicile://app-"
+    + builtins.substring 0 32 (
+      builtins.hashString "sha256" "${config.users.users.lillecarl.home}/.local/state/domicile/app-roots/${name}"
+    );
 
   # The desktop's Bitwarden and Ghostery, from their release zips (see
   # ../../home/linux/domicile/extensions.nix). Loaded from writable copies:
@@ -158,7 +162,7 @@ let
       Type=Application
       Name=${label}
       Icon=${icon}
-      Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app $out/share/domicile-${name}/${name}.js
+      Exec=${lib.getExe' config.programs.domicile.package "domicile"} open --app --name ${name} $out/share/domicile-${name}/${name}.js
       EOF
     '';
 
