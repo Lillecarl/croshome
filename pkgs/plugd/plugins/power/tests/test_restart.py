@@ -88,3 +88,28 @@ async def test_above_the_limit_a_left_inhibit_stays(bus_address: str, tmp_path: 
     ):
         await call(client, *POWER, INTERFACE, "Supplies")
         assert active(f"[{control.read_text().strip()}]") is Behaviour.INHIBIT_CHARGE
+
+
+async def test_a_battery_the_limit_rests_still_rests_after_a_restart_inside_the_band(
+    bus_address: str, tmp_path: Path
+) -> None:
+    sysfs, control = tree(tmp_path, CHARGING)
+    write_tree(sysfs, {"qcom_qg": {"capacity": "81"}})
+    limited = {"charge_limit": 80.0, "charge_resume": 75.0}
+    async with daemon(bus_address, tmp_path / "state", [spec(tmp_path, sysfs, **limited)]) as (_sup, _client):
+        await until(lambda: control.read_text() == "inhibit-charge")
+    # A clean stop charges again; resting settles inside the band.
+    assert control.read_text() == "auto"
+    control.write_text(CHARGING)
+    write_tree(sysfs, {"qcom_qg": {"capacity": "78"}})
+    async with daemon(bus_address, tmp_path / "state", [spec(tmp_path, sysfs, **limited)]) as (_sup, _client):
+        await until(lambda: control.read_text() == "inhibit-charge")
+
+
+async def test_inside_the_band_with_no_hold_kept_the_battery_charges(bus_address: str, tmp_path: Path) -> None:
+    sysfs, control = tree(tmp_path, CHARGING)
+    write_tree(sysfs, {"qcom_qg": {"capacity": "78"}})
+    limited = {"charge_limit": 80.0, "charge_resume": 75.0}
+    async with daemon(bus_address, tmp_path / "state", [spec(tmp_path, sysfs, **limited)]) as (_sup, client):
+        await call(client, *POWER, INTERFACE, "Supplies")
+        assert control.read_text() == CHARGING

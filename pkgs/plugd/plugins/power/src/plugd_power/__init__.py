@@ -45,6 +45,10 @@ COLD: Final = 2
 
 # The running discharge, so a restart goes on with it (croshome#43).
 DISCHARGE_TABLE: Final = "CREATE TABLE IF NOT EXISTS power_discharge (floor_uv INTEGER NOT NULL)"
+# Whether the charge limit rests the battery: inside its band the limit keeps
+# what it finds, and a restart finds auto (fp4 2026-12-29 02:18: resting at
+# 79.4 %, restarted, charged to 82.1 %).
+LIMIT_TABLE: Final = "CREATE TABLE IF NOT EXISTS power_limit (holds INTEGER NOT NULL)"
 SCHEMA: Final = (
     """CREATE TABLE IF NOT EXISTS power_sample (
         boot_id TEXT NOT NULL, boottime_ns INTEGER NOT NULL, wall_ns INTEGER NOT NULL,
@@ -55,6 +59,7 @@ SCHEMA: Final = (
         boot_id TEXT NOT NULL, boottime_ns INTEGER NOT NULL, wall_ns INTEGER NOT NULL,
         supply TEXT NOT NULL, action TEXT NOT NULL, properties TEXT NOT NULL)""",
     DISCHARGE_TABLE,
+    LIMIT_TABLE,
     charged.TABLE,
 )
 INSERT_SAMPLE: Final = "INSERT INTO power_sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
@@ -532,6 +537,7 @@ class Power(Plugin):
                 self.ctx.log.warning("charge control off: %s cannot be read", control)
             return
         freed = False
+        config = self._config
         if not self._reconciled:
             self._reconciled = True
             # Start from auto, as a clean stop leaves it; the holds below set
@@ -541,7 +547,15 @@ class Power(Plugin):
                 await self._write(control, Behaviour.AUTO)
                 current = Behaviour.AUTO
                 freed = True
-        config = self._config
+            inhibit = Behaviour.INHIBIT_CHARGE
+            if (
+                self._limit_holds
+                and decide(reading.percentage, config.charge_limit, config.charge_resume, inhibit) is None
+            ):
+                self.ctx.log.info("charge limit: still resting at %s %% after a restart", reading.percentage)
+                await self._write(control, inhibit)
+                current = inhibit
+                freed = False
         hot = self._heat >= HOT and config.hot_ceiling_uv > 0
         ceiling = ceiling_step(
             voltage,
@@ -590,13 +604,18 @@ class Power(Plugin):
         if wanted is not None:
             await self._write(control, wanted)
             self.ctx.log.info("charge limit: %s at %s %%", wanted, reading.percentage)
-            self._limit_holds = wanted is Behaviour.INHIBIT_CHARGE
+            self._keep_limit(wanted is Behaviour.INHIBIT_CHARGE)
             released = wanted is Behaviour.AUTO
         # A power bank cuts its output while anything holds charging off, as
         # the phone then draws almost nothing (FP4, 2026-12-28): a ceiling, the
         # cold guard, a discharge or the limit.
         if (released or (freed and (wanted or current) is Behaviour.AUTO)) and not self.power_bank:
             await self._replug_now()
+
+    def _keep_limit(self, holds: bool) -> None:
+        self._limit_holds = holds
+        self.ctx.store.write("DELETE FROM power_limit")
+        self.ctx.store.write("INSERT INTO power_limit VALUES (?)", (int(holds),))
 
     async def _hand_back(self, control: anyio.Path) -> Behaviour:
         """End another hold: rest if the limit holds charging off, else charge.
@@ -642,6 +661,8 @@ class Power(Plugin):
             self.ctx.log.info("discharge to %s µV goes on after a restart", floor)
             self._interface.emit_properties_changed({"DischargeFloor": floor / 1e6})
         self._charged = charged.stored(await self.ctx.store.query(charged.SELECT))
+        rows = await self.ctx.store.query("SELECT holds FROM power_limit")
+        self._limit_holds = self._config.charge_limit > 0 and bool(rows and rows[0][0])
         if self._config.battery_profile:
             try:
                 self._profile = await load_profile(self._config.battery_profile)
