@@ -103,6 +103,7 @@ in
             ./patches/waydroid-hide-the-host-boot-mode.patch
             ./patches/waydroid-leave-video-permissions-to-udev.patch
             ./patches/waydroid-bind-the-nci-raw-devices.patch
+            ./patches/waydroid-wait-for-boot-before-launch.patch
           ];
         });
         # From nixpkgs after this pin (pkgs/by-name).

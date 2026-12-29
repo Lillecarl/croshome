@@ -1,0 +1,40 @@
+From: Waydroid on a phone that starts Android on demand
+Subject: app: wait for Android's boot before launching into a running session
+
+With the session already up but Android still booting, `waydroid app
+launch` sent the launch as soon as the platform service answered, and
+Android dropped it: measured on a cold start, the launch returned 11 s
+before "Android with user 0 is ready", and no window opened. It now
+waits for sys.boot_completed, which turns 1 within 2 s of that line.
+
+---
+--- a/tools/actions/app_manager.py	2026-12-29 10:22:46.913826505 +0100
++++ b/tools/actions/app_manager.py	2026-12-29 10:22:55.896873837 +0100
+@@ -59,6 +59,19 @@
+     except dbus.DBusException:
+         logging.error("WayDroid session is stopped")
+ 
++def waitForBoot(args, seconds=120):
++    # A session still booting answers on D-Bus and binder already, but Android
++    # drops an app launched before its boot completes. The client gets no
++    # event for it (the session's user monitor takes that), so it asks.
++    platformService = IPlatform.get_service(args)
++    if not platformService:
++        return
++    for _ in range(seconds):
++        if platformService.getprop("sys.boot_completed", "") == "1":
++            return
++        time.sleep(1)
++    logging.error("Android did not finish booting. Trying to launch anyways...")
++
+ def maybeLaunchLater(args, launchNow):
+     try:
+         tools.helpers.ipc.DBusSessionService()
+@@ -66,6 +79,7 @@
+             tools.helpers.ipc.DBusContainerService().Unfreeze()
+         except Exception:
+             logging.error("Failed to unfreeze container. Trying to launch anyways...")
++        waitForBoot(args)
+         launchNow()
+     except dbus.DBusException:
+         logging.error("Starting waydroid session")
