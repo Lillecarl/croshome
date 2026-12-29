@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plugd-energy"
+version = "0.1.0"
+description = "plugd plugin: CPU time per binary, CPU and SoC sleep residency, on the power timer"
+requires-python = ">=3.14"
+dependencies = ["plugd", "plugd-power"]
+
+[project.entry-points."plugd.plugins"]
+energy = "plugd_energy:Energy"
+
+[project.scripts]
+plugd-energy-report = "plugd_energy.report:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+anyio_mode = "auto"
+
+[tool.hatch.build]
+ignore-vcs = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plugd_energy"]

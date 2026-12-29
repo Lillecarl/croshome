@@ -3,7 +3,8 @@
 # battery log in /var/lib/plugd/plugd.sqlite (pkgs/plugd/plugins/power),
 # ID cards and passports read through that reader (pkgs/plugd/plugins/emrtd),
 # every vibration's strength (pkgs/plugd/plugins/haptics), and the
-# WireGuard tunnels for the shell's panel (pkgs/plugd/plugins/wireguard).
+# WireGuard tunnels for the shell's panel (pkgs/plugd/plugins/wireguard),
+# and what draws the battery (pkgs/plugd/plugins/energy).
 {
   config,
   lib,
@@ -21,6 +22,7 @@
       ps.emrtd
       ps.haptics
       ps.wireguard
+      ps.energy
     ];
     # Info lines: the charger's PPS steps, heat levels and replugs.
     verbose = 1;

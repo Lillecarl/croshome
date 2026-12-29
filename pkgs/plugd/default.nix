@@ -46,6 +46,10 @@ buildPythonPackage (finalAttrs: {
       this plugd.
     */
     plugins = {
+      energy = callPackage ./plugins/energy {
+        plugd = finalAttrs.finalPackage;
+        plugd-power = finalAttrs.finalPackage.plugins.power;
+      };
       emrtd = callPackage ./plugins/emrtd { plugd = finalAttrs.finalPackage; };
       haptics = callPackage ./plugins/haptics { plugd = finalAttrs.finalPackage; };
       hello = callPackage ./plugins/hello { plugd = finalAttrs.finalPackage; };
