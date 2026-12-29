@@ -11,6 +11,7 @@ from plugd_power.limit import Behaviour, active
 from plugd_power.pps import PPS_ONLINE, pps_offered
 
 if TYPE_CHECKING:
+    from plugd_power.charged import Charged
     from plugd_power.supply import Supply
 
 INT32_MAX: Final = 2**31 - 1
@@ -48,6 +49,7 @@ def details(
     power_bank: bool,
     heat: int,
     ceiling: str,
+    charged: Charged | None = None,
 ) -> dict[str, Value]:
     """The panel's values; a key the hardware does not report is absent."""
     out: dict[str, Value] = {}
@@ -89,6 +91,9 @@ def details(
     out["power_bank"] = power_bank
     out["heat_level"] = heat
     out["ceiling"] = ceiling
+    if charged is not None:
+        out["charged_uah"] = round(charged.charged_uah)
+        out["charged_since_s"] = charged.since_wall_ns // 10**9
     return out
 
 

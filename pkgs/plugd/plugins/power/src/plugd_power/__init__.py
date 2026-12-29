@@ -15,9 +15,10 @@ import anyio
 from dbus_fast import DBusError, Variant
 from dbus_fast.annotations import DBusBool, DBusDouble, DBusSignature, DBusStr
 from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_method, dbus_property
-from plugd import Context, NoReply, Plugin, caller, stamp
-from plugd.manager import MANAGE_ACTION
 
+from plugd import Context, NoReply, Plugin, Stamp, caller, stamp
+from plugd.manager import MANAGE_ACTION
+from plugd_power import charged
 from plugd_power.details import Value, details, variants
 from plugd_power.estimate import Profile, load_profile
 from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_level
@@ -54,6 +55,7 @@ SCHEMA: Final = (
         boot_id TEXT NOT NULL, boottime_ns INTEGER NOT NULL, wall_ns INTEGER NOT NULL,
         supply TEXT NOT NULL, action TEXT NOT NULL, properties TEXT NOT NULL)""",
     DISCHARGE_TABLE,
+    charged.TABLE,
 )
 INSERT_SAMPLE: Final = "INSERT INTO power_sample VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
 INSERT_EVENT: Final = "INSERT INTO power_event VALUES (?,?,?,?,?,?)"
@@ -239,6 +241,9 @@ class Power(Plugin):
         power_bank_floor: float = 20.0
         replug_after: float = 20.0
         replug_hold: float = 3.0
+        #: The longest gap between two battery samples that still counts the
+        #: charge between them; over the idle interval, under a sleep.
+        count_gap: float = 600.0
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -288,6 +293,7 @@ class Power(Plugin):
         self._reclaimed = False
         self._profile: Profile | None = None
         self.details: dict[str, Value] = {}
+        self._charged: charged.Charged | None = None
         self._interface = PowerInterface(self)
         ctx.export(self._interface)
 
@@ -343,16 +349,24 @@ class Power(Plugin):
             await self._replug_now()
         if not self.power_bank:
             await self._reclaim_sink()
-        self._publish_details(battery, charger, supplies)
+        self._publish_details(supplies)
         return supplies
 
-    def _publish_details(self, battery: Supply | None, charger: Supply | None, supplies: list[Supply]) -> None:
+    def _publish_details(self, supplies: list[Supply]) -> None:
         name = self._config.pd_supply
         pd = next(
             (s for s in supplies if s.name == name or (not name and s.name.startswith(PD_SUPPLY_PREFIX))),
             None,
         )
-        values = details(battery, charger, pd, power_bank=self.power_bank, heat=self._heat, ceiling=self._ceiling.value)
+        values = details(
+            pick(supplies, self._config.battery, BATTERY_TYPES),
+            pick(supplies, self._config.charger, CHARGER_TYPES),
+            pd,
+            power_bank=self.power_bank,
+            heat=self._heat,
+            ceiling=self._ceiling.value,
+            charged=self._charged,
+        )
         if values != self.details:
             self.details = values
             self._interface.emit_properties_changed({"Details": variants(values)})
@@ -627,6 +641,7 @@ class Power(Plugin):
             self.discharge_floor_uv = floor
             self.ctx.log.info("discharge to %s µV goes on after a restart", floor)
             self._interface.emit_properties_changed({"DischargeFloor": floor / 1e6})
+        self._charged = charged.stored(await self.ctx.store.query(charged.SELECT))
         if self._config.battery_profile:
             try:
                 self._profile = await load_profile(self._config.battery_profile)
@@ -760,11 +775,23 @@ class Power(Plugin):
                         int(lit),
                     ),
                 )
+            self._count(supplies, when)
             # The gauge announces status changes, not new readings: a sample
             # needs a timer. Charging keeps the short one, so the charge
             # limit overshoots by at most one interval.
             busy = lit or self.reading.state is State.CHARGING
             await anyio.sleep(self._config.interval if busy else self._config.idle_interval)
+
+    def _count(self, supplies: list[Supply], when: Stamp) -> None:
+        battery = pick(supplies, self._config.battery, BATTERY_TYPES)
+        if battery is None:
+            return
+        self._charged = charged.count(
+            self._charged, when, battery.integer("current_now"), round(self._config.count_gap * 1e9)
+        )
+        self.ctx.store.write("DELETE FROM power_charged")
+        self.ctx.store.write("INSERT INTO power_charged VALUES (?,?,?,?,?)", charged.row(self._charged))
+        self._publish_details(supplies)
 
     async def _watch(self) -> None:
         async for event in self._uevents():
