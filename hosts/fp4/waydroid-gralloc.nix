@@ -1,5 +1,5 @@
-# gralloc: ../../default.nix's fp4-minigbm.vendor. dynhetz builds it (pynixd's
-# containerfile plugin); copy it here before building this host:
+# gralloc: ../../default.nix's fp4-minigbm.vendor, an x86_64-linux build.
+# Elsewhere, copy it from dynhetz before building this host:
 # `pynix copy --from ssh-ng://dynhetz <path>`.
 { gralloc }:
 { pkgs, ... }:

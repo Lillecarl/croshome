@@ -1,0 +1,441 @@
+{
+ "bionic": {
+  "copies": [],
+  "hash": "sha256-sG54c02hGzpaNHh1HiOK5q4rJP0EaeqTo1gAKsbx2jM=",
+  "links": [],
+  "rev": "e2b2fd5475b5da5866e481bd5b72ef4333032792",
+  "url": "https://android.googlesource.com/platform/bionic"
+ },
+ "build/bazel": {
+  "copies": [],
+  "hash": "sha256-I0JDBV2nwdK+AyFI3ke/DGO7LKvhsXf6GxqxO8nVOsc=",
+  "links": [
+   [
+    "bazel.WORKSPACE",
+    "WORKSPACE"
+   ],
+   [
+    "bazel.sh",
+    "tools/bazel"
+   ],
+   [
+    "bazel.BUILD",
+    "BUILD"
+   ]
+  ],
+  "rev": "9898ac01c9525bf91d23a1c2b83fc401603cb6d3",
+  "url": "https://android.googlesource.com/platform/build/bazel"
+ },
+ "build/bazel_common_rules": {
+  "copies": [],
+  "hash": "sha256-EOea8ZtMlQvz7jTyuyMnW/zbLQSTmow9WX4TuNiM9k0=",
+  "links": [],
+  "rev": "f6cf03f7d0ba2e7cb05c0109a5cd57aae07dc6e8",
+  "url": "https://android.googlesource.com/platform/build/bazel_common_rules"
+ },
+ "build/blueprint": {
+  "copies": [],
+  "hash": "sha256-i7ZmYU3oXfkoH4WWJJSKozc7Ea7UNlcxEGei3igk3b0=",
+  "links": [],
+  "rev": "ca8f0e8e3571c866d69d34cbd47b3989abe8e8cd",
+  "url": "https://android.googlesource.com/platform/build/blueprint"
+ },
+ "build/make": {
+  "copies": [],
+  "hash": "sha256-VU9/vr5rr58t8ncGKFUwKF4zkZLCjd6hWye9ogidnsQ=",
+  "links": [
+   [
+    "CleanSpec.mk",
+    "build/CleanSpec.mk"
+   ],
+   [
+    "buildspec.mk.default",
+    "build/buildspec.mk.default"
+   ],
+   [
+    "core",
+    "build/core"
+   ],
+   [
+    "envsetup.sh",
+    "build/envsetup.sh"
+   ],
+   [
+    "target",
+    "build/target"
+   ],
+   [
+    "tools",
+    "build/tools"
+   ]
+  ],
+  "rev": "7f178f3461b54b80837df900b664b6bf257e480d",
+  "url": "https://android.googlesource.com/platform/build"
+ },
+ "build/pesto": {
+  "copies": [],
+  "hash": "sha256-mvfi2B7wMv+AGF3E6hOmDo7YptsrAYd8SPypgddwSs8=",
+  "links": [],
+  "rev": "d554620e6f7ad178b71ebb8c4269830cbd24ad8c",
+  "url": "https://android.googlesource.com/platform/build/pesto"
+ },
+ "build/soong": {
+  "copies": [],
+  "hash": "sha256-PWIbjrS03KkM7AeSAcpNBwv2fMbDmUKfRTNosBzIWNM=",
+  "links": [
+   [
+    "root.bp",
+    "Android.bp"
+   ],
+   [
+    "bootstrap.bash",
+    "bootstrap.bash"
+   ]
+  ],
+  "rev": "cef786fa78457bc0907650cc791d8f9fd1980504",
+  "url": "https://android.googlesource.com/platform/build/soong"
+ },
+ "external/boringssl": {
+  "copies": [],
+  "hash": "sha256-RMsU+8f1+6XL8vJr6dG1WPLW5ZVa+01dK0hLFlfjfqc=",
+  "links": [],
+  "rev": "62fa09ed43a813d8ff8e89d08a5ecf91dfba2a0a",
+  "url": "https://android.googlesource.com/platform/external/boringssl"
+ },
+ "external/fmtlib": {
+  "copies": [],
+  "hash": "sha256-ywXb9v5r9YDm18GWE70I4822aPnMV0vwxC+biwtD9go=",
+  "links": [],
+  "rev": "1424396741302fb4722bdd63e19d84ab2475056d",
+  "url": "https://android.googlesource.com/platform/external/fmtlib"
+ },
+ "external/go-cmp": {
+  "copies": [],
+  "hash": "sha256-Y1WiUIUpaKwjBs3KPi3KBe0zPm4w1MvhJ9kOqBKDU8s=",
+  "links": [],
+  "rev": "963280ff1cb2d5259a0679cbc467fabb69b4f13a",
+  "url": "https://android.googlesource.com/platform/external/go-cmp"
+ },
+ "external/golang-protobuf": {
+  "copies": [],
+  "hash": "sha256-dAXwcFkJ/qUJihYms7BW6Yyq/C0WVLzMz3AAwZ4zPKM=",
+  "links": [],
+  "rev": "778fd2fe348de8c0dad75597fcaa7aced089ed2d",
+  "url": "https://android.googlesource.com/platform/external/golang-protobuf"
+ },
+ "external/googletest": {
+  "copies": [],
+  "hash": "sha256-8vgFrsFpEDLxiITsgUpOtuQie4ImYnwEHnQSn+SddGY=",
+  "links": [],
+  "rev": "1840bde20bfc67e7d00646ff1ac3906fd3838aa4",
+  "url": "https://android.googlesource.com/platform/external/googletest"
+ },
+ "external/jemalloc_new": {
+  "copies": [],
+  "hash": "sha256-yTLXws/Xe083jmNtf6PQ0nr1pvNaaRf9lyWIjHnNVwQ=",
+  "links": [],
+  "rev": "b0dbd53706069619146ce04c7fc34ab08936334d",
+  "url": "https://android.googlesource.com/platform/external/jemalloc_new"
+ },
+ "external/jsoncpp": {
+  "copies": [],
+  "hash": "sha256-jbaV4PPbXTpnXw8gxLKV9YjSEmeJzi+yBaFET+/KN5w=",
+  "links": [],
+  "rev": "22d33955e4c2525e659f729c9f02afe09183b107",
+  "url": "https://android.googlesource.com/platform/external/jsoncpp"
+ },
+ "external/libcap": {
+  "copies": [],
+  "hash": "sha256-0ep5cFY9Q1utZ/2BEeRVcTASBlEA325GSJUp4EYcouY=",
+  "links": [],
+  "rev": "81d4afd1dc02e81bd9f653233a0450bc18716558",
+  "url": "https://android.googlesource.com/platform/external/libcap"
+ },
+ "external/libcxx": {
+  "copies": [],
+  "hash": "sha256-Ag8ACQhIwKgY2aUpLErdEmbyiknforR8V2oJMTF27P8=",
+  "links": [],
+  "rev": "e28a7a87d7ddb56f037cefa2c198f3d11022896d",
+  "url": "https://android.googlesource.com/platform/external/libcxx"
+ },
+ "external/libcxxabi": {
+  "copies": [],
+  "hash": "sha256-001y+Uc1N6udw7cOHRQR5n+fgQfQJC+v3RPjQfGrYgc=",
+  "links": [],
+  "rev": "9b8c5479211a1a1dc5d35d399f88344fd1f18610",
+  "url": "https://android.googlesource.com/platform/external/libcxxabi"
+ },
+ "external/lz4": {
+  "copies": [],
+  "hash": "sha256-c3RWa5kGWDfbzcmib9pm6W8c+pmjfYNaTaA8k1lueLo=",
+  "links": [],
+  "rev": "3256145e44f4e921ed22027233acb31f7d5d304d",
+  "url": "https://android.googlesource.com/platform/external/lz4"
+ },
+ "external/pcre": {
+  "copies": [],
+  "hash": "sha256-uax1h4bOftf/RNe3+ihiC9sBDi/xgLPkQLWAVoGEQhQ=",
+  "links": [],
+  "rev": "318caa03bee294a9a692caca1003a0f6f5da304b",
+  "url": "https://android.googlesource.com/platform/external/pcre"
+ },
+ "external/protobuf": {
+  "copies": [],
+  "hash": "sha256-dYHBiWXuK4QdXMzj3T3kd1UWaoPZbpnCZCekCMZWgbw=",
+  "links": [],
+  "rev": "042fb41a27a8ca4571ce5f6f74159670193e7855",
+  "url": "https://android.googlesource.com/platform/external/protobuf"
+ },
+ "external/scudo": {
+  "copies": [],
+  "hash": "sha256-iB4fxs+W8WhSrLbVuWj5yudKxp3ldDNxSioosFgeRi8=",
+  "links": [],
+  "rev": "f6426c10f686c444b2d445568797e42b4fadbc29",
+  "url": "https://android.googlesource.com/platform/external/scudo"
+ },
+ "external/selinux": {
+  "copies": [],
+  "hash": "sha256-bn4I1Zwt8jcYfHUTlKSxeB92Be/+MLg7ED02Fs1Rli4=",
+  "links": [],
+  "rev": "7b67e70c8a306616c9d1e19aea62185e5812cf55",
+  "url": "https://android.googlesource.com/platform/external/selinux"
+ },
+ "external/starlark-go": {
+  "copies": [],
+  "hash": "sha256-Im5zQmP0TcBh9rINd3mxZE5AzUlfjYFDUHTq8/u1AU8=",
+  "links": [],
+  "rev": "312f9e324bdf0bde540b9a64d05ce0db85180478",
+  "url": "https://android.googlesource.com/platform/external/starlark-go"
+ },
+ "external/tinyxml2": {
+  "copies": [],
+  "hash": "sha256-SxQH8I6a1/jsbO3KBAvlU6qG9ucnGKvle/pLshQmc1c=",
+  "links": [],
+  "rev": "85ff19dd086929bb58abe444c4dfe2f473494ecd",
+  "url": "https://android.googlesource.com/platform/external/tinyxml2"
+ },
+ "external/zlib": {
+  "copies": [],
+  "hash": "sha256-iFY3jYYQ2FDkJMDLrJ/hUe6R5n6Yeyaq/u4cpUOz1dQ=",
+  "links": [],
+  "rev": "31f89f2cca2443fa5348e0de0d45aa475f0eaeea",
+  "url": "https://android.googlesource.com/platform/external/zlib"
+ },
+ "external/zstd": {
+  "copies": [],
+  "hash": "sha256-xa8NvPaO3UehED9bKNq7H8IxTLpDpbKdz78WB6gHj8M=",
+  "links": [],
+  "rev": "c7cab49d69d4ebb45f766f820a20ead9ec7e242b",
+  "url": "https://android.googlesource.com/platform/external/zstd"
+ },
+ "frameworks/hardware/interfaces": {
+  "copies": [],
+  "hash": "sha256-NAaC+XKcoshq89iqkW7ATSaSvn8swgnQGcP4B8yNdeA=",
+  "links": [],
+  "rev": "48b0dcdf392e3898bab8a895de84a314ff5c3f70",
+  "url": "https://android.googlesource.com/platform/frameworks/hardware/interfaces"
+ },
+ "frameworks/native": {
+  "copies": [],
+  "hash": "sha256-+8WOaRQb3r2SQ3xIKyUC3DsGk2SH/2HrUA9GJ8o5nxY=",
+  "links": [],
+  "rev": "bbecd0a328c1158a2cda81fa992967623549fcc6",
+  "url": "https://android.googlesource.com/platform/frameworks/native"
+ },
+ "hardware/interfaces": {
+  "copies": [],
+  "hash": "sha256-U3euTfQp120q9a0dfvDuSHJTCnYrFMv4mPb9vtaN7mo=",
+  "links": [],
+  "rev": "8c308539d804a6efb2272e4c9e73407241966f34",
+  "url": "https://android.googlesource.com/platform/hardware/interfaces"
+ },
+ "hardware/libhardware": {
+  "copies": [],
+  "hash": "sha256-f1WYsDU7g4VKOMyLz+XGPw+8Gjw/MZ33//1PwyjDRlk=",
+  "links": [],
+  "rev": "d497c878287ada4d310dea12bcd297f889099761",
+  "url": "https://android.googlesource.com/platform/hardware/libhardware"
+ },
+ "kernel/configs": {
+  "copies": [],
+  "hash": "sha256-WSqZwVnjNbztT2FSGCUJ8TDB7BCUykoFuWLIENAwBus=",
+  "links": [],
+  "rev": "c590ab063f72cac8214aba7724ad2abe74aa9dd3",
+  "url": "https://android.googlesource.com/kernel/configs"
+ },
+ "libnativehelper": {
+  "copies": [],
+  "hash": "sha256-uxgK2hKtDyN/UGvqPPGEhTIkqLT/8Av2aT8P7UU5LCQ=",
+  "links": [],
+  "rev": "49ecc5f1e97e810d27e2c6558abdde49e875349b",
+  "url": "https://android.googlesource.com/platform/libnativehelper"
+ },
+ "prebuilts/build-tools": {
+  "copies": [],
+  "hash": "sha256-RBsasKMawv3Bd90YqIbXtcpbaLtOj9i+qvscMR+e7cI=",
+  "links": [],
+  "rev": "32fa157b61f299f281d28df55253a5efb09298d7",
+  "url": "https://android.googlesource.com/platform/prebuilts/build-tools"
+ },
+ "prebuilts/clang-tools": {
+  "copies": [],
+  "hash": "sha256-tfeRr3VDvhsNFAlC6gBeAv+sXvQEy37U/gZHmZrJNjo=",
+  "links": [],
+  "rev": "8be4a2386eef2e2337c654ace5ceeb1d4d9c4615",
+  "url": "https://android.googlesource.com/platform/prebuilts/clang-tools"
+ },
+ "prebuilts/clang/host/linux-x86": {
+  "copies": [],
+  "hash": "sha256-6Dg+/68FxDZepi0vHul7f6/a2U381x+t2prWvDU6U9E=",
+  "links": [],
+  "rev": "c9c9d70ad5cb62dd761adccd87c34e8a35846a81",
+  "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86"
+ },
+ "prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8": {
+  "copies": [],
+  "hash": "sha256-xSiEg+muBtpGJXoUiekpi0ePm/6kEQvu3dGjfbuyXkg=",
+  "links": [],
+  "rev": "c2f3c6976a1b064810179e70351b67fa577fbc80",
+  "url": "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8"
+ },
+ "prebuilts/go/linux-x86": {
+  "copies": [],
+  "hash": "sha256-LISkWFJ7wReAQ2mr0d3BsQD38Kb0sL6nWuT/Z7POh9k=",
+  "links": [],
+  "rev": "54b24a8b0acb4627a3e352121f262a92fecdad24",
+  "url": "https://android.googlesource.com/platform/prebuilts/go/linux-x86"
+ },
+ "prebuilts/jdk/jdk11": {
+  "copies": [],
+  "hash": "sha256-rvcjmLqEW/Xey6UyCq4CtqfjThKI5ZJHHtc4HEfpVKA=",
+  "links": [],
+  "rev": "3a4731d3c4e968419e008b7721b9704ccb40ddf2",
+  "url": "https://android.googlesource.com/platform/prebuilts/jdk/jdk11"
+ },
+ "prebuilts/misc": {
+  "copies": [],
+  "hash": "sha256-5nmnGyYPsag2Rp1NoFMWHg5aUPfLpR1rCqrJcJFXR9o=",
+  "links": [],
+  "rev": "8d7ea3658861d9eb476ef6e33e1a9ebf6177fdf0",
+  "url": "https://android.googlesource.com/platform/prebuilts/misc"
+ },
+ "prebuilts/rust": {
+  "copies": [],
+  "hash": "sha256-o1y+xGYLieDY1caE4lVWX+vLgp3590jUh6n4IJD/dWw=",
+  "links": [],
+  "rev": "3bd33ffd0f448c15acb98d576c9705d7e6244c9d",
+  "url": "https://android.googlesource.com/platform/prebuilts/rust"
+ },
+ "system/core": {
+  "copies": [],
+  "hash": "sha256-le23LrGPvmU85+W/9L870+uElmWhfqng9twS60NC/do=",
+  "links": [],
+  "rev": "2522744341869220b36240eb2232e07daff4d46a",
+  "url": "https://android.googlesource.com/platform/system/core"
+ },
+ "system/hardware/interfaces": {
+  "copies": [],
+  "hash": "sha256-ToClry1OBU2ZcZeX7rdwt63/sWU0ZdD57wJXrKpIH4c=",
+  "links": [],
+  "rev": "2f11a9087110067d58d2c7fcb90a95fb1a89d555",
+  "url": "https://android.googlesource.com/platform/system/hardware/interfaces"
+ },
+ "system/libbase": {
+  "copies": [],
+  "hash": "sha256-pnrUL8YF3e0z7S07Z06dty6jIarOE1XzrmNUnX/00Io=",
+  "links": [],
+  "rev": "8436e04cfaa6c21be86b37e9599184d77c67faef",
+  "url": "https://android.googlesource.com/platform/system/libbase"
+ },
+ "system/libfmq": {
+  "copies": [],
+  "hash": "sha256-WHeGjDAZdt2GRzHE+XS1f/vnzIlyk8djVXAHcRWUITI=",
+  "links": [],
+  "rev": "bac6dd847dc052c74ee90671e5f86b2335c281c5",
+  "url": "https://android.googlesource.com/platform/system/libfmq"
+ },
+ "system/libhidl": {
+  "copies": [],
+  "hash": "sha256-dm2J4W4OmslNDwyKu7/HOsdWlID2HTj82tTtXdLHLHM=",
+  "links": [],
+  "rev": "a75d76fe6c05f26030424f2aaad38469e3bd1f21",
+  "url": "https://android.googlesource.com/platform/system/libhidl"
+ },
+ "system/libhwbinder": {
+  "copies": [],
+  "hash": "sha256-ClRVPdGRb3dPjwjf+lYlcmZeg80ee4CoCAVtOYVVHns=",
+  "links": [],
+  "rev": "bfbbb04c096deccf43ad1c52e80c399a7be985ed",
+  "url": "https://android.googlesource.com/platform/system/libhwbinder"
+ },
+ "system/libprocinfo": {
+  "copies": [],
+  "hash": "sha256-GVgJoOkquLBp2oqPXZ0J3w/gEZ7uvZmnTqiLXI/2VGg=",
+  "links": [],
+  "rev": "25a50956ed0afd7abde33cbb99d7dd56ee61511d",
+  "url": "https://android.googlesource.com/platform/system/libprocinfo"
+ },
+ "system/libvintf": {
+  "copies": [],
+  "hash": "sha256-qqhkepq3ICvDbd5cP12p5Yjigwdk2ikN3LAnkU7tUfM=",
+  "links": [],
+  "rev": "634699fb4bd630ae716363929bd3fe28d92e755f",
+  "url": "https://android.googlesource.com/platform/system/libvintf"
+ },
+ "system/libziparchive": {
+  "copies": [],
+  "hash": "sha256-YTl6gpvJB8lML6BpD3vsmzV7VAOFKV4XlB3W5dzJbP4=",
+  "links": [],
+  "rev": "c00ca31711471f7623bfe11b9b74648727cdfba3",
+  "url": "https://android.googlesource.com/platform/system/libziparchive"
+ },
+ "system/logging": {
+  "copies": [],
+  "hash": "sha256-kSQbhwIyuWBd99v4Fas9H/1Phy3dCuLsyofsoDtiqbk=",
+  "links": [],
+  "rev": "3296193706b2f04e1ff6c986a025bce0d99b7ba4",
+  "url": "https://android.googlesource.com/platform/system/logging"
+ },
+ "system/memory/libdmabufheap": {
+  "copies": [],
+  "hash": "sha256-N8Nhb1Byhyb6ajI6Vus/EXLXVt3NNbxZGWMm0w7TSrk=",
+  "links": [],
+  "rev": "666e7028fde4814cdeb581b8ddeeb4ec185b9cd2",
+  "url": "https://android.googlesource.com/platform/system/memory/libdmabufheap"
+ },
+ "system/sepolicy": {
+  "copies": [],
+  "hash": "sha256-psurlUKU65qzZ2B7XYy+r+V2oTUcrokiPmM0UB+yA14=",
+  "links": [],
+  "rev": "4f969f2af9cd16bec1c10d98669656b7c8544284",
+  "url": "https://android.googlesource.com/platform/system/sepolicy"
+ },
+ "system/tools/aidl": {
+  "copies": [],
+  "hash": "sha256-rrtT3Tan8yRCHJoTptg9lflta0/phE26bkAojcOuBhE=",
+  "links": [],
+  "rev": "dc1275ca875479c6d1467e018d27e6a41c7d4069",
+  "url": "https://android.googlesource.com/platform/system/tools/aidl"
+ },
+ "system/tools/hidl": {
+  "copies": [],
+  "hash": "sha256-5O88iV1B+CGE/7AD7hDTtQv2nPt76Qp8pulN5xlARCk=",
+  "links": [],
+  "rev": "77f69ca4a1011dd79d9ce3a9637384bb218bc664",
+  "url": "https://android.googlesource.com/platform/system/tools/hidl"
+ },
+ "system/tools/xsdc": {
+  "copies": [],
+  "hash": "sha256-AfWvOLXEZOJ6MhjDcWYVGQ1WH37kH8l8DxGskEii9i8=",
+  "links": [],
+  "rev": "eb4c6d5ed9a91cec73c2f90199c8552bd8924628",
+  "url": "https://android.googlesource.com/platform/system/tools/xsdc"
+ },
+ "system/unwinding": {
+  "copies": [],
+  "hash": "sha256-rv9LpbJ/rIBmAwdTz6AjB4sF3v4yOEU6r0oJYRnf7tU=",
+  "links": [],
+  "rev": "ccff6ed95a00daf470bf14ef7461499685042361",
+  "url": "https://android.googlesource.com/platform/system/unwinding"
+ }
+}

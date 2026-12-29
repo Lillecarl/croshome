@@ -209,11 +209,7 @@ rec {
       pkgs = pkgsFor system;
     };
 
-  # Built on dynhetz: pynixd's containerfile plugin runs the Containerfiles.
-  fp4-minigbm = import ./hosts/fp4/minigbm {
-    inherit pkgs;
-    inherit ((import inputs.nixidae { system = currentSystem; }).pynixd.lib) containerfile;
-  };
+  fp4-minigbm = import ./hosts/fp4/minigbm { inherit pkgs; };
 
   # Guests on nixidae's own nixpkgs, not this configuration's: vivarium's
   # guest modules set boot.initrd.systemd.enable, which this nixpkgs rejects.
