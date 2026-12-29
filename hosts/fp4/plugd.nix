@@ -30,6 +30,7 @@
     settings.wireguard = {
       wg = lib.getExe' pkgs.wireguard-tools "wg";
       ip = lib.getExe' pkgs.iproute2 "ip";
+      nmcli = lib.getExe' config.networking.networkmanager.package "nmcli";
     };
     # The battery rests at 80 % on the charger (croshome#29).
     settings.power = {
