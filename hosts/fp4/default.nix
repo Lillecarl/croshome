@@ -205,8 +205,17 @@ in
     # Haptics; feedbackd keeps its profile in GSettings, which needs dconf.
     programs.feedbackd.enable = true;
     programs.dconf.enable = true;
-    # Call audio routing, D-Bus activated.
-    services.dbus.packages = [ pkgs.callaudiod ];
+    services.dbus.packages = [
+      # Call audio routing, D-Bus activated.
+      pkgs.callaudiod
+      # The Waydroid session, started by the first Android app (see below).
+      (pkgs.writeTextDir "share/dbus-1/services/id.waydro.Session.service" ''
+        [D-BUS Service]
+        Name=id.waydro.Session
+        Exec=${pkgs.coreutils}/bin/false
+        SystemdService=waydroid-session.service
+      '')
+    ];
     # alsa-lib's compiled-in ucm2 dir is its own store path, so the device
     # port's Fairphone/fp4 profile is invisible and PipeWire falls back to
     # Dummy Output without this.
@@ -384,14 +393,20 @@ in
     # One-shot image setup: downloads GAPPS system+vendor images
     # (~1.5GB over wifi) on first boot, no-ops after. `-f` avoids
     # the interactive prompt; requires network (wifi/NM online).
+    # Android starts when an Android app opens, not at login: an idle Android
+    # costs CPU and heat (#17). `waydroid app launch` first looks the session
+    # up on D-Bus, which starts this unit (services.dbus.packages above); with no D-Bus file it would start a
+    # session of its own, outside systemd. The first app waits ~25 s for
+    # Android, and waydroid waits for it.
     systemd.user.services.waydroid-session = {
       description = "Waydroid session";
       after = [ "graphical-session.target" ];
       partOf = [ "graphical-session.target" ];
-      wantedBy = [ "graphical-session.target" ];
       # Every user gets the unit; the greeter's desk must not hold Android.
       unitConfig.ConditionUser = defaultUserName;
       serviceConfig = {
+        Type = "dbus";
+        BusName = "id.waydro.Session";
         ExecStart = "${pkgs.waydroid}/bin/waydroid session start";
         Restart = "on-failure";
         RestartSec = 10;
