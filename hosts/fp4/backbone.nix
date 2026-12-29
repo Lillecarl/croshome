@@ -11,8 +11,9 @@
 # backbone-443 and backbone-53 are the same tunnel through those ports.
 # All three are NetworkManager profiles, so the shell's network panel lists
 # and switches them through plugd's wireguard plugin; it takes the others
-# down when one comes up, as they hold the same address. Only backbone
-# starts by itself.
+# down when one comes up, as they hold the same address. Only backbone-443
+# starts by itself: it worked on that WiFi (croshome#67), and UDP 443 passes
+# where QUIC does. backbone (51823) and backbone-53 are the fallbacks.
 { pkgs, lib, ... }:
 let
   names = import ../../modules/backbone-hosts.nix;
@@ -32,7 +33,7 @@ let
       id = name;
       type = "wireguard";
       interface-name = name;
-      autoconnect = name == "backbone";
+      autoconnect = name == "backbone-443";
     };
     wireguard.private-key = "$BACKBONE_KEY";
     "wireguard-peer.${hetztop}" = {
