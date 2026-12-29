@@ -8,6 +8,9 @@ let
   overlay = "/var/lib/waydroid/overlay/vendor";
 in
 {
+  # The copy below runs only when the container starts.
+  systemd.services.waydroid-container.restartTriggers = [ gralloc ];
+
   # Android's camera preview is YV12, and the vendor image's gralloc gives
   # EGL one plane of three: SurfaceFlinger draws it black. This gralloc has
   # waydroid/android_external_minigbm#4. Waydroid's overlay lays it over the

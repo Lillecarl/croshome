@@ -8,6 +8,9 @@ let
   overlay = "/var/lib/waydroid/overlay/vendor";
 in
 {
+  # The copy below runs only when the container starts.
+  systemd.services.waydroid-container.restartTriggers = [ cameraHal ];
+
   # The image's HAL calls every camera external; apps like BankID open only a
   # back camera. A copy, as the container cannot see /nix/store.
   systemd.services.waydroid-camera-hal = {
