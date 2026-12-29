@@ -173,3 +173,145 @@ shape works from the stage-1 shell too: `adb push` a kernel+initrd
 and `kexec` without touching the bootloader at all. That one
 result decides whether auto-kexec in `boot.img` is worth building.
 Needs `kexec-tools` in `systemPackages`.
+
+## Boot watchdog (croshome#20)
+
+Status: way 1 runs, 2026-12-29. Two reboots: armed at 7.18 s and
+6.92 s, systemd took over at 9.93 s and 9.47 s (2.75 s and 2.55 s of
+30 s), one boot each. User decided: arm the hardware watchdog as early
+in the boot as possible; stage-0 waits for a flash (#50).
+
+### Problem and what exists
+
+A reboot hangs rarely (2026-12-08, 2026-12-28) after systemd-shutdown
+and before stage-2's journald, and needs a hand reset. Today only
+systemd's `RebootWatchdogSec=30s` (`hosts/fp4/default.nix`) arms the
+watchdog, during shutdown; nothing runs it during boot.
+
+Measured on fp4 (kernel 7.2, `qcom,apss-wdt-sm6350`), 2026-12-29:
+
+- Ceiling 31 s: `max_tick_count 0xFFFFF / 32768 Hz`. The driver sets
+  no `max_hw_heartbeat_ms`, so the core cannot stretch it. Default
+  timeout 30 s.
+- Not running at probe: the kernel never pings it on its own.
+  `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED` and `watchdog.open_timeout`
+  act only on a watchdog found running, so a cmdline arms nothing.
+- A close without the magic `V` leaves it running with no pinger
+  (`watchdog_need_worker` is false for an active device). Probe: the
+  phone reset 30 s after a shell closed `/dev/watchdog0`.
+- A bite resets and the phone boots back alone in under 40 s.
+  `qcom_scm.download_mode` is off, so no crash-dump mode.
+- Boot (kexec'd kernel): stage-1 init 3.5 s, rootfs mounted 6.8 s,
+  `Target<SwitchRoot>` 6.87 s, switch_root 8.15 s, systemd 9.59 s.
+  No prompt in stage-1; the 15 s boot menu is in stage-0.
+- systemd's runtime watchdog, set live through D-Bus, survived a
+  `daemon-reexec` (same boot, pinged after). One s2idle cycle passed
+  (it woke after 1 s); `qcom_wdt_suspend`/`resume` stop and restart
+  the watchdog in late suspend.
+
+### Ways
+
+1. **Chosen.** A stage-1 task arms the watchdog once the rootfs is
+   mounted, just before switch_root; systemd's
+   `RuntimeWatchdogSec=30s` takes it over in stage 2. No loop guard
+   (see Reviews).
+2. Only `RuntimeWatchdogSec=30s`. Simplest; covers from 9.6 s on and
+   misses switch_root and systemd's start, where the hang may be.
+3. Arm at stage-1 start (3.5 s, once `/dev` is up), decide the guard
+   after the rootfs mount, disarm with `V` if the marker is there.
+   Covers 3.4 s more, but the work before the mount can be slow and
+   still healthy (first-boot auto_resize, a journal replay after a
+   bite), so it can reset a working boot. Refused.
+4. Arm in stage-0 before kexec: covers the kexec. Needs a boot.img
+   flash (#50). The kexec'd kernel then finds it running and feeds it
+   forever (`CONFIG_WATCHDOG_OPEN_TIMEOUT=0`), so it also needs
+   `watchdog.open_timeout=25` in `boot.kernelParams`.
+5. Write the enable register through `/dev/mem`: bypasses the driver.
+   Refused.
+
+Covered window with way 1: from 6.9 s in the kexec'd kernel to the
+end of the boot, and every PID 1 or kernel hang after it. Not covered:
+the bootloader, stage-0, the kexec itself, and stage-1 before the
+rootfs mount. #20 stays open for those.
+
+Evidence on where the hang is: on 2026-12-28 the hang came with
+`RebootWatchdogSec=30s` armed, and that watchdog never fired. So the
+hang most likely falls after the hardware reset: the bootloader,
+stage-0, the kexec, or stage-1 before the mount. None of these is in
+way 1's window. The ten pstore records (2026-12-28 12:43 on) all end
+in a clean "Restarting system", so no hung kernel left a console.
+Way 4 is the one that matters; way 1 is what can ship without hands.
+
+### Who owns what
+
+- Stage-1 task `Tasks::BootWatchdog` (`hosts/fp4/boot-watchdog.rb`):
+  opens and closes `/dev/watchdog0`, only in a stage-1 with
+  `mobile-nixos.kexec=yes` on the cmdline. `Tasks::SwitchRoot`
+  depends on it, so it runs after `Target<SwitchRoot>` and before
+  switch_root.
+- PID 1: owns the device from its start, by `RuntimeWatchdogSec`.
+
+### Waits
+
+| Wait | Ends by | Limit | When the other side fails |
+| --- | --- | --- | --- |
+| Arm to systemd's open | systemd opens it in manager start | 30 s; stage-1 end to systemd's start measured 2.7 s | hang: bite, reset (the goal); slow: bite, reset again |
+| PID 1 ping | systemd's event loop, every 15 s | 30 s | PID 1 stall over 30 s: reset |
+| Shutdown | `RebootWatchdogSec` | 30 s | unchanged |
+| Suspend | driver stops it in late suspend | none while asleep | resume restarts it |
+
+### No loop guard
+
+A guard protects only the span from the arm to systemd's open. That
+span holds stage-2-init's activation and systemd's early start, which
+measured 2.7 s (plus the time to the open) against 30 s. The slow
+steps of stage-1 run before the arm. A guard would also leave the
+retry boot after a real hang unprotected, which is the case this
+exists for. A loop needs a stage 2 that cannot open the device: the
+task closes its file before switch_root, and the systemd setting sits
+next to the task in `default.nix`. Rolling back to an older generation
+ends a loop, through stage-0's menu.
+
+`daemon-reexec`, switch-root and soft-reboot disarm with `V` and open
+the device again (systemd `core/main.c`), so a hang during a reexec is
+not covered.
+
+### Seen from outside
+
+- `journalctl -k`: the task's `mobile-nixos-init` line, `armed` or
+  `not armed`, and systemd's `Using hardware watchdog`.
+- A bite prints `watchdog0: pretimeout event` a second before it (the
+  bark interrupt), which pstore keeps.
+- `systemctl show -p WatchdogDevice -p WatchdogLastPingTimestamp`.
+- After a bite: stage-0 keeps the hung kernel's console in
+  `/nix/var/log/pstore/N/`.
+
+### Tests
+
+1. Bite: done (probe above).
+2. `daemon-reexec` and suspend under the runtime watchdog: done.
+3. Deploy, reboot: the task logs `armed`; systemd logs `Using hardware
+   watchdog` (measure that time against the arm); a second reboot also
+   arms.
+4. Deadline: an armed stage 2 that never opens it resets in 30 s
+   (test 1 shows the mechanism).
+5. A switch under the runtime watchdog (`daemon-reexec`): done live.
+
+### Reviews
+
+Two fresh reviews, 2026-12-29: one for faults, one for a simpler way.
+
+| Finding | Decision | Reason |
+| --- | --- | --- |
+| Task order is not enforced: the scheduler sorts runnable tasks by name, and switch_root may run first and never return | accepted | `Tasks::SwitchRoot` depends on the task |
+| The marker can go while nothing pings, so the guard still loops | accepted | guard removed |
+| The guard costs the retry boot and adds four parts for a 2.7 s span | accepted | guard removed |
+| No evidence the hangs fall in way 1's window | accepted | written above; way 4 is the one that matters |
+| Stage-2-init runs activation inside the 30 s | accepted | measured within the 2.7 s; a first boot of a fresh image may reset once |
+| Without kexec, stage-1 shows the menu after the arm | accepted | arm only with `mobile-nixos.kexec=yes` |
+| Way 4 needs `watchdog.open_timeout` | accepted | written under way 4 |
+| `daemon-reexec` is not covered while it runs | accepted | written under No loop guard |
+| "2.7 s to the open" was not measured | accepted | test 3 measures it |
+| Way 3 refused for the wrong reason | accepted | reason corrected |
+| Use `WDIOC_GETBOOTSTATUS` as a guard | refused | no guard; mruby has no ioctl |
+| Diff review: mode `"w"` creates a plain `/dev/watchdog0` if the driver has not probed, and then blocks systemd | accepted | open with `"r"` |

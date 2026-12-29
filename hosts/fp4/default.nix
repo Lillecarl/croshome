@@ -357,6 +357,11 @@ in
     # The hardware watchdog resets the phone when a reboot hangs for 30 s,
     # not after systemd's default of 10 minutes.
     systemd.settings.Manager.RebootWatchdogSec = "30s";
+    # Stage-1 arms the watchdog before switch_root, and systemd must take
+    # it over within 30 s, or the phone resets (notes/todo/kexec.md, "Boot
+    # watchdog"). Keep the two together.
+    systemd.settings.Manager.RuntimeWatchdogSec = "30s";
+    mobile.boot.stage-1.tasks = [ ./boot-watchdog.rb ];
 
     # Location stack: ModemManager already feeds GPS; geoclue2
     # exposes it to apps over D-Bus.
