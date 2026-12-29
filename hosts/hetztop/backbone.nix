@@ -12,6 +12,8 @@ let
   # wg-dynhetz's key: two interfaces may share one, and the macbook pins it.
   macbookKey = key;
   fp4Port = 51823;
+  # The interface holding the public address, 65.108.150.98/32.
+  wan = "enp1s0";
   # /var/lib/wireguard/backbone.key.pub on the phone, which makes its key on
   # first boot.
   fp4Key = "Uq4KUlVW/CUhlZPCPEBkp0/b+mUqTahdC1W5zSTy108=";
@@ -90,6 +92,23 @@ in
     macbookPort
     fp4Port
   ];
+
+  # Some networks drop UDP to fp4Port (a train's WiFi, 2026-12-29). The
+  # phone's backbone-443 and backbone-53 tunnels reach it through UDP 443 and
+  # 53 on the public address, which nothing else here listens on: dnsmasq
+  # binds 53 on the loopback only, and the gate serves 443 over TCP. Its
+  # own chain, so a firewall reload replaces the rule instead of adding one.
+  networking.firewall.extraCommands = ''
+    iptables -t nat -N fp4-ports 2>/dev/null || true
+    iptables -t nat -F fp4-ports
+    iptables -t nat -A fp4-ports -p udp -m multiport --dports 53,443 -j REDIRECT --to-ports ${toString fp4Port}
+    iptables -t nat -C PREROUTING -i ${wan} -j fp4-ports 2>/dev/null || iptables -t nat -A PREROUTING -i ${wan} -j fp4-ports
+  '';
+  networking.firewall.extraStopCommands = ''
+    iptables -t nat -D PREROUTING -i ${wan} -j fp4-ports 2>/dev/null || true
+    iptables -t nat -F fp4-ports 2>/dev/null || true
+    iptables -t nat -X fp4-ports 2>/dev/null || true
+  '';
 
   croshome.backbone = {
     leaves.macbook = {
