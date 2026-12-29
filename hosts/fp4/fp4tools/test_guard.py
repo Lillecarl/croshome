@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fp4tools.guard import counts, touched
+from fp4tools.guard import by_person, counts, touched
 
 # The shape of fp4's /proc/interrupts: per-CPU counts, the chip, its IRQ, the trigger and the name.
 BEFORE = """\
@@ -43,3 +43,12 @@ def test_buttons_name_themselves() -> None:
 def test_timers_and_unchanged_counts_are_no_touch() -> None:
     after = counts(BEFORE.replace("51234", "61234"))
     assert touched(counts(BEFORE), after) == []
+
+
+def test_a_touch_chip_reset_is_no_person() -> None:
+    assert by_person(["touchscreen"], chip_reset=True) == []
+    assert by_person(["touchscreen"], chip_reset=False) == ["touchscreen"]
+
+
+def test_a_chip_reset_leaves_the_buttons_counted() -> None:
+    assert by_person(["touchscreen", "power key"], chip_reset=True) == ["power key"]

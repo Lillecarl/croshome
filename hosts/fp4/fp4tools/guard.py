@@ -24,6 +24,11 @@ PHYSICAL: Final = {
     "volume_up": "volume up",
 }
 WINDOW_SECONDS: Final = 2.0
+#: What the Himax driver logs when a read of the touch chip fails and it resets
+#: the chip. The failing chip raises ``hxcommon`` too, with no finger on the
+#: screen (measured 2026-12-29 10:32:39: a reset inside the window tripped the
+#: guard while nobody held the phone; croshome#19).
+CHIP_RESET: Final = "himax_ts_work: Now reset the Touch chip"
 #: The exit code when the tool steps aside, so a caller waits instead of retrying.
 IN_USE_EXIT: Final = 3
 
@@ -57,11 +62,27 @@ def touched(before: dict[str, int], after: dict[str, int]) -> list[str]:
     ]
 
 
+def by_person(used: list[str], chip_reset: bool) -> list[str]:
+    """*used* without the touchscreen when the touch chip reset in the window.
+
+    A finger and a reset in the same two seconds read as no touch; the guard
+    then acts on a phone a person holds, which is rarer than a reset.
+    """
+    return [what for what in used if not (chip_reset and what == "touchscreen")]
+
+
 async def step_aside(phone: Phone, window: float = WINDOW_SECONDS) -> None:
     """Raise :exc:`InUse` when a person touched the phone during *window* seconds."""
+    since = (await phone.text("date +%s")).strip()
     before = counts(await phone.text("cat /proc/interrupts"))
     await anyio.sleep(window)
     used = touched(before, counts(await phone.text("cat /proc/interrupts")))
+    if "touchscreen" in used:
+        resets = await phone.text(
+            f"journalctl -k -q -o cat --since @{since} --grep '{CHIP_RESET}'",
+            check=False,
+        )
+        used = by_person(used, CHIP_RESET in resets)
     if used:
         raise InUse(
             f"fp4 in use: {', '.join(used)} in the last {window:g} s; --force to act anyway"
