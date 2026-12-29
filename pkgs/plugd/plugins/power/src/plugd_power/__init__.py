@@ -21,6 +21,7 @@ from plugd.manager import MANAGE_ACTION
 from plugd_power import charged
 from plugd_power.details import Value, details, variants
 from plugd_power.estimate import Profile, load_profile
+from plugd_power.events import Sampled
 from plugd_power.guard import CEILING_BEHAVIOUR, Ceiling, ceiling_step, heat_level
 from plugd_power.limit import Behaviour, active, bracketed, decide
 from plugd_power.pps import FIXED_ONLINE, PPS_ONLINE, Range, Seek, pps_offered, seek_step
@@ -824,6 +825,7 @@ class Power(Plugin):
                     ),
                 )
             self._count(supplies, when)
+            self.ctx.publish(Sampled(when, lit))
             # The gauge announces status changes, not new readings: a sample
             # needs a timer. Charging keeps the short one, so the charge
             # limit overshoots by at most one interval.
