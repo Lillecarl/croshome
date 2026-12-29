@@ -1,0 +1,71 @@
+From: Waydroid camera on a phone
+Subject: camera: external: read facing and orientation per camera
+
+The external camera HAL reports every camera as external, with one
+orientation. A phone that shows its built-in cameras to Android as V4L2
+devices needs them as back and front cameras: some apps open nothing else.
+
+---
+--- a/camera/device/3.4/default/ExternalCameraDevice.cpp
++++ b/camera/device/3.4/default/ExternalCameraDevice.cpp
+@@ -45,6 +45,41 @@
+ constexpr int MAX_RETRY = 5; // Allow retry v4l2 open failures a few times.
+ constexpr int OPEN_RETRY_SLEEP_US = 100000; // 100ms * MAX_RETRY = 0.5 seconds
+ 
++struct Placement {
++    uint8_t facing;
++    int32_t orientation;
++};
++
++// Where the config file says this camera sits:
++//   <ExternalCamera><Camera device="/dev/video0" facing="back" orientation="90"/>
++// Read here and not in ExternalCameraConfig: the 3.5, 3.6 and provider
++// libraries copy that struct, so a new member breaks the ones not rebuilt.
++Placement loadPlacement(const std::string& devicePath, int32_t defaultOrientation) {
++    Placement placement{ANDROID_LENS_FACING_EXTERNAL, defaultOrientation};
++    tinyxml2::XMLDocument xml;
++    if (xml.LoadFile(ExternalCameraConfig::kDefaultCfgPath) != tinyxml2::XML_SUCCESS) {
++        return placement;
++    }
++    const tinyxml2::XMLElement* root = xml.FirstChildElement("ExternalCamera");
++    const tinyxml2::XMLElement* camera =
++            root == nullptr ? nullptr : root->FirstChildElement("Camera");
++    while (camera != nullptr && !camera->Attribute("device", devicePath.c_str())) {
++        camera = camera->NextSiblingElement("Camera");
++    }
++    if (camera == nullptr) {
++        return placement;
++    }
++    if (camera->Attribute("facing", "back")) {
++        placement.facing = ANDROID_LENS_FACING_BACK;
++    } else if (camera->Attribute("facing", "front")) {
++        placement.facing = ANDROID_LENS_FACING_FRONT;
++    }
++    placement.orientation = camera->IntAttribute("orientation", defaultOrientation);
++    ALOGI("%s: %s: facing %d, orientation %d", __FUNCTION__, devicePath.c_str(),
++          placement.facing, placement.orientation);
++    return placement;
++}
++
+ } // anonymous namespace
+ 
+ const std::regex kDevicePathRE("/dev/video([0-9]+)");
+@@ -370,7 +405,8 @@
+     UPDATE(ANDROID_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION,
+            &opticalStabilizationMode, 1);
+ 
+-    const uint8_t facing = ANDROID_LENS_FACING_EXTERNAL;
++    const Placement placement = loadPlacement(mDevicePath, mCfg.orientation);
++    const uint8_t facing = placement.facing;
+     UPDATE(ANDROID_LENS_FACING, &facing, 1);
+ 
+     // android.noiseReduction
+@@ -426,7 +462,7 @@
+     // natural display orientation. For devices with natural landscape display (ex: tablet/TV), the
+     // orientation should be 0. For devices with natural portrait display (phone), the orientation
+     // should be 270.
+-    const int32_t orientation = mCfg.orientation;
++    const int32_t orientation = placement.orientation;
+     UPDATE(ANDROID_SENSOR_ORIENTATION, &orientation, 1);
+ 
+     // android.shading

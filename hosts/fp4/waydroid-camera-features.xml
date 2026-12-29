@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android's cameras, as Waydroid has them on the FP4: the loopbacks that
-     ./waydroid-camera.py feeds, one per sensor, which the HAL reports as back
-     cameras, the front sensor too (./waydroid-camera-back.py). The image
-     declares a front camera, and
-     CameraX refuses to start when a declared camera is missing ("Camera
-     LensFacing verification failed"). -->
+     ./waydroid-camera.py feeds, one per sensor. Back and front are as
+     waydroid-camera-hal/external_camera_config.xml says. CameraX refuses to
+     start when a camera declared here is missing ("Camera LensFacing
+     verification failed"). -->
 <permissions>
     <feature name="android.hardware.camera" />
-    <unavailable-feature name="android.hardware.camera.front" />
+    <feature name="android.hardware.camera.front" />
     <unavailable-feature name="android.hardware.camera.autofocus" />
     <unavailable-feature name="android.hardware.camera.flash" />
     <unavailable-feature name="android.hardware.camera.level.full" />

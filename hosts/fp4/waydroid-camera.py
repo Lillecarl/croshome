@@ -50,9 +50,9 @@ class Feed:
     width: int
     height: int
     fps: int
-    # Android's external camera HAL gives every camera the same sensor
-    # orientation (90, for the back sensors). The front sensor needs a turn
-    # the other way, so its frames arrive turned 180 degrees.
+    # The front sensor needs a turn of 270 degrees, the back sensors 90.
+    # waydroid-camera-hal/external_camera_config.xml gives all three 90, so
+    # the front frames arrive turned 180 degrees.
     rotate: bool = False
 
     @property

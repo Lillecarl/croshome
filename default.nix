@@ -166,6 +166,7 @@ rec {
       ./hosts/fp4
       (import ./hosts/fp4/domicile.nix { inherit (inputs) domicile; })
       (import ./hosts/fp4/waydroid-gralloc.nix { gralloc = fp4-minigbm.vendor; })
+      (import ./hosts/fp4/waydroid-camera-hal.nix { cameraHal = fp4-camera-hal; })
     ];
   };
 
@@ -215,6 +216,7 @@ rec {
     inherit pkgs;
     aosp = fp4-aosp;
   };
+  fp4-camera-hal = pkgs.callPackage ./hosts/fp4/waydroid-camera-hal { aosp = fp4-aosp; };
 
   # Guests on nixidae's own nixpkgs, not this configuration's: vivarium's
   # guest modules set boot.initrd.systemd.enable, which this nixpkgs rejects.

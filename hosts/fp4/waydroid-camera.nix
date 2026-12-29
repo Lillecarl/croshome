@@ -7,7 +7,8 @@
 
 let
   # One loopback per sensor, by PipeWire's node name. Android lists them in
-  # this order. CAMSS streams one sensor at a time, as Android opens one.
+  # this order; waydroid-camera-hal/external_camera_config.xml names the same
+  # devices. CAMSS streams one sensor at a time, as Android opens one.
   feeds = [
     {
       name = "main";
@@ -52,14 +53,6 @@ let
   } (builtins.readFile ./waydroid-camera.py);
 
   overlay = "/var/lib/waydroid/overlay/vendor/etc/permissions/waydroid-camera.xml";
-
-  back = pkgs.writers.writePython3Bin "waydroid-camera-back" {
-    flakeIgnore = [
-      "E203"
-      "E501"
-      "W503"
-    ];
-  } (builtins.readFile ./waydroid-camera-back.py);
 in
 {
   # Android's external camera HAL takes only cameras that give finished
@@ -137,20 +130,6 @@ in
         script = ''
           install -Dm644 ${./waydroid-camera-features.xml} ${overlay}
         '';
-      };
-
-      # The HAL reports its camera as external; apps like BankID open only a
-      # back camera. Wanted, not required: a vendor image it was not written for
-      # keeps the stock library, and Waydroid still starts.
-      waydroid-camera-back = {
-        description = "Make Waydroid's external camera a back camera";
-        before = [ "waydroid-container.service" ];
-        wantedBy = [ "waydroid-container.service" ];
-        path = [ pkgs.e2fsprogs ];
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = "${lib.getExe back} --image /var/lib/waydroid/images/vendor.img --overlay /var/lib/waydroid/overlay/vendor";
-        };
       };
     };
 }
