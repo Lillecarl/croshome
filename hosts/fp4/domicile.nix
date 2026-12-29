@@ -66,9 +66,11 @@ let
       "waydroid.com.google.android.apps.messaging.desktop"
     ];
   };
-  # The screen goes dark after a minute with no input; domicile never
-  # blanks unless asked.
-  desk.idle.blank_after_seconds = 60;
+  # The shell dims, darkens and locks an idle phone on its own settings
+  # (domicile-svelte#56). These are the backstop for a shell that fails: blanking
+  # alone never locks, so both are set.
+  desk.idle.blank_after_seconds = 600;
+  desk.idle.lock_after_seconds = 600;
   # Swedish, as the on-screen keyboard is. An app with no input method, such
   # as Android under Waydroid, gets each character as a key on this keymap.
   # Android decodes keys with its own layout: a saved choice in its
