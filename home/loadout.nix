@@ -50,6 +50,8 @@
           teamclaude.enable = true;
           pyharvest.envFile = config.croshome.userSecrets.harvest-env.path;
         };
+        # On the Determinate evaluator; loadout's default is stock Nix.
+        nixidae.pynix.package = pkgs.pynix;
         # Grows here until it graduates into loadout itself.
         skills.textual = ./loadout-skills/textual;
         claude.plugins.prefer-pynix =
