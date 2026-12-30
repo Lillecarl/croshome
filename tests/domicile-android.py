@@ -41,11 +41,18 @@ async def test(vms: Machines) -> None:
     await tap(desk, "button", "All apps")
     await desk.shows("the drawer open", lambda s: s["drawer"] == 1)
     await tap(desk, "button", "Android app Contacts", first=True)
-    await desk.shows(
-        "Contacts, once Android has started", lambda s: len(s["windows"]) == 1, 180
+
+    # By name: Android's boot animation can have a window first.
+    async def opened() -> bool | None:
+        windows = await desk.windows()
+        return [window["app"] for window in windows] == [CONTACTS] or None
+
+    async def evidence() -> str:
+        return str(await desk.windows())
+
+    await phone.until(
+        "Contacts, once Android has started", opened, 180, evidence=evidence
     )
-    apps = [window["app"] for window in await desk.windows()]
-    assert apps == [CONTACTS], apps
 
     await tap_android(desk, text="Don’t allow")
     await tap_android(desk, **{"content-desc": "Create new contact"})
