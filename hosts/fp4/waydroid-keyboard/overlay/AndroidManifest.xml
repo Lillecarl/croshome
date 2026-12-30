@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Waydroid's Wayland keyboard is a hardware keyboard to Android, and Android
+     has no navigation bar here, so each text field posts a "Choose input
+     method" notification over the app (InputMethodManagerService,
+     shouldShowImeSwitcherLocked). Installed under /vendor/overlay. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.croshome.keyboard.overlay">
+
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
+    <overlay
+        android:targetPackage="android"
+        android:isStatic="true"
+        android:priority="1" />
+    <application android:hasCode="false" />
+</manifest>

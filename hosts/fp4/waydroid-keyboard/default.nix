@@ -4,6 +4,8 @@
 
   `app/HostKeyboard/HostKeyboard.apk` goes under Android's /system. Its height
   follows the property waydroid.keyboard_height, in Android's pixels.
+  `overlay/HostKeyboardOverlay.apk` goes under /vendor: it turns off Android's
+  "Choose input method" notification.
 */
 {
   lib,
@@ -37,6 +39,7 @@ stdenvNoCC.mkDerivation {
     root = ./.;
     fileset = lib.fileset.unions [
       ./AndroidManifest.xml
+      ./overlay
       ./res
       ./src
     ];
@@ -63,12 +66,17 @@ stdenvNoCC.mkDerivation {
     TZ=UTC zip -jqX app.apk dex/classes.dex
     # Android maps resources.arsc, so it must be aligned; apksigner keeps that.
     apksigner sign --key ${key}.pk8 --cert ${key}.x509.pem --out HostKeyboard.apk app.apk
+
+    aapt2 compile --dir overlay/res -o overlay.zip
+    aapt2 link -I ${framework} --manifest overlay/AndroidManifest.xml -o overlay.apk overlay.zip
+    apksigner sign --key ${key}.pk8 --cert ${key}.x509.pem --out HostKeyboardOverlay.apk overlay.apk
     runHook postBuild
   '';
 
   installPhase = ''
     runHook preInstall
     install -Dm644 -t $out/app/HostKeyboard HostKeyboard.apk
+    install -Dm644 -t $out/overlay HostKeyboardOverlay.apk
     runHook postInstall
   '';
 

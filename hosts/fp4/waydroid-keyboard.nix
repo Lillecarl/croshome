@@ -30,6 +30,7 @@ in
       done
       file=app/HostKeyboard/HostKeyboard.apk
       install -Dm644 "${keyboard}/$file" "${overlay}/system/$file"
+      install -Dm644 -t "${overlay}/vendor/overlay" "${keyboard}/overlay/HostKeyboardOverlay.apk"
     '';
   };
 }
