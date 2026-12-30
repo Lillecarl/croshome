@@ -188,6 +188,16 @@ in
       };
     };
     services.pipewire.enable = lib.mkDefault true;
+    # The camera portal hands a PipeWire fd to the engine before WirePlumber
+    # sets its permissions, so the engine's first listing saw no camera and
+    # a page's getUserMedia got NotFoundError. WirePlumber 0.5.15 ungates;
+    # the daemon gates from c5083e7f, in master only as of 1.6.12. The
+    # daemon alone takes it, as for ModemManager above.
+    services.pipewire.package = pkgs.pipewire.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        ./patches/pipewire-gate-portal-clients-on-stolen-fd-reconnect.patch
+      ];
+    });
     services.pipewire.wireplumber.configPackages = [
       (pkgs.writeTextDir "share/wireplumber/wireplumber.conf.d/90-media-roles.conf" (
         builtins.readFile ./wireplumber-media-roles.conf
