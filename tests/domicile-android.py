@@ -9,56 +9,35 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from domicile_desk import Desk
-from waydroid_ui import bounds, find, saw
+from domicile_phone import Phone
+from vivarium_runner import MachineError
+from waydroid_ui import bounds, find, named, saw
 
 if TYPE_CHECKING:
+    from domicile_phone import Box
     from vivarium_runner import Machines
-
-CONTACTS = "waydroid.com.android.contacts"
-
-
-async def tap(desk: Desk, role: str, name: str, first: bool = False) -> None:
-    await desk.vm.touch.tap(*(await desk.wait(role, name, first=first)).at)
-
-
-async def tap_android(desk: Desk, **wanted: str) -> None:
-    left, top, right, bottom = bounds(await find(desk.vm, **wanted))
-    window = await desk.front()
-    await desk.vm.touch.tap(
-        window.x + (left + right) / 2, window.y + (top + bottom) / 2
-    )
 
 
 async def test(vms: Machines) -> None:
     if vms.previous.get("phone") == "passed":
         vms.skip("Android's kept data has the answers to its first questions")
-    phone = vms.phone
-    desk = Desk(phone)
-    await desk.ready()
-    await desk.shows("home", lambda s: s["home"])
+    vm = vms.phone
+    phone = Phone(vm)
 
-    await tap(desk, "button", "All apps")
-    await desk.shows("the drawer open", lambda s: s["drawer"] == 1)
-    await tap(desk, "button", "Android app Contacts", first=True)
+    async def element(name: str) -> Box:
+        return bounds(await named(vm, name))
 
-    # By name: Android's boot animation can have a window first.
-    async def opened() -> bool | None:
-        windows = await desk.windows()
-        return [window["app"] for window in windows] == [CONTACTS] or None
-
-    async def evidence() -> str:
-        return f"{await desk.windows()}\n{await saw(phone)}"
-
-    await phone.until(
-        "Contacts, once Android has started", opened, 180, evidence=evidence
-    )
-
-    await tap_android(desk, text="Don’t allow")
-    await tap_android(desk, **{"content-desc": "Create new contact"})
-    await tap_android(desk, text="CANCEL")
-    await tap_android(desk, text="First name")
-    for key in "åsa":
-        await tap(desk, "button", key)
-    await find(phone, text="åsa", **{"class": "android.widget.EditText"})
-    await phone.screen.screenshot("contacts")
+    try:
+        contacts = await phone.open_app(
+            "Contacts", android=True, find=element, timeout=180
+        )
+    except MachineError as error:
+        error.add_note(await saw(vm))
+        raise
+    await contacts.tap("Don’t allow")
+    await contacts.tap("Create new contact")
+    await contacts.tap("CANCEL")
+    await contacts.tap("First name")
+    await phone.type_text("åsa")
+    await find(vm, text="åsa", **{"class": "android.widget.EditText"})
+    await vm.screen.screenshot("contacts")

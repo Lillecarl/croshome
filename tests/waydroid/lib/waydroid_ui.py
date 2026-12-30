@@ -7,6 +7,8 @@ import shlex
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from vivarium_runner import Machine
 
 
@@ -32,13 +34,23 @@ async def nodes(phone: Machine) -> list[dict[str, str]]:
 
 async def find(phone: Machine, **wanted: str) -> dict[str, str]:
     """The first element on Android's screen with these attributes."""
+    return await _first(phone, f"{wanted}", lambda n: wanted.items() <= n.items())
 
+
+async def named(phone: Machine, name: str) -> dict[str, str]:
+    """The first element on Android's screen with this text or description."""
+    return await _first(
+        phone, repr(name), lambda n: name in (n.get("text"), n.get("content-desc"))
+    )
+
+
+async def _first(
+    phone: Machine, what: str, wanted: Callable[[dict[str, str]], bool]
+) -> dict[str, str]:
     async def check() -> dict[str, str] | None:
-        return next(
-            (n for n in await nodes(phone) if wanted.items() <= n.items()), None
-        )
+        return next((n for n in await nodes(phone) if wanted(n)), None)
 
-    return await phone.until(f"an element {wanted}", check, 60)
+    return await phone.until(f"an element {what}", check, 60)
 
 
 async def saw(phone: Machine) -> str:
