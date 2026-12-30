@@ -611,9 +611,26 @@
         "pyproject-nix": "pyproject-nix",
         "pystemctl": "pystemctl",
         "pyterm": "pyterm",
+        "solid-kubernetes": "solid-kubernetes",
         "sops-nix": "sops-nix",
         "teamclaude": "teamclaude",
         "touchgate": "touchgate"
+      }
+    },
+    "solid-kubernetes": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798593230,
+        "narHash": "sha256-9xMfgRqd6BNbzUUBAz6eTCGvwE1QqkVe5rZVj5jzKIA=",
+        "ref": "refs/heads/main",
+        "rev": "173701be7a51160d0e02a13367082008577e63db",
+        "revCount": 6201,
+        "type": "git",
+        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/solid-kubernetes"
+      },
+      "original": {
+        "type": "git",
+        "url": "ssh://git@gitlab.dynamist.cloud/dynamist/solid-kubernetes"
       }
     },
     "sops-nix": {

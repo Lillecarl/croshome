@@ -197,6 +197,13 @@
       flake = false;
     };
 
+    # The NixOS module with which a machine joins sg1's SPIRE. Only
+    # ./hosts/dynhetz/spire-agent.nix reads it. Private, as loadout.
+    solid-kubernetes = {
+      url = "git+ssh://git@gitlab.dynamist.cloud/dynamist/solid-kubernetes";
+      flake = false;
+    };
+
     # mailfs, a pyfuse3 filesystem over IMAP. A source tree: its home-manager
     # module builds the package from its own src. Only dynhetz reads it
     # (./hosts/dynhetz/home.nix).
