@@ -164,7 +164,10 @@ rec {
     configuration = [
       (import "${inputs.mobile-nixos}/examples/common-configuration.nix")
       ./hosts/fp4
-      (import ./hosts/fp4/domicile.nix { inherit (inputs) domicile; })
+      (import ./hosts/fp4/domicile.nix {
+        inherit (inputs) domicile;
+        words = fp4-words;
+      })
       (import ./hosts/fp4/waydroid-gralloc.nix { gralloc = fp4-minigbm.vendor; })
       (import ./hosts/fp4/waydroid-camera-hal.nix { cameraHal = fp4-camera-hal; })
       (import ./hosts/fp4/waydroid-keyboard.nix {
@@ -230,6 +233,7 @@ rec {
     ];
   };
   fp4-keyboard = pkgs.callPackage ./hosts/fp4/waydroid-keyboard { aosp = fp4-aosp; };
+  fp4-words = import ./hosts/fp4/pkgs/next-words { inherit (pkgs) lib fetchurl runCommand python3; };
 
   # Guests on nixidae's own nixpkgs, not this configuration's: vivarium's
   # guest modules set boot.initrd.systemd.enable, which this nixpkgs rejects.
