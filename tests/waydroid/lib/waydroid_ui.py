@@ -41,6 +41,26 @@ async def find(phone: Machine, **wanted: str) -> dict[str, str]:
     return await phone.until(f"an element {wanted}", check, 60)
 
 
+async def saw(phone: Machine) -> str:
+    """What Android did with the last launch, for a failure's text.
+
+    Its whole log goes to ``/artifacts/logcat.txt``, and what each thread of
+    hwcomposer waits for to ``/artifacts/hwcomposer.txt``.
+    """
+    # Limits: a stuck hwcomposer blocks all that asks SurfaceFlinger.
+    done = await phone.execute(
+        r"""
+        in_android() { timeout 15 waydroid shell -- sh -c "$1" </dev/null; }
+        in_android 'logcat -d -v time -b main,system,events,crash' > /artifacts/logcat.txt
+        in_android 'debuggerd -b $(pidof android.hardware.graphics.composer@2.1-service)' > /artifacts/hwcomposer.txt
+        in_android 'getprop waydroid.active_apps'
+        grep -E 'START u0|Displayed' /artifacts/logcat.txt | tail -n 5 | cut -c1-200
+        grep -o 'window::create([^:]*' /artifacts/hwcomposer.txt
+        """
+    )
+    return done.stdout
+
+
 def bounds(node: dict[str, str]) -> tuple[int, int, int, int]:
     left, top, right, bottom = map(int, re.findall(r"\d+", node["bounds"]))
     return left, top, right, bottom

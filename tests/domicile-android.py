@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from domicile_desk import Desk
-from waydroid_ui import bounds, find
+from waydroid_ui import bounds, find, saw
 
 if TYPE_CHECKING:
     from vivarium_runner import Machines
@@ -48,7 +48,7 @@ async def test(vms: Machines) -> None:
         return [window["app"] for window in windows] == [CONTACTS] or None
 
     async def evidence() -> str:
-        return str(await desk.windows())
+        return f"{await desk.windows()}\n{await saw(phone)}"
 
     await phone.until(
         "Contacts, once Android has started", opened, 180, evidence=evidence
