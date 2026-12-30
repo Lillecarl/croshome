@@ -229,7 +229,7 @@ rec {
     minigbm = fp4-minigbm;
     patches = [
       ./hosts/fp4/waydroid-hwcomposer/text-input.patch
-      ./hosts/fp4/waydroid-hwcomposer/lost-roundtrip.patch
+      ./hosts/fp4/waydroid-hwcomposer/window-queue.patch
     ];
   };
   fp4-keyboard = pkgs.callPackage ./hosts/fp4/waydroid-keyboard { aosp = fp4-aosp; };
