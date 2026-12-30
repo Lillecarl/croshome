@@ -7,6 +7,7 @@ in
   imports = [
     ./backbone.nix
     ./healthcheck.nix
+    ./imsd
     ./plugd.nix
     ./touchpad.nix
     ./waydroid-camera.nix
@@ -122,12 +123,6 @@ in
             ./patches/waydroid-wait-for-boot-before-launch.patch
           ];
         });
-        # From nixpkgs after this pin (pkgs/by-name).
-        # Mobile NixOS's own qrtr (2020) has no pkg-config file; only 81voltd
-        # gets the newer one, the modem services keep theirs.
-        "81voltd" = final.callPackage ./pkgs/81voltd.nix {
-          qrtr = final.callPackage ./pkgs/qrtr.nix { };
-        };
         q6voiced = final.callPackage ./pkgs/q6voiced.nix { };
       })
     ];
@@ -173,20 +168,6 @@ in
       };
       ipv4.method = "auto";
       ipv6.method = "auto";
-    };
-    # VoLTE: the modem's IMS stack asks the host for its `ims` bearer over
-    # the QMI IMS Data service (770); 81voltd answers it through
-    # ModemManager. The active H3G SE profile already enables IMS.
-    systemd.services."81voltd" = {
-      description = "IMS Data service on QMI/QRTR";
-      after = [ "ModemManager.service" ];
-      bindsTo = [ "ModemManager.service" ];
-      wantedBy = [ "ModemManager.service" ];
-      environment.G_MESSAGES_DEBUG = "all";
-      serviceConfig = {
-        ExecStart = lib.getExe pkgs."81voltd";
-        Restart = "on-failure";
-      };
     };
     # Call audio stays inside the ADSP; q6voiced holds the VoiceMMode1 PCM
     # open while ModemManager reports a call, which starts the stream.
