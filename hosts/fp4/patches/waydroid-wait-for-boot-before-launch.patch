@@ -7,10 +7,10 @@ Android dropped it: measured on a cold start, the launch returned 11 s
 before "Android with user 0 is ready", and no window opened. It now
 waits for sys.boot_completed, which turns 1 within 2 s of that line.
 
-Before that it waits until the binder node opens. After a boot the node is
-mode 600 until the container service starts the container, and libgbinder
-does not try a second time: the first app of each boot came 60 s late
-(croshome#72).
+Before that it waits until the container service has opened the binder node
+to users and has saved the image's binder protocol. Too early for the
+first, the first app of each boot came 60 s late (croshome#72); too early
+for the second, which only a new installation lacks, it never came.
 
 ---
 --- a/tools/actions/app_manager.py
@@ -23,25 +23,29 @@ does not try a second time: the first app of each boot came 60 s late
  import tools.helpers.props
  import tools.helpers.ipc
  from tools.interfaces import IPlatform
-@@ -59,6 +60,37 @@
+@@ -59,6 +60,41 @@
      except dbus.DBusException:
          logging.error("WayDroid session is stopped")
  
-+def waitForBinder(args, seconds=30):
-+    # The node is root's alone until the container service first starts the
-+    # container after a boot. libgbinder opens it once and not again: one
-+    # refused open costs IPlatform.get_service its whole limit of 60 s. This
-+    # tries the open itself, which also covers a node that is not there yet.
-+    tools.helpers.drivers.loadBinderNodes(args)
++def waitForBinder(args, seconds=60):
++    # What the container service does as it starts the container, and in this
++    # order: it opens the node, root's alone since the boot, to everyone, and
++    # it saves which protocol the image speaks. libgbinder tries the node once,
++    # and one refused open costs IPlatform.get_service its limit of 60 s. With
++    # no protocol saved, get_service speaks an old one and never gets an answer.
 +    deadline = time.monotonic() + seconds
 +    while True:
++        tools.helpers.drivers.loadBinderNodes(args)
++        missing = None if args.BINDER_PROTOCOL else "no protocol saved"
 +        try:
 +            os.close(os.open("/dev/" + args.BINDER_DRIVER, os.O_RDWR | os.O_CLOEXEC))
-+            return
 +        except OSError as error:
-+            if time.monotonic() > deadline:
-+                logging.error("Binder did not open: %s", error)
-+                return
++            missing = error
++        if missing is None:
++            return
++        if time.monotonic() > deadline:
++            logging.error("Binder is not ready: %s", missing)
++            return
 +        time.sleep(0.1)
 +
 +def waitForBoot(args, seconds=120):
@@ -61,7 +65,7 @@ does not try a second time: the first app of each boot came 60 s late
  def maybeLaunchLater(args, launchNow):
      try:
          tools.helpers.ipc.DBusSessionService()
-@@ -66,6 +98,7 @@
+@@ -66,6 +102,7 @@
              tools.helpers.ipc.DBusContainerService().Unfreeze()
          except Exception:
              logging.error("Failed to unfreeze container. Trying to launch anyways...")
