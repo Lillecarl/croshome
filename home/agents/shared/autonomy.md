@@ -36,6 +36,18 @@ Done tasks at standup, and Done is how the team sees the work. Duplicate or
 invalid: comment why, tell User. The phabfive skill's `--status=resolved`
 examples are tool syntax, not permission.
 
+Phorge task Agent creates or triages: tag it `Agent-Ready` or `Agent-Discuss`.
+- `Agent-Ready`: scope and acceptance clear from the task alone; no design
+  choice, no outward-facing or irreversible step, no outsider involved.
+- `Agent-Discuss`: anything else — open design, unclear scope, needs a
+  credential, a live service, a third party or User's judgement.
+- In doubt: `Agent-Discuss`.
+
+Task hunt (Agent looks for work on its own): `phorge_task_search` with
+`project: Agent-Ready`, open tasks only. Start only those; an `Agent-Discuss`
+or untagged task goes to User, never started. Scope turns out bigger than the
+tag says: stop, swap the tag, comment why.
+
 The test is whether you would be guessing. If you would not, act.
 
 ## Find what exists before a new one is ordered or written
