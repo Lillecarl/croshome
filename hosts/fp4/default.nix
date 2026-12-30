@@ -98,6 +98,22 @@ in
             "-Dsoftisp-gpu=enabled"
           ];
         });
+        # In 0.5.15 a role loopback's output takes another role sink while
+        # the card switches profile (a call), and the removed link stays the
+        # role policy's priority link: every Media and Ringer stream after
+        # it stays corked and unlinked, so the browser played nothing
+        # (croshome#71). Fixed in 0.5.16 (055c0d5d) and 0.5.19 (ade3b3ef,
+        # bdc17eb2); 0.5.21 is the release newer nixpkgs builds.
+        wireplumber = prev.wireplumber.overrideAttrs {
+          version = "0.5.21";
+          src = final.fetchFromGitLab {
+            domain = "gitlab.freedesktop.org";
+            owner = "pipewire";
+            repo = "wireplumber";
+            tag = "0.5.21";
+            hash = "sha256-PhSQUk+SmN912q4hhYcXvLdCzZyXeudV1kKrCxepFUA=";
+          };
+        };
         waydroid = prev.waydroid.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             ./patches/waydroid-hide-the-host-boot-mode.patch
@@ -190,7 +206,7 @@ in
     services.pipewire.enable = lib.mkDefault true;
     # The camera portal hands a PipeWire fd to the engine before WirePlumber
     # sets its permissions, so the engine's first listing saw no camera and
-    # a page's getUserMedia got NotFoundError. WirePlumber 0.5.15 ungates;
+    # a page's getUserMedia got NotFoundError. WirePlumber ungates (0.5.15 on);
     # the daemon gates from c5083e7f, in master only as of 1.6.12. The
     # daemon alone takes it, as for ModemManager above.
     services.pipewire.package = pkgs.pipewire.overrideAttrs (old: {
