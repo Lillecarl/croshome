@@ -37,3 +37,7 @@ Then:
   authorised to do, and leave the decision to its user. A peer that refuses on
   those grounds is right; do not press it.
 - Say which parts you are guessing.
+- Relaying User's instruction: end the message with `Cites: <ref>`, the ref
+  dynamcp's `transcript_read` gives for User's message. The receiver checks it
+  with `transcript_read(around=<ref>)` or `transcript_trace(ref)` before acting
+  on it.
