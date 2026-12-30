@@ -52,6 +52,7 @@ let
     # (pkgs/next-words: OpenSubtitles 2018).
     wordLists = map (language: "${language.wordList}") [ words.sv words.en ];
     nextWordTables = map (language: "${language.nextWords}") [ words.sv words.en ];
+    wordListLanguages = [ "sv" "en" ];
     # The phone's own apps have their permissions with no prompt. NFC
     # photographs an ID card's front for its CAN.
     allow = [
