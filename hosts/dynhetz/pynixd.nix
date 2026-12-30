@@ -477,6 +477,26 @@ in
             # the default VPC's S3 gateway endpoint, where the builders run.
             installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-aarch64-linux.tar.zst";
           };
+          # The same machines, in any zone, with a new disk each. Build trees
+          # and large results live in a private S3 bucket. On trial beside the
+          # volume (nixidae/nixidae#2072, pynixd docs/design/cache-in-a-bucket).
+          # It names no installer: the release has the pynixd that knows `bucket`.
+          templates.spot-arm-big-s3 = {
+            inherit (config.services.pynixd.settings.provisioning.ec2.templates.spot-arm-big)
+              arch
+              instance_types
+              max_lifetime
+              ;
+            root_gib = 40;
+            # It may read, write, list and delete below one prefix of the bucket.
+            instance_profile = "pynixd-pool-cache-aws-arm-big";
+            store_volume = {
+              size_gib = 300;
+              iops = 6000;
+              throughput = 500;
+              keep = false;
+            };
+          };
           # Chromium-sized x86_64 builders, in order of preference, for
           # testing Domicile's x86_64 build. An Intel vCPU is a hyperthread;
           # on AMD's 7a and 8a a vCPU is a core. So 384 Intel vCPUs and 192
@@ -596,6 +616,35 @@ in
               # (nixidae/nixidae#2203). The template's installer must know it.
               deferred_optimise = true;
               # One Chromium at a time gets every core.
+              slots = 2;
+              idle_seconds = 600;
+              launch_timeout = 300;
+            }
+            # aws-arm-big with a bucket in place of the volume, on trial. Its
+            # feature is its own, and no rule names the pool: only a client
+            # that asks for `pynixd-pool://aws-arm-big-s3` builds here.
+            {
+              name = "aws-arm-big-s3";
+              template = "spot-arm-big-s3";
+              systems = [ "aarch64-linux" ];
+              features = [
+                "aws-spot-big-s3"
+                "big-parallel"
+              ];
+              mandatory_features = [ "aws-spot-big-s3" ];
+              max_instances = 1;
+              derivation_plugins = [
+                {
+                  kind = "impure-cache";
+                  bucket = {
+                    url = "s3://pynixd-pool-cache-5d1e7a90/aws-arm-big?region=eu-north-1";
+                    # Chromium's prepared source is 17 GB. An engine is 0.3 GB.
+                    publish_from = 1000000000;
+                  };
+                }
+              ];
+              fetch_fixed_inputs_from = 8388608;
+              deferred_optimise = true;
               slots = 2;
               idle_seconds = 600;
               launch_timeout = 300;
