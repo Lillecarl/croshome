@@ -56,6 +56,21 @@ drops. The `nix-language` skill has the shape and the traps. "Default to none"
 governs narration, not an interface someone has to call without reading the
 body.
 
+**A non-trivial regex is the other exception: it always gets a comment.** User
+does not read a regex at a glance. Agent does, so Agent misjudges one as
+obvious. Trivial, no comment: a literal, or one class or quantifier (`\d+`,
+`^#`, `\s*$`). Anything more — alternation, lookaround, backreference, nested
+or repeated groups, flags that change meaning — carries:
+
+- What it matches, in words.
+- One input it matches and one near-miss it rejects.
+- What each capture group holds. Name the groups where the engine allows
+  (`(?P<name>...)` in Python).
+
+Use the form the language offers. Python: `re.VERBOSE` with a comment on each
+piece, or a docstring on the `Final` constant. Elsewhere: a comment directly
+above the pattern.
+
 One line, sometimes two. A paragraph needs a fact that cost real work to find,
 and then it belongs at the top of the file or the function, not mid-body.
 Prefer a better name over a comment that explains a bad one.
