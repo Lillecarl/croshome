@@ -644,6 +644,9 @@ in
                     url = "s3://pynixd-pool-cache-5d1e7a90/aws-arm-big?region=eu-north-1";
                     # Chromium's source is about 1 GB. An engine is 0.3 GB.
                     publish_from = 500000000;
+                    # What no cache has comes from here, over the internet: a
+                    # new machine then finds it in the bucket.
+                    inputs_from = 16000000;
                   };
                 }
               ];
