@@ -150,6 +150,11 @@ in
     # LUKS passphrase; boot continues once it is accepted.
     systemd = {
       users.root.shell = "/bin/systemd-tty-ask-password-agent";
+      # The wait for the root device includes a person typing the passphrase,
+      # whenever the TPM does not unlock. The 90 s default ends in emergency
+      # mode. Finite, because it covers every initrd device: see
+      # ../dynhetz/initrd-ssh.nix.
+      settings.Manager.DefaultDeviceTimeoutSec = "45min";
       network = {
         enable = true;
         networks."10-boot" = {
