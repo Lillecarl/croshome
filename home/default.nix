@@ -38,6 +38,7 @@
     ./heycarl-mcp.nix
     ./k9s.nix
     ./kagi-mcp.nix
+    ./llm-api-key.nix
     ./mail.nix
     ../modules/home/merged-file.nix
     ../modules/home/remapper.nix

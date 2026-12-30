@@ -15,6 +15,7 @@
     ../../modules/home/user-secrets.nix
     ../../home/fish.nix
     ../../home/hcloud.nix
+    ../../home/llm-api-key.nix
     ../../home/tmux.nix
     ../../home/vcs.nix
   ];
