@@ -179,6 +179,17 @@ public class HostKeyboard extends InputMethodService implements HostConnection.L
             return;
         }
         edited = true;
+        // The host's return key: the field's action such as search, or Enter where the field
+        // takes new lines. A key press from the host instead is a hardware key, after which
+        // Android leaves touch mode and an app that drops the focus gets it straight back.
+        if (commit.equals("\n") && before == 0 && after == 0 && preedit.isEmpty()) {
+            if (composing) {
+                connection.finishComposingText();
+                composing = false;
+            }
+            sendKeyChar('\n');
+            return;
+        }
         connection.beginBatchEdit();
         if (before > 0 || after > 0) {
             if (composing) {
