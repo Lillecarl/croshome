@@ -167,6 +167,10 @@ rec {
       (import ./hosts/fp4/domicile.nix { inherit (inputs) domicile; })
       (import ./hosts/fp4/waydroid-gralloc.nix { gralloc = fp4-minigbm.vendor; })
       (import ./hosts/fp4/waydroid-camera-hal.nix { cameraHal = fp4-camera-hal; })
+      (import ./hosts/fp4/waydroid-keyboard.nix {
+        hwcomposer = fp4-hwcomposer;
+        keyboard = fp4-keyboard;
+      })
     ];
   };
 

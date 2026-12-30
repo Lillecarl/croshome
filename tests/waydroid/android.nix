@@ -10,6 +10,8 @@
   ...
 }:
 {
+  imports = [ (import ../../hosts/fp4/waydroid-keyboard.nix waydroid) ];
+
   vivarium.memory = lib.mkDefault "6144M";
   # The kernel has no legacy iptables, which the other build of Waydroid calls.
   networking.nftables.enable = true;
@@ -21,19 +23,7 @@
     uid = 1000;
   };
 
-  # A copy: the container does not see /nix/store.
-  systemd.services.waydroid-overlay = {
-    before = [ "waydroid-container.service" ];
-    requiredBy = [ "waydroid-container.service" ];
-    after = [ "waydroid-init.service" ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      overlay=/var/lib/waydroid/overlay
-      mkdir -p $overlay/vendor $overlay/system
-      cp -r --no-preserve=mode ${waydroid.hwcomposer}/. $overlay/vendor
-      cp -r --no-preserve=mode ${waydroid.keyboard}/. $overlay/system
-    '';
-  };
+  systemd.services.waydroid-keyboard.after = [ "waydroid-init.service" ];
 
   systemd.services.waydroid-init = {
     before = [ "waydroid-container.service" ];
