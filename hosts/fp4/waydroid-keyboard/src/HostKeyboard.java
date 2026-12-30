@@ -3,7 +3,6 @@ package org.croshome.keyboard;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemProperties;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,12 +21,6 @@ import java.nio.charset.StandardCharsets;
  * an app makes room as for any Android keyboard.
  */
 public class HostKeyboard extends InputMethodService implements HostConnection.Listener {
-    /**
-     * Height of the host's keyboard, from the bottom of the window, in Android's pixels.
-     * text-input-v3 does not carry it.
-     */
-    private static final String HEIGHT = "persist.waydroid.keyboard_height";
-
     /** UTF-16 units on each side of the cursor. A Wayland message holds 4000 bytes of text. */
     private static final int SURROUNDING = 600;
 
@@ -61,6 +54,13 @@ public class HostKeyboard extends InputMethodService implements HostConnection.L
 
     private HostConnection host;
     private View view;
+    /**
+     * The host's keyboard when it last showed, from the bottom of the window. A field opens with
+     * it, before the host shows its keyboard and says how high it is.
+     */
+    private int lastHeight;
+    /** The host said it shows no keyboard, not that it never said. */
+    private boolean hidden;
     private boolean shown;
     private boolean composing;
     private boolean edited;
@@ -80,8 +80,13 @@ public class HostKeyboard extends InputMethodService implements HostConnection.L
 
     @Override
     public boolean onShowInputRequested(int flags, boolean configChange) {
-        // A tap on the field that is already open: the host may have hidden its keyboard.
+        // A tap on the field that is already open. A keyboard that the user hid stays so until
+        // the field ends, so end it.
         if (shown) {
+            if (hidden) {
+                host.sendEnd();
+            }
+            setHeight(lastHeight);
             sendField();
         }
         return true;
@@ -96,23 +101,34 @@ public class HostKeyboard extends InputMethodService implements HostConnection.L
     public View onCreateInputView() {
         view = new View(this);
         view.setLayoutParams(
-                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height()));
+                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
         return view;
     }
 
+    @Override
+    public void onHeight(int pixels) {
+        hidden = pixels == 0;
+        if (!hidden) {
+            lastHeight = pixels;
+        }
+        if (shown) {
+            setHeight(pixels);
+        }
+    }
+
     /** An input method's window ends above the navigation bar, which the host's keyboard covers. */
-    private int height() {
+    private void setHeight(int pixels) {
         int bar = getSystemService(WindowManager.class).getCurrentWindowMetrics().getWindowInsets()
                 .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
-        return Math.max(0, SystemProperties.getInt(HEIGHT, 0) - bar);
+        ViewGroup.LayoutParams params = view.getLayoutParams();
+        params.height = Math.max(0, pixels - bar);
+        view.setLayoutParams(params);
     }
 
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        ViewGroup.LayoutParams params = view.getLayoutParams();
-        params.height = height();
-        view.setLayoutParams(params);
+        setHeight(lastHeight);
         shown = true;
         composing = false;
         sendField();

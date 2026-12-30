@@ -12,10 +12,10 @@ index f057bda..ed4099f 100644
          "wayland-hwc.cpp",
 diff --git a/hwcomposer/TextInput.cpp b/hwcomposer/TextInput.cpp
 new file mode 100644
-index 0000000..61be9db
+index 0000000..fefecab
 --- /dev/null
 +++ b/hwcomposer/TextInput.cpp
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,413 @@
 +/*
 + * Copyright (C) 2026 The Waydroid Project
 + *
@@ -37,8 +37,10 @@ index 0000000..61be9db
 +#include <errno.h>
 +#include <log/log.h>
 +#include <stddef.h>
++#include <stdlib.h>
 +#include <string.h>
 +#include <sys/socket.h>
++#include <sys/system_properties.h>
 +#include <sys/un.h>
 +#include <unistd.h>
 +
@@ -47,6 +49,7 @@ index 0000000..61be9db
 +#include <optional>
 +#include <string>
 +#include <thread>
++#include <utility>
 +
 +#include <wayland-client.h>
 +#include "text-input-unstable-v3-client-protocol.h"
@@ -54,6 +57,9 @@ index 0000000..61be9db
 +namespace {
 +
 +constexpr char SOCKET_NAME[] = "waydroid.text_input";
++/* The host sets it to its keyboard's height over the window, in Android's
++ * pixels, 0 while hidden: text-input-v3 does not carry it. */
++constexpr char HEIGHT_PROPERTY[] = "waydroid.keyboard_height";
 +constexpr uid_t UID_ROOT = 0;
 +constexpr uid_t UID_SYSTEM = 1000;
 +constexpr uint32_t MAX_FRAME = 64 * 1024;
@@ -69,6 +75,7 @@ index 0000000..61be9db
 +    OP_END = 3,
 +    /* to the input method */
 +    OP_EDIT = 1,        // bytes to delete before and after, commit, preedit
++    OP_HEIGHT = 2,      // the host's keyboard, in pixels
 +};
 +/* cursor of a field whose text stays in Android, such as a password */
 +constexpr uint32_t NO_TEXT = UINT32_MAX;
@@ -163,6 +170,7 @@ index 0000000..61be9db
 +    int client = -1;
 +    bool entered = false;
 +    std::optional<Field> field;
++    std::optional<uint32_t> height;
 +    Edit pending;
 +
 +    void send_surrounding(const Surrounding &surrounding) {
@@ -248,6 +256,18 @@ index 0000000..61be9db
 +        put_u32(body, edit.after);
 +        put_string(body, edit.commit);
 +        put_string(body, edit.preedit);
++        send_frame(body);
++    }
++
++    void send_height() {
++        if (client == -1 || !height)
++            return;
++        std::string body(1, static_cast<char>(OP_HEIGHT));
++        put_u32(body, *height);
++        send_frame(body);
++    }
++
++    void send_frame(const std::string &body) {
 +        std::string frame;
 +        put_string(frame, body);
 +        const ssize_t n = TEMP_FAILURE_RETRY(
@@ -286,8 +306,32 @@ index 0000000..61be9db
 +        {
 +            std::scoped_lock lock(mutex);
 +            client = fd;
++            send_height();
 +        }
 +        reader = std::thread([this, fd] { serve(fd); });
++    }
++
++    void follow_height() {
++        const prop_info *info;
++        uint32_t serial = 0;
++        /* A null property waits for a change of any. */
++        while (!(info = __system_property_find(HEIGHT_PROPERTY)))
++            __system_property_wait(nullptr, serial, &serial, nullptr);
++        while (true) {
++            std::pair<uint32_t, std::string> read;
++            __system_property_read_callback(
++                    info,
++                    [](void *out, const char *, const char *value, uint32_t serial) {
++                        *static_cast<std::pair<uint32_t, std::string> *>(out) = {serial, value};
++                    },
++                    &read);
++            {
++                std::scoped_lock lock(mutex);
++                height = std::max(0, atoi(read.second.c_str()));
++                send_height();
++            }
++            __system_property_wait(info, read.first, &serial, nullptr);
++        }
 +    }
 +
 +    void listen_forever() {
@@ -377,12 +421,13 @@ index 0000000..61be9db
 +
 +void start_text_input(struct wl_display *display, struct wl_seat *seat,
 +                      struct zwp_text_input_manager_v3 *manager) {
-+    /* Lives as long as the process: its thread does. */
++    /* Lives as long as the process: its threads do. */
 +    auto *self = new TextInput();
 +    self->display = display;
 +    self->input = zwp_text_input_manager_v3_get_text_input(manager, seat);
 +    zwp_text_input_v3_add_listener(self->input, &text_input_listener, self);
 +    std::thread([self] { self->listen_forever(); }).detach();
++    std::thread([self] { self->follow_height(); }).detach();
 +}
 diff --git a/hwcomposer/TextInput.h b/hwcomposer/TextInput.h
 new file mode 100644

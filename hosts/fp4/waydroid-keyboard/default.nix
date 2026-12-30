@@ -3,7 +3,7 @@
   reports text fields to hwcomposer (`../waydroid-hwcomposer/text-input.patch`).
 
   `app/HostKeyboard/HostKeyboard.apk` goes under Android's /system. Its height
-  comes from the property persist.waydroid.keyboard_height, in Android's pixels.
+  follows the property waydroid.keyboard_height, in Android's pixels.
 */
 {
   lib,

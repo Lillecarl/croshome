@@ -18,6 +18,7 @@ FIELDS: Final = "/run/user/1000/fields.jsonl"
 EDITS: Final = "/run/user/1000/edits"
 KEYBOARD: Final = "org.croshome.keyboard/.HostKeyboard"
 HEIGHT: Final = 400
+PAD_HEIGHT: Final = 300
 SCREEN: Final = 1170
 
 # zwp_text_input_v3.content_purpose
@@ -91,6 +92,16 @@ def bounds(node: dict[str, str]) -> tuple[int, int, int, int]:
     return left, top, right, bottom
 
 
+async def host_keyboard(phone: Machine, height: int, *, ends: int) -> None:
+    """The host's keyboard is now this high, so the app must end there."""
+    await android(phone, f"setprop waydroid.keyboard_height {height}")
+
+    async def check() -> bool | None:
+        return await content_bottom(phone) == ends or None
+
+    await phone.until(f"an app that ends at {ends}", check, 30)
+
+
 async def tap(phone: Machine, node: dict[str, str]) -> None:
     left, top, right, bottom = bounds(node)
     await android(phone, f"input tap {(left + right) // 2} {(top + bottom) // 2}")
@@ -113,7 +124,6 @@ async def test(vms: Machines) -> None:
         f" | grep -xF {KEYBOARD}",
         timeout=60,
     )
-    await android(phone, f"setprop persist.waydroid.keyboard_height {HEIGHT}")
     await phone.succeed(
         f"{ALICE} timeout 60 waydroid show-full-ui </dev/null >/dev/null 2>&1"
     )
@@ -129,9 +139,7 @@ async def test(vms: Machines) -> None:
     await wait_field(
         phone, "a name field", active=True, purpose=NAME, text="", cursor=0
     )
-    bottom = await content_bottom(phone)
-    if bottom != SCREEN - HEIGHT:
-        raise AssertionError(f"the app ends at {bottom}, not {SCREEN - HEIGHT}")
+    await host_keyboard(phone, HEIGHT, ends=SCREEN - HEIGHT)
     await phone.succeed(f"{ALICE} grim /artifacts/field.png")
 
     # Offsets are bytes to the host and UTF-16 units to Android.
@@ -149,8 +157,13 @@ async def test(vms: Machines) -> None:
     await wait_field(phone, "the word in its place", text="Åsa Öberg")
     await find(phone, text="Åsa Öberg")
 
-    # A tap on the open field asks again: the host may have hidden its keyboard.
+    # The host's keyboard changes under an open field.
+    await host_keyboard(phone, PAD_HEIGHT, ends=SCREEN - PAD_HEIGHT)
+    await host_keyboard(phone, 0, ends=whole)
+
+    # The host's keyboard is hidden: a tap on the open field ends it and opens it again.
     before = (await field(phone))["serial"]
+    told = len((await phone.files.read_text(FIELDS)).splitlines())
     await tap(phone, await find(phone, text="Åsa Öberg"))
 
     async def asked() -> bool | None:
@@ -158,6 +171,11 @@ async def test(vms: Machines) -> None:
         return (now["active"] and now["serial"] > before) or None
 
     await phone.until("the field again", asked, 30)
+    since = (await phone.files.read_text(FIELDS)).splitlines()[told:]
+    if all(json.loads(line)["active"] for line in since):
+        raise AssertionError("the field did not end first")
+    if await content_bottom(phone) != SCREEN - PAD_HEIGHT:
+        raise AssertionError("the app did not make room again")
 
     await tap(phone, await find(phone, text="Phone"))
     await wait_field(phone, "a phone field", active=True, purpose=PHONE)

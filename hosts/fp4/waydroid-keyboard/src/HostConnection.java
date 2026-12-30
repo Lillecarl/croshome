@@ -24,6 +24,9 @@ final class HostConnection {
 
         /** Deletes this many UTF-8 bytes around the cursor, then types. */
         void onEdit(int before, int after, String commit, String preedit);
+
+        /** The host's keyboard covers this much of the window's bottom, 0 while hidden. */
+        void onHeight(int pixels);
     }
 
     private static final String TAG = "HostKeyboard";
@@ -35,6 +38,7 @@ final class HostConnection {
     private static final byte OP_SURROUNDING = 2;
     private static final byte OP_END = 3;
     private static final byte OP_EDIT = 1;
+    private static final byte OP_HEIGHT = 2;
 
     private final Handler handler;
     private final Listener listener;
@@ -118,7 +122,12 @@ final class HostConnection {
             byte[] bytes = new byte[size];
             in.readFully(bytes);
             ByteBuffer frame = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-            if (frame.get() != OP_EDIT) {
+            byte op = frame.get();
+            if (op == OP_HEIGHT) {
+                int pixels = frame.getInt();
+                handler.post(() -> listener.onHeight(pixels));
+            }
+            if (op != OP_EDIT) {
                 continue;
             }
             int before = frame.getInt();
