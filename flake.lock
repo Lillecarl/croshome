@@ -213,6 +213,22 @@
         "type": "github"
       }
     },
+    "domicile-svelte": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798637665,
+        "narHash": "sha256-cY8cHyqjAT82kHEgPjFzo4u9T4ojkNFUYqTcgWUvCzM=",
+        "owner": "Lillecarl",
+        "repo": "domicile-svelte",
+        "rev": "fe055039fa81b05b9a57bc7a2c5e8705de7b2a89",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Lillecarl",
+        "repo": "domicile-svelte",
+        "type": "github"
+      }
+    },
     "flake-compatish": {
       "locked": {
         "lastModified": 1793185724,
@@ -593,6 +609,7 @@
         "crane": "crane",
         "disko": "disko",
         "domicile": "domicile",
+        "domicile-svelte": "domicile-svelte",
         "flake-compatish": "flake-compatish",
         "heycarl": "heycarl",
         "home-manager": "home-manager",

@@ -11,6 +11,7 @@
 mkTest {
   name = "waydroid";
   backend = "qemu";
+  pythonPath = [ ./lib ];
   phases.text-input = {
     script = ../waydroid.py;
     after = [ "boot" ];

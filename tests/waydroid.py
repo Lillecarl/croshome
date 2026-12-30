@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-import re
 import shlex
 from typing import TYPE_CHECKING, Any, Final
+
+from waydroid_ui import android, bounds, find
 
 if TYPE_CHECKING:
     from vivarium_runner import Machine, Machines
@@ -35,14 +36,6 @@ print(s.recv(1))
 """
 
 
-async def android(phone: Machine, command: str) -> str:
-    # Its own /dev/null: `waydroid shell` reads the caller's stdin.
-    done = await phone.succeed(
-        f"waydroid shell -- sh -c {shlex.quote(command)} </dev/null"
-    )
-    return done.stdout.strip()
-
-
 async def field(phone: Machine) -> dict[str, Any]:
     """The field as the host's keyboard last saw it."""
     lines = (await phone.files.read_text(FIELDS)).splitlines()
@@ -60,36 +53,8 @@ async def wait_field(phone: Machine, what: str, **wanted: object) -> dict[str, A
     return await phone.until(what, check, 30, evidence=last)
 
 
-async def nodes(phone: Machine) -> list[dict[str, str]]:
-    # uiautomator reads EXTERNAL_STORAGE, which a shell of init's lacks.
-    await android(
-        phone, "EXTERNAL_STORAGE=/sdcard uiautomator dump /data/local/tmp/ui.xml"
-    )
-    xml = await android(phone, "cat /data/local/tmp/ui.xml")
-    return [
-        dict(re.findall(r'([\w-]+)="([^"]*)"', node))
-        for node in re.findall("<node [^>]*>", xml)
-    ]
-
-
-async def find(phone: Machine, **wanted: str) -> dict[str, str]:
-    """The first element on Android's screen with these attributes."""
-
-    async def check() -> dict[str, str] | None:
-        return next(
-            (n for n in await nodes(phone) if wanted.items() <= n.items()), None
-        )
-
-    return await phone.until(f"an element {wanted}", check, 60)
-
-
 async def content_bottom(phone: Machine) -> int:
     return bounds(await find(phone, **{"class": "android.widget.ScrollView"}))[3]
-
-
-def bounds(node: dict[str, str]) -> tuple[int, int, int, int]:
-    left, top, right, bottom = map(int, re.findall(r"\d+", node["bounds"]))
-    return left, top, right, bottom
 
 
 async def host_keyboard(phone: Machine, height: int, *, ends: int) -> None:

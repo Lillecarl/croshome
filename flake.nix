@@ -179,6 +179,13 @@
       flake = false;
     };
 
+    # The phone shell's own VM test, which tests/domicile-android adds Android
+    # to. A source tree: its default.nix brings its own vivarium and nixpkgs.
+    domicile-svelte = {
+      url = "github:Lillecarl/domicile-svelte";
+      flake = false;
+    };
+
     # The systemctl/journalctl reimplementation, from a source tree like
     # pyedit. Linux only in practice: it reads the journal and speaks D-Bus
     # directly, so ../home/linux/default.nix is the only place that installs
