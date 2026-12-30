@@ -1,9 +1,13 @@
 """The words that most often follow each common word, from a corpus of sentences.
 
 Reads gzip text, one sentence a line, such as OPUS' OpenSubtitles mono files.
-Writes one line per word that has followers, most common word first:
-the word, a tab, then its followers, best first, separated by spaces.
-Only words in the frequency list count, so names and typos drop out.
+Writes one line per word that has followers, most common word first: the
+word, a tab, its followers, best first, separated by spaces, a tab, how often
+each followed it, a tab, and how often anything in the vocabulary did. The
+keyboard weighs a follower by how much likelier the word makes it than it is
+alone (domicile-svelte#104); a reader of the first two columns alone sees the
+older format. Only words in the frequency list count, so names and typos
+drop out.
 """
 
 from __future__ import annotations
@@ -67,7 +71,9 @@ def totals(
 
     def merge() -> None:
         nonlocal codes, counts
-        new, new_counts = np.unique(np.array(pending, dtype=np.int64), return_counts=True)
+        new, new_counts = np.unique(
+            np.array(pending, dtype=np.int64), return_counts=True
+        )
         joined = np.concatenate([codes, new])
         weights = np.concatenate([counts, new_counts])
         order = np.argsort(joined, kind="stable")
@@ -105,8 +111,12 @@ def table(
         end = start
         while end < len(order) and heads[order[end]] == head:
             end += 1
-        best = [words[tails[at]] for at in order[start : start + followers]]
-        lines.append(f"{words[head]}\t{' '.join(best)}")
+        best = order[start : start + followers]
+        names = " ".join(words[tails[at]] for at in best)
+        often = " ".join(str(counts[at]) for at in best)
+        lines.append(
+            f"{words[head]}\t{names}\t{often}\t{counts[order[start:end]].sum()}"
+        )
         start = end
     return lines
 
@@ -114,10 +124,12 @@ def table(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("corpus", type=Path)
-    parser.add_argument("words", type=Path, help="frequency list, a word and its count a line")
+    parser.add_argument(
+        "words", type=Path, help="frequency list, a word and its count a line"
+    )
     parser.add_argument("--vocabulary", type=int, default=50_000)
     parser.add_argument("--heads", type=int, default=20_000)
-    parser.add_argument("--followers", type=int, default=8)
+    parser.add_argument("--followers", type=int, default=16)
     args = parser.parse_args()
     ids = vocabulary(args.words, args.vocabulary)
     codes, counts = totals(lines_of(args.corpus), ids, args.heads)

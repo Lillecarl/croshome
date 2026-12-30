@@ -1,6 +1,6 @@
 # The keyboard's word data, per language: the 50k most common words in
 # OpenSubtitles 2018 (hermitdave/FrequencyWords) and, for each of the 20k
-# most common, the 8 words that most often follow it, counted in the same
+# most common, the 16 words that most often follow it and how often, counted in the same
 # subtitles (OPUS OpenSubtitles v2018 mono). Content CC-BY-SA-4.0 / OPUS.
 #
 # Plain data, so it builds with the host's packages, not the phone's: the
@@ -18,7 +18,7 @@ let
       code,
       listHash,
       corpusHash,
-      # English is 3.6 GB; its first 500 MB is plenty for 8 followers a word.
+      # English is 3.6 GB; its first 500 MB is plenty for 16 followers a word.
       corpusBytes ? null,
     }:
     rec {
