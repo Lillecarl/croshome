@@ -6,6 +6,8 @@ launch` sent the launch as soon as the platform service answered, and
 Android dropped it: measured on a cold start, the launch returned 11 s
 before "Android with user 0 is ready", and no window opened. It now
 waits for sys.boot_completed, which turns 1 within 2 s of that line.
+It also waits for user 0's unlock: a launch in the 0.3 s between the two
+was lost, in about one cold start of three.
 
 Before that it waits until the container service has opened the binder node
 to users and has saved the image's binder protocol. Too early for the
@@ -23,7 +25,7 @@ for the second, which only a new installation lacks, it never came.
  import tools.helpers.props
  import tools.helpers.ipc
  from tools.interfaces import IPlatform
-@@ -59,6 +60,41 @@
+@@ -59,6 +60,48 @@
      except dbus.DBusException:
          logging.error("WayDroid session is stopped")
  
@@ -56,8 +58,15 @@ for the second, which only a new installation lacks, it never came.
 +    platformService = IPlatform.get_service(args)
 +    if not platformService:
 +        return
-+    for _ in range(seconds):
-+        if platformService.getprop("sys.boot_completed", "") == "1":
++    # Until user 0 is unlocked, 0.3 s after the boot completes, Android starts
++    # no app that needs the user's data, and says nothing of the launch.
++    ready = {"sys.boot_completed": "1", "sys.user.0.ce_available": "true"}
++    for waited in range(seconds):
++        if all(platformService.getprop(name, "") == value for name, value in ready.items()):
++            if waited:
++                # The unlock ends 14 ms after its property, and the home
++                # screen comes to the front 0.3 s after that.
++                time.sleep(1)
 +            return
 +        time.sleep(1)
 +    logging.error("Android did not finish booting. Trying to launch anyways...")
@@ -65,7 +74,7 @@ for the second, which only a new installation lacks, it never came.
  def maybeLaunchLater(args, launchNow):
      try:
          tools.helpers.ipc.DBusSessionService()
-@@ -66,6 +102,7 @@
+@@ -66,6 +109,7 @@
              tools.helpers.ipc.DBusContainerService().Unfreeze()
          except Exception:
              logging.error("Failed to unfreeze container. Trying to launch anyways...")
