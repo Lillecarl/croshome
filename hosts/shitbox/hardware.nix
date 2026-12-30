@@ -91,7 +91,13 @@ in
     # (./secureboot.nix). The passphrase slot stays for the console and SSH.
     # Enrolled by hand:
     #   systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 <device>
-    crypttabExtraOpts = [ "tpm2-device=auto" ];
+    # tries=0 is unlimited. The default of 3 counts the TPM's refusal, and
+    # after the last one no prompt is left: the boot waits for the root device
+    # until DefaultDeviceTimeoutSec below.
+    crypttabExtraOpts = [
+      "tpm2-device=auto"
+      "tries=0"
+    ];
   };
   services.lvm.boot.thin.enable = true;
 
