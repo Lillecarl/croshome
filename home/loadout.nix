@@ -78,7 +78,10 @@
           ];
         };
         # slack_* tools and /slack, as the account in agent-slack's credentials file.
-        dynamcp.plugins.slack.enable = true;
+        dynamcp.plugins.slack = {
+          enable = true;
+          config.attribution_emoji = ":claude:";
+        };
         salesGrammar.enable = true;
         standup = {
           enable = true;
