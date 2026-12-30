@@ -17,10 +17,11 @@
   config,
   lib,
   pkgs,
+  utils,
   ...
 }:
 let
-  pool = "/dev/pool/nixos";
+  pool ="/dev/pool/nixos";
   # noatime: on btrfs an atime update is a copy-on-write of the metadata tree.
   subvol = name: extra: {
     device = pool;
@@ -31,8 +32,40 @@ let
     ]
     ++ extra;
   };
+
+  # The LVs the initrd activates. Every other LV in the pool waits for
+  # lvm-activate-rest in stage 2.
+  initrdLVs = [
+    "nixos"
+    "swap"
+  ];
+  # Both spellings of an LV's path. A by-uuid or by-label device escapes this,
+  # so name LVs by path.
+  lvOf =
+    device:
+    lib.findFirst (n: n != null) null (
+      map (p: if lib.hasPrefix p device then lib.removePrefix p device else null) [
+        "/dev/pool/"
+        "/dev/mapper/pool-"
+      ]
+    );
+  lateMounts = lib.filter (
+    fs:
+    let
+      lv = if fs.device == null then null else lvOf fs.device;
+    in
+    lv != null && !lib.elem lv initrdLVs
+  ) (lib.attrValues config.fileSystems);
+  lateMountUnits = map (fs: "${utils.escapeSystemdPath fs.mountPoint}.mount") lateMounts;
 in
 {
+  # Such a mount without nofail fails into emergency mode whenever its LV does
+  # not come up, and root has no password there: ../../docs/shitbox-boot.md.
+  assertions = map (fs: {
+    assertion = lib.elem "nofail" fs.options;
+    message = "shitbox: ${fs.mountPoint} is on ${fs.device}, which the initrd does not activate. Add \"nofail\" to its options, or the LV to initrdLVs in hosts/shitbox/hardware.nix. See docs/shitbox-boot.md.";
+  }) lateMounts;
+
   fileSystems = {
     "/" = subvol "rootfs" [ "defaults" ];
     "/home" = subvol "/home" [ "compress=zstd" ];
@@ -109,20 +142,16 @@ in
   # (/run/lvm/vgs_online). Measured 2026-11-19 (issue #12); both pools then
   # passed thin_check when activated by hand.
   boot.initrd.systemd.contents."/etc/lvm/lvm.conf".text = ''
-    activation/auto_activation_volume_list = [ "pool/nixos", "pool/swap" ]
+    activation/auto_activation_volume_list = [ ${lib.concatMapStringsSep ", " (lv: ''"pool/${lv}"'') initrdLVs} ]
   '';
   systemd.services.lvm-activate-rest = {
     description = "Activate the LVs the initrd leaves alone (/srv, VM thin pools)";
-    # Before /srv, which is on one of them: after local-fs.target, the mount
-    # and this unit wait for each other until the mount times out. Hence no
-    # default dependencies, which order a service after sysinit.target.
+    # Before the mounts on them: after local-fs.target, a mount and this unit
+    # wait for each other until the mount times out. Hence no default
+    # dependencies, which order a service after sysinit.target.
     unitConfig.DefaultDependencies = false;
-    wantedBy = [
-      "srv.mount"
-      "multi-user.target"
-    ];
-    before = [
-      "srv.mount"
+    wantedBy = lateMountUnits ++ [ "multi-user.target" ];
+    before = lateMountUnits ++ [
       "qemuvm-win11.service"
       "shutdown.target"
     ];
