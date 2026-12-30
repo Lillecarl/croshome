@@ -23,7 +23,7 @@ from .desk import domicile, evaluate, screenshot, wake
 from .guard import IN_USE_EXIT, InUse, step_aside
 from .link import Phone, PhoneError
 from .system import deploy, reboot
-from .touch import HOT, KEYS, chord, key, press, skin, swipe
+from .touch import HOT, KEYS, chord, key, press, presses, skin, swipe
 from .unlock import DEFAULT_PIN, unlock
 
 HOT_EXIT: Final = 2
@@ -74,6 +74,13 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("x", type=float)
     p.add_argument("y", type=float)
     p.add_argument("name", nargs="?")
+    p.add_argument(
+        "--times",
+        type=int,
+        default=1,
+        help="taps in one command, as a double tap or a tap that confirms the one before",
+    )
+    p.add_argument("--gap", type=float, default=0.3, help="seconds between the taps")
     p = sub.add_parser(Command.PRESS, help="long press")
     p.add_argument("x", type=float)
     p.add_argument("y", type=float)
@@ -167,7 +174,7 @@ async def run(phone: Phone, cmd: Command, args: argparse.Namespace) -> int:
                 return 1
             print(f"{args.name}.png")
         case Command.TAP:
-            await press(phone, args.x, args.y)
+            await presses(phone, [(args.x, args.y)] * args.times, args.gap)
             await after(phone, args.name)
         case Command.PRESS:
             await press(phone, args.x, args.y, args.seconds)
