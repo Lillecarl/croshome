@@ -13,7 +13,6 @@
   libqmi,
   iproute2,
   pipewire,
-  sudo,
   systemd,
   coreutils,
   gnused,
@@ -65,6 +64,12 @@ stdenv.mkDerivation (finalAttrs: {
     rev = "c3b7d01d433b5aca7e50cc5468dc11cd5646c44c";
     hash = "sha256-jeIOOb+bBZhx7dwZd9vGPQsSPvfNCep1gHp8UUb0eZQ=";
   };
+
+  # imsd-media ran its PipeWire helpers through `sudo -u`, which forks and
+  # stays in between: its SIGKILL hit sudo and left pw-record recording the
+  # mic after the call (two orphans on fp4, 2026-12-31). The child now takes
+  # the session's account itself and execs the helper.
+  patches = [ ./imsd-media-run-helpers-as-the-session.patch ];
 
   nativeBuildInputs = [
     crafter-build
@@ -162,10 +167,8 @@ stdenv.mkDerivation (finalAttrs: {
     runHook postInstall
   '';
 
-  # imsd-media dlopen's the AMR codecs by soname. As root it execvp's
-  # `sudo -u <seat user> env XDG_RUNTIME_DIR=… pw-play` (and pw-record);
-  # without sudo and env on its PATH both helpers fail and the call is
-  # silent (rx_played=0). Root needs no setuid wrapper for sudo.
+  # imsd-media dlopen's the AMR codecs by soname and execvp's pw-record and
+  # pw-play.
   postFixup = ''
     patchelf --add-rpath ${
       lib.makeLibraryPath [
@@ -173,13 +176,7 @@ stdenv.mkDerivation (finalAttrs: {
         vo-amrwbenc
       ]
     } $out/libexec/imsd-media
-    wrapProgram $out/libexec/imsd-media --prefix PATH : ${
-      lib.makeBinPath [
-        pipewire
-        sudo
-        coreutils
-      ]
-    }
+    wrapProgram $out/libexec/imsd-media --prefix PATH : ${lib.makeBinPath [ pipewire ]}
     wrapProgram $out/bin/imsd --prefix PATH : ${daemonPath}
     for s in ims-pdn-up.sh imsd-handover.sh imsd-ofono-restart-calls.sh; do
       wrapProgram $out/libexec/$s --prefix PATH : ${scriptPath}

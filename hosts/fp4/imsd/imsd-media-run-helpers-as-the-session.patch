@@ -1,0 +1,119 @@
+--- a/implementations/media.cpp	2026-12-31 01:32:27.316827525 +0100
++++ b/implementations/media.cpp	2026-12-31 01:32:45.715486626 +0100
+@@ -55,6 +55,7 @@
+ #include <arpa/inet.h>
+ #include <dlfcn.h>
+ #include <fcntl.h>
++#include <grp.h>
+ #include <netinet/in.h>
+ #include <poll.h>
+ #include <pwd.h>
+@@ -436,7 +437,13 @@
+ // an imsd older than 0.3.10, still running while an upgrade replaces this
+ // binary, or a hand run — so its calls keep their audio.
+ // Logged per call so a journal shows which session the helpers were aimed at.
+-struct AudioSession { uid_t uid = 0; std::string name; };
++struct AudioSession {
++    uid_t uid = 0;
++    gid_t gid = 0;
++    std::string name;
++    std::string home;
++    std::vector<gid_t> groups;
++};
+ 
+ const AudioSession& Session() {
+     static std::once_flag once;
+@@ -450,7 +457,16 @@
+         if (!given) std::println(std::cerr, "imsd-media: no AUDIO_USER in the environment (a caller older than 0.3.10, or a hand run); trying the account `user`");
+         if (want.empty())
+             std::println(std::cerr, "imsd-media: AUDIO_USER empty (no session to aim at); the helpers run as uid 0 (no audio)");
+-        else if (getpwnam_r(want.c_str(), &pw, buf, sizeof buf, &res) == 0 && res) { s.uid = res->pw_uid; s.name = want; }
++        else if (getpwnam_r(want.c_str(), &pw, buf, sizeof buf, &res) == 0 && res) {
++            s.uid = res->pw_uid;
++            s.gid = res->pw_gid;
++            s.name = want;
++            s.home = res->pw_dir;
++            int n = 16;
++            s.groups.resize(n);
++            while (getgrouplist(want.c_str(), s.gid, s.groups.data(), &n) < 0) s.groups.resize(n);
++            s.groups.resize(n);
++        }
+         else
+             std::println(std::cerr, "imsd-media: AUDIO_USER '{}' is not an account; the helpers run as uid 0 (no audio)", want);
+         std::println(std::cerr, "imsd-media: audio session: {} -> /run/user/{}", s.name.empty() ? std::string("(none)") : s.name, s.uid);
+@@ -458,28 +474,48 @@
+     return s;
+ }
+ 
+-// Spawn pw-record/pw-play in the desktop session's PipeWire instance (sudo -u
+-// when run as root; as ourselves when there is no session to aim at).
++// Spawn pw-record/pw-play in the desktop session's PipeWire instance.
++// As root, the child takes the session's account itself and execs the tool,
++// so the pid returned is the helper's and kill() reaches it: a forking sudo
++// in between kept the helper alive after its SIGKILL, recording the mic
++// with no call. Everything the child uses is built before fork, as this
++// process has threads. The child restores SIGPIPE, which we ignore, so a
++// helper whose pipe is gone ends.
+ // `toChild` true = we write the child's stdin (pw-play); false = we read its
+ // stdout (pw-record). Returns {pid, fd}.
+ struct Child { pid_t pid = -1; int fd = -1; };
+ Child SpawnPw(bool play, bool toChild, int rate) {
+     int pipefd[2];
+     if (pipe(pipefd) != 0) return {};
+-    std::vector<std::string> argv;
+-    if (geteuid() == 0) {
+-        const AudioSession& session = Session();
+-        if (!session.name.empty())
+-            argv = {"sudo", "-u", session.name, "env",
+-                    std::format("XDG_RUNTIME_DIR=/run/user/{}", session.uid)};
+-    }
++    const AudioSession* as = nullptr;
++    if (geteuid() == 0 && !Session().name.empty()) as = &Session();
+     const char* tool = play ? "pw-play" : "pw-record";
+     const char* lat = play ? "40ms" : "20ms";
+     std::string rateStr = std::to_string(rate);
++    std::vector<std::string> argv;
+     for (const char* a : {tool, "--raw", "--rate", rateStr.c_str(), "--channels", "1", "--format", "s16", "--latency", lat, "-"})
+         argv.emplace_back(a);
++    std::vector<std::string> env;
++    if (as) {
++        for (char** e = environ; *e; ++e) {
++            std::string_view v(*e);
++            if (!v.starts_with("XDG_RUNTIME_DIR=") && !v.starts_with("HOME=") && !v.starts_with("USER=") && !v.starts_with("LOGNAME="))
++                env.emplace_back(v);
++        }
++        env.push_back(std::format("XDG_RUNTIME_DIR=/run/user/{}", as->uid));
++        env.push_back("HOME=" + as->home);
++        env.push_back("USER=" + as->name);
++        env.push_back("LOGNAME=" + as->name);
++    }
++    std::vector<char*> cargv;
++    for (auto& s : argv) cargv.push_back(s.data());
++    cargv.push_back(nullptr);
++    std::vector<char*> cenv;
++    for (auto& s : env) cenv.push_back(s.data());
++    cenv.push_back(nullptr);
+     pid_t pid = fork();
+     if (pid == 0) {
++        signal(SIGPIPE, SIG_DFL);
+         if (toChild) { dup2(pipefd[0], STDIN_FILENO); }
+         else { dup2(pipefd[1], STDOUT_FILENO); }
+         close(pipefd[0]); close(pipefd[1]);
+@@ -490,10 +526,13 @@
+             if (!toChild) dup2(devnull, STDIN_FILENO);
+             close(devnull);
+         }
+-        std::vector<char*> cargv;
+-        for (auto& s : argv) cargv.push_back(const_cast<char*>(s.c_str()));
+-        cargv.push_back(nullptr);
+-        execvp(cargv[0], cargv.data());
++        if (as) {
++            if (setgroups(as->groups.size(), as->groups.data()) != 0 || setgid(as->gid) != 0 || setuid(as->uid) != 0)
++                _exit(126);
++            execvpe(cargv[0], cargv.data(), cenv.data());
++        } else {
++            execvp(cargv[0], cargv.data());
++        }
+         _exit(127);
+     }
+     if (pid < 0) { close(pipefd[0]); close(pipefd[1]); return {}; }
