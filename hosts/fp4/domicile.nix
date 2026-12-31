@@ -185,7 +185,6 @@ in
       (import "${domicile}/nix/native.nix" {
         system = "aarch64-linux";
         inherit (domicile) rev;
-        cached = true;
       }).domicile;
     miracast = false;
   };
