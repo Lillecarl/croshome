@@ -73,6 +73,7 @@ stdenv.mkDerivation (finalAttrs: {
     ./imsd-media-run-helpers-as-the-session.patch
     ./imsd-media-restart-pw-record.patch
     ./imsd-national-numbers-phone-context.patch
+    ./imsd-set-muted.patch
   ];
 
   nativeBuildInputs = [
