@@ -1,7 +1,7 @@
 /**
   The host-side tools `fp4.py call-test` speaks and listens with: espeak-ng
   for the phrase, whisper.cpp and its English model for the transcript.
-  call.py builds this file when FP4_* variables do not name the tools.
+  call.py builds this file on the host before each call.
 */
 {
   pkgs ? (import ../../..).dynhetz.pkgs,
