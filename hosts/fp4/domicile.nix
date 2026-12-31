@@ -1,8 +1,11 @@
 # Domicile is the phone's desktop: greetd's login screen is a domicile desk
 # with domicile-svelte's phone greeter, and the session runs its phone shell.
-# Both bundles are built in ~/Code/domicile-svelte (`bun run build`) and
-# copied here: mobile/shell/dist/shell.js as ./domicile-shell.js and
-# mobile/greeter/dist/greeter.js as ./domicile-greeter.js.
+# domicile-svelte's `mobile` attribute builds every bundle
+# (`pynix build --file . --attr mobile` there), and they are copied here:
+# mobile/shell/dist/shell.js as ./domicile-shell.js,
+# mobile/greeter/dist/greeter.js as ./domicile-greeter.js,
+# mobile/apps/<name>/dist/<name>.js and shared/terminal/dist/terminal.js
+# into ./apps/.
 #
 # Built natively on aarch64-linux (the fork's nix/native.nix), every
 # derivation in the sandbox. ../dynhetz/chromium-pool.nix sends the engine, and only
