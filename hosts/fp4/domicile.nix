@@ -6,8 +6,8 @@
 #
 # Built natively on aarch64-linux (the fork's nix/native.nix), every
 # derivation in the sandbox. ../dynhetz/chromium-pool.nix sends the engine, and only
-# it, to the aws-arm-big pool; the engine keeps its build tree in pynixd's
-# impure cache between builds.
+# it, to the aws-arm-big-s3 pool; the engine keeps its build tree in S3
+# between builds.
 #
 # Curried because Mobile NixOS passes no specialArgs; ../../default.nix calls it.
 # `words` is built with the host's packages (../../default.nix fp4-words).

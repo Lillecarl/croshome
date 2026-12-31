@@ -426,68 +426,16 @@ in
             ];
             root_gib = 64;
           };
-          # Chromium-sized aarch64 builders, in order of preference: a launch
-          # tries each in the store volume's zone, then each elsewhere. Every
-          # type is its own spot pool, so a long list gets capacity where a
-          # short one is refused (eu-north-1a refused the first four at 4 of
-          # 5 launches on 2026-12-22). 192 Graviton4 cores first, the leanest
-          # memory first; then 96 cores, the next size Graviton has. Spot in
-          # eu-north-1a on 2026-12-22, $/h: c8g.metal-48xl 0.90, m8g.metal-48xl
-          # 1.02, c8g.48xlarge 1.04, r8g.metal-48xl 1.20, c8gn.48xlarge 1.32,
-          # i8g.metal-48xl 1.72, i8g.48xlarge 1.88, m8g.48xlarge 1.91,
-          # i8ge.48xlarge 2.39, r8g.48xlarge 2.55; 96 cores 0.46-0.89. Left
-          # out: x8g (3 TiB of memory a build does not use), c8gd/m8gd
-          # (3.2-3.7), c9g/m9g (Graviton5, no spot offer in the region).
-          # A source tree, its build and the store fit in 600 GiB.
-          templates.spot-arm-big = {
-            arch = "aarch64";
-            instance_types = [
-              "c8g.metal-48xl"
-              "c8g.48xlarge"
-              "m8g.metal-48xl"
-              "m8g.48xlarge"
-              "c8gn.48xlarge"
-              "r8g.metal-48xl"
-              "r8g.48xlarge"
-              "i8g.metal-48xl"
-              "i8g.48xlarge"
-              "i8ge.48xlarge"
-              "c8g.metal-24xl"
-              "c8g.24xlarge"
-              "m8g.metal-24xl"
-              "m8g.24xlarge"
-              "c8gn.24xlarge"
-              "r8g.metal-24xl"
-              "r8g.24xlarge"
-              "i8g.24xlarge"
-            ];
-            root_gib = 600;
-            max_lifetime = 6 * 3600;
-            # All of /nix (store, impure cache trees) on one gp3 volume that
-            # outlives the instances, so the next builder starts warm. About
-            # $55 a month at rest (User, 2026-12-22). pynixd
-            # docs/design/remembered-store.md.
-            store_volume = {
-              size_gib = 300;
-              iops = 6000;
-              throughput = 500;
-            };
-            # The research installer, which knows `--derivation-plugins` and
-            # a ticket's `deferred_optimise`. The lab bucket serves it only through
-            # the default VPC's S3 gateway endpoint, where the builders run.
-            installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-aarch64-linux.tar.zst";
-          };
-          # The same machines with NVMe disks of their own, in any zone. Build
-          # trees and large results live in a private S3 bucket. On trial beside
-          # the volume (nixidae/nixidae#2465, pynixd docs/design/cache-in-a-bucket).
-          # On a new gp3 volume an edit waited 92 s for its tree, 2026-12-30.
-          # Spot that day, $/h: c8gd 1.02-1.05 in 1b, m8gd 1.18-1.23 in 1c.
-          # It names no installer: the release has the pynixd that knows `bucket`.
+          # Chromium-sized aarch64 builders, 192 Graviton4 cores each. Build
+          # trees and large results live in a private S3 bucket (pynixd
+          # docs/design/cache-in-a-bucket), so nothing outlives a machine and
+          # each launch takes the cheapest zone (docs/design/launch-by-price).
+          # Every type is its own spot pool, so a long list gets capacity where
+          # a short one is refused. Left out: x8g (3 TiB of memory a build does
+          # not use), c9g/m9g (Graviton5, no spot offer in the region).
           templates.spot-arm-big-s3 = {
-            inherit (config.services.pynixd.settings.provisioning.ec2.templates.spot-arm-big)
-              arch
-              max_lifetime
-              ;
+            arch = "aarch64";
+            max_lifetime = 6 * 3600;
             instance_types = [
               # A disk of their own first. With the volume below, which the
               # others need, a c8g costs about the same ($0.82 and the volume
@@ -525,9 +473,16 @@ in
           # c8i.96xlarge 2.14, m8a.metal-48xl 1.66, m8a.48xlarge 2.04,
           # c8id 2.31, m8id 2.66, c7a.metal-48xl 1.79, m7a.metal-48xl 1.18,
           # c8i.metal-48xl 2.35 (0.96 in 1b). Left out: r8i/x8i (3-6 TiB of
-          # memory), c7i/m7i/r7i (3.2 GHz, no cheaper). No store volume: a
-          # test, not a daily builder.
-          templates.spot-x86-big = {
+          # memory), c7i/m7i/r7i (3.2 GHz, no cheaper). The rest as the ARM
+          # template: a disk of their own or a new volume, and the bucket.
+          templates.spot-x86-big-s3 = {
+            inherit (config.services.pynixd.settings.provisioning.ec2.templates.spot-arm-big-s3)
+              max_lifetime
+              instance_store
+              store_volume
+              root_gib
+              instance_profile
+              ;
             instance_types = [
               "c8i.metal-96xl"
               "c8i.96xlarge"
@@ -546,23 +501,6 @@ in
               "c8id.metal-48xl"
               "c8id.48xlarge"
             ];
-            root_gib = 600;
-            max_lifetime = 6 * 3600;
-            installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-x86_64-linux.tar.zst";
-          };
-          # The same machines with a disk of their own or a new volume, and
-          # the bucket: the twin of spot-arm-big-s3.
-          templates.spot-x86-big-s3 = {
-            inherit (config.services.pynixd.settings.provisioning.ec2.templates.spot-x86-big)
-              instance_types
-              max_lifetime
-              ;
-            inherit (config.services.pynixd.settings.provisioning.ec2.templates.spot-arm-big-s3)
-              instance_store
-              store_volume
-              root_gib
-              instance_profile
-              ;
           };
           # VM tests that need a quiet host (nixidae/nixidae#2360): 8 vCPU,
           # 64 GiB, an NVMe disk of its own, nested virtualization. Spot in
@@ -621,41 +559,8 @@ in
                 systems = [ "aarch64-linux" ];
               }
             ]
-          ++ [
-            # Only a client that names it (`pynixd-pool://aws-arm-big`)
-            # builds here: the feature below is one no derivation asks for.
-            {
-              name = "aws-arm-big";
-              template = "spot-arm-big";
-              systems = [ "aarch64-linux" ];
-              # `big-parallel`: Nix's default on the builder, which the
-              # controller cannot see before one registers. Without it a
-              # Chromium build with no builder up fails instead of launching.
-              features = [
-                "aws-spot-big"
-                "big-parallel"
-              ];
-              mandatory_features = [ "aws-spot-big" ];
-              max_instances = 1;
-              # A build tree that outlives the build, for Domicile's
-              # incremental engine builds (pynixd docs/design/impure-cache).
-              derivation_plugins = [ { kind = "impure-cache"; } ];
-              # The builder downloads a fixed-output input of 8 MiB or more
-              # from upstream: dynhetz pushed Chromium's 11.3 GB of sources
-              # at 9 MB/s (pynixd docs/design/fixed-input-fetch).
-              fetch_fixed_inputs_from = 8388608;
-              # The builder links a built output after the build answers, not
-              # before: Domicile's 1.18M files took 94 s inline
-              # (nixidae/nixidae#2203). The template's installer must know it.
-              deferred_optimise = true;
-              # One Chromium at a time gets every core.
-              slots = 2;
-              idle_seconds = 600;
-              launch_timeout = 300;
-            }
-          ]
-          # aws-arm-big and aws-x86-big with a bucket in place of the volume.
-          # ./chromium-pool.nix sends Domicile's new recipe here. Both use one
+          # Domicile's engine: ./chromium-pool.nix sends it here. The feature
+          # `aws-spot-big-s3` is one that no derivation asks for. Both use one
           # place in the bucket: a key names its system, and Chromium's source
           # is the same for both.
           ++
@@ -664,12 +569,17 @@ in
                 pool:
                 pool
                 // {
+                  # `big-parallel`: Nix's default on the builder, which the
+                  # controller cannot see before one registers. Without it a
+                  # Chromium build with no builder up fails instead of launching.
                   features = [
                     "aws-spot-big-s3"
                     "big-parallel"
                   ];
                   mandatory_features = [ "aws-spot-big-s3" ];
                   max_instances = 1;
+                  # A build tree that outlives the build, for incremental engine
+                  # builds (pynixd docs/design/impure-cache).
                   derivation_plugins = [
                     {
                       kind = "impure-cache";
@@ -683,7 +593,11 @@ in
                       };
                     }
                   ];
+                  # The builder downloads a fixed-output input of 8 MiB or more
+                  # from upstream (pynixd docs/design/fixed-input-fetch).
                   fetch_fixed_inputs_from = 8388608;
+                  # The builder links a built output after the build answers
+                  # (nixidae/nixidae#2203).
                   deferred_optimise = true;
                   slots = 2;
                   # It starts while the inputs of the build come (nixidae/nixidae#2458),
@@ -707,24 +621,6 @@ in
                 }
               ]
           ++ [
-            # aws-arm-big's twin for x86_64-linux (`pynixd-pool://aws-x86-big`).
-            {
-              name = "aws-x86-big";
-              template = "spot-x86-big";
-              systems = [ "x86_64-linux" ];
-              features = [
-                "aws-spot-big"
-                "big-parallel"
-              ];
-              mandatory_features = [ "aws-spot-big" ];
-              max_instances = 1;
-              derivation_plugins = [ { kind = "impure-cache"; } ];
-              fetch_fixed_inputs_from = 8388608;
-              deferred_optimise = true;
-              slots = 2;
-              idle_seconds = 600;
-              launch_timeout = 300;
-            }
             # A test asks for the feature `aws-spot-kvm`, which dynhetz does
             # not offer. One slot: a test there has the machine to itself.
             {
