@@ -64,6 +64,12 @@ SPEECH_OVER_FLOOR: Final = 4.0
 #: A muted uplink carries encoded zeros: under its call's floor, never the
 #: phrase's 15 (the floor includes Twilio's own silence and the room).
 MUTED_UNDER_FLOOR: Final = 2.0
+#: Where imsd's recording helper writes, in the session user's home.
+RECORDINGS: Final = "/home/lillecarl/Recordings/Calls"
+#: RMS a recorded channel reaches with the phrase (2000-7000 on the uplink,
+#: measured 2026-12-31) or a rendered DTMF tone, and room noise (about 100)
+#: does not.
+RECORDED_SOUND: Final = 500.0
 #: The loudspeaker's volume while the phrase plays. At the desk's 0.10 the
 #: microphone heard it barely over the room.
 PHRASE_VOLUME: Final = "0.6"
@@ -381,10 +387,10 @@ async def speak(phone: Phone) -> tuple[float, float]:
         await phone.run(as_desk(Desk.USER, f"wpctl set-volume {sink} {was}"))
 
 
-async def set_muted(phone: Phone, call: str, muted: bool) -> bool:
-    """Mutes or unmutes ``call`` through imsd; whether imsd's call list then says so."""
-    flag = "true" if muted else "false"
-    await phone.run(f"sudo busctl call {IMSD} SetMuted sb {shlex.quote(call)} {flag}")
+async def set_flag(phone: Phone, call: str, method: str, key: str, on: bool) -> bool:
+    """Calls imsd's ``method`` (SetMuted, SetRecording) on ``call``; whether its call list then shows ``key``."""
+    flag = "true" if on else "false"
+    await phone.run(f"sudo busctl call {IMSD} {method} sb {shlex.quote(call)} {flag}")
     # imsd takes the change on its engine thread; the list follows within a moment.
     with anyio.move_on_after(3):
         while True:
@@ -392,10 +398,68 @@ async def set_muted(phone: Phone, call: str, muted: bool) -> bool:
                 await phone.text(f"sudo busctl --json=short call {IMSD} GetCalls")
             )
             for entry in listed["data"][0]:
-                if entry["uni"]["data"] == call and entry["muted"]["data"] == muted:
+                if entry["uni"]["data"] == call and entry[key]["data"] == on:
                     return True
             await anyio.sleep(0.2)
     return False
+
+
+async def set_muted(phone: Phone, call: str, muted: bool) -> bool:
+    return await set_flag(phone, call, "SetMuted", "muted", muted)
+
+
+def samples_of(wav: bytes) -> tuple[int, np.ndarray]:
+    """The rate and the samples, one column per channel."""
+    with wave.open(io.BytesIO(wav)) as file:
+        rate, count = file.getframerate(), file.getnchannels()
+        frames = np.frombuffer(file.readframes(file.getnframes()), "<i2")
+    return rate, frames.reshape(-1, count)
+
+
+def rms(wav: bytes, channel: int, start: float, end: float) -> float:
+    rate, samples = samples_of(wav)
+    part = samples[max(0, round(start * rate)) : round(end * rate), channel].astype(
+        float
+    )
+    return float(np.sqrt(np.mean(part**2))) if len(part) else 0.0
+
+
+def longest_zero_run(wav: bytes, channel: int) -> float:
+    """Seconds of the longest run of exact zeros: a muted microphone, as recorded."""
+    rate, samples = samples_of(wav)
+    zero = np.concatenate(([0], (samples[:, channel] == 0).astype(np.int8), [0]))
+    edges = np.flatnonzero(np.diff(zero))
+    runs = edges[1::2] - edges[::2]
+    return float(runs.max()) / rate if len(runs) else 0.0
+
+
+async def recording_helper(phone: Phone) -> dict[str, object]:
+    """The running recording helper's user and what each of its descriptors is."""
+    for line in (await phone.text("ps -eo pid=,user:32=,args=")).splitlines():
+        pid, user, args = line.split(None, 2)
+        if " --record " in f" {args} ":
+            listing = await phone.text(
+                f"sudo find /proc/{pid}/fd -mindepth 1 -printf '%f %l\\n'"
+            )
+            fds = dict(entry.split(" ", 1) for entry in listing.splitlines())
+            return {
+                "user": user,
+                "fds": {int(fd): target for fd, target in fds.items()},
+            }
+    return {}
+
+
+def helper_confined(helper: dict[str, object]) -> bool:
+    """The helper runs as the session user and holds only its pipe, /dev/null and its file."""
+    fds = helper.get("fds")
+    if helper.get("user") != "lillecarl" or not isinstance(fds, dict):
+        return False
+    return (
+        str(fds.get(0, "")).startswith("pipe:")
+        and fds.get(1) == fds.get(2) == "/dev/null"
+        and set(fds) == {0, 1, 2, 3}
+        and str(fds[3]).startswith(f"{RECORDINGS}/")
+    )
 
 
 async def tap(phone: Phone, point: tuple[float, float]) -> None:
@@ -417,7 +481,7 @@ async def incoming(
 
 
 async def call_test(
-    phone: Phone, to: str = FP4_NUMBER, caller: str = CALLER_ID
+    phone: Phone, to: str = FP4_NUMBER, caller: str = CALLER_ID, record: bool = False
 ) -> dict[str, object]:
     await phone.run(domicile("lock"))
     desk = await status(phone, Desk.USER)
@@ -442,15 +506,24 @@ async def call_test(
         twilio = Twilio(http, account)
         sid, call = await incoming(phone, twilio, to, caller)
         sys.stderr.write(f"fp4: {call} rings, Twilio {sid}\n")
+        # before the answer: the leg starts with the recording on
+        recorded = record and await set_flag(
+            phone, call, "SetRecording", "recording", True
+        )
         await anyio.sleep(1.5)
         answered = time.monotonic()
         await step("answered", "earpiece", ANSWER)
+        helper = await recording_helper(phone) if record else {}
         await step("speaker on", "speaker", SPEAKER)
         start, end = await speak(phone)
         muted = await set_muted(phone, call, True)
         muted_start, muted_end = await speak(phone)
         unmuted = await set_muted(phone, call, False)
         await step("speaker off", "earpiece", SPEAKER)
+        stopped = record and await set_flag(
+            phone, call, "SetRecording", "recording", False
+        )
+        recording_end = time.monotonic()
         await step("hung up", "speaker", HANG_UP)
         ended = await twilio.ended(sid)
         recording = await twilio.recording(sid)
@@ -481,9 +554,45 @@ async def call_test(
         "muted uplink silent": loud_muted[0] < MUTED_UNDER_FLOOR,
         "media muted": "imsd-media: mic: muted" in log,
     }
+    file: dict[str, object] = {}
+    if record:
+        newest = (await phone.text(f"ls -t {RECORDINGS}/*.wav | head -1")).strip()
+        owner, mode = (
+            await phone.text(f"stat -c '%U %a' {shlex.quote(newest)}")
+        ).split()
+        folder = (await phone.text(f"stat -c %a {RECORDINGS}")).strip()
+        wav = await phone.pull(newest)
+        rate, samples = samples_of(wav)
+        length = len(samples) / rate
+        file = {
+            "path": newest,
+            "owner": owner,
+            "mode": mode,
+            "folder mode": folder,
+            "channels": samples.shape[1],
+            "rate": rate,
+            "seconds": round(length, 1),
+            "expected seconds": round(recording_end - answered, 1),
+            "longest silence 0": round(longest_zero_run(wav, 0), 1),
+            "phrase rms 0": round(rms(wav, 0, *window), 1),
+            "tones rms 1": round(rms(wav, 1, 0, start - answered), 1),
+            "helper": helper,
+        }
+        checks |= {
+            "recording listed": recorded and stopped,
+            "recording file": (owner, mode, folder, samples.shape[1])
+            == ("lillecarl", "600", "700", 2)
+            and rate in (8000, 16000),
+            "recording length": abs(length - (recording_end - answered)) < 1.5,
+            "recorded phrase": rms(wav, 0, *window) > RECORDED_SOUND,
+            "recorded mute": longest_zero_run(wav, 0) >= muted_end - muted_start - 1.0,
+            "recorded far end": rms(wav, 1, 0, start - answered) > RECORDED_SOUND,
+            "helper as the user": helper_confined(helper),
+        }
     return {
         "passed": all(checks.values()),
         "checks": checks,
+        "recording": file,
         "call": call,
         "twilio": {
             "sid": sid,

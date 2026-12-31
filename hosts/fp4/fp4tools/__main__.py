@@ -151,6 +151,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--caller", default=CALLER_ID, help="a caller ID verified on the Twilio account"
     )
+    p.add_argument(
+        "--record",
+        action="store_true",
+        help="record the call through imsd and check the file",
+    )
     return parser.parse_args(argv)
 
 
@@ -229,7 +234,7 @@ async def run(phone: Phone, cmd: Command, args: argparse.Namespace) -> int:
             emit(readings)
             return code
         case Command.CALL_TEST:
-            result = await call_test(phone, args.to, args.caller)
+            result = await call_test(phone, args.to, args.caller, args.record)
             emit(result)
             return 0 if result["passed"] else 1
     return 0

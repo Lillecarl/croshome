@@ -6,12 +6,16 @@ import json
 import wave
 
 from .call import (
+    RECORDINGS,
     Route,
     channels,
     digits_heard,
     digits_match,
+    helper_confined,
+    longest_zero_run,
     loudness,
     media_of,
+    rms,
     route_of,
 )
 
@@ -134,3 +138,31 @@ def test_loudness_finds_speech_over_the_call_floor() -> None:
     fp4, twilio = loudness(two_channel(loud, quiet), 4.0, 6.0)
     assert fp4 > 20
     assert twilio == 1.0
+
+
+def test_longest_zero_run_finds_a_muted_span() -> None:
+    sound = [100 if n % 2 else -100 for n in range(8000 * 10)]
+    for n in range(8000 * 3, 8000 * 7):
+        sound[n] = 0
+    sound[8000 * 8] = 0
+    wav = two_channel(sound, [0] * len(sound))
+    assert longest_zero_run(wav, 0) == 4.0
+    assert longest_zero_run(wav, 1) == 10.0
+
+
+def test_rms_of_a_window() -> None:
+    sound = [0] * (8000 * 4)
+    for n in range(8000, 8000 * 2):
+        sound[n] = 1000 if n % 2 else -1000
+    wav = two_channel(sound, sound)
+    assert rms(wav, 0, 1.0, 2.0) == 1000.0
+    assert rms(wav, 1, 2.0, 4.0) == 0.0
+
+
+def test_helper_confined_to_its_pipe_and_file() -> None:
+    fds = {0: "pipe:[123]", 1: "/dev/null", 2: "/dev/null", 3: f"{RECORDINGS}/x.wav"}
+    assert helper_confined({"user": "lillecarl", "fds": fds})
+    assert not helper_confined({"user": "root", "fds": fds})
+    assert not helper_confined({"user": "lillecarl", "fds": fds | {4: "socket:[9]"}})
+    assert not helper_confined({"user": "lillecarl", "fds": fds | {1: "pipe:[7]"}})
+    assert not helper_confined({})
