@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from enum import StrEnum
 from typing import Final
@@ -212,7 +213,7 @@ async def run(phone: Phone, cmd: Command, args: argparse.Namespace) -> int:
         case Command.EVAL:
             emit(await evaluate(phone, args.expression, args.window))
         case Command.DOMICILE:
-            sys.stdout.write(await phone.text(domicile(" ".join(args.args))))
+            sys.stdout.write(await phone.text(domicile(shlex.join(args.args))))
         case Command.DEPLOY:
             result = await deploy(phone, args.system, args.pin)
             emit(result)
