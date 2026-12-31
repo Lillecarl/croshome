@@ -18,6 +18,7 @@ from typing import Final
 
 import anyio
 
+from .call import CALLER_ID, FP4_NUMBER, call_test
 from .charge import FLOOR, cycle
 from .desk import domicile, evaluate, screenshot, wake
 from .guard import IN_USE_EXIT, InUse, step_aside
@@ -43,6 +44,7 @@ class Command(StrEnum):
     DEPLOY = "deploy"
     REBOOT = "reboot"
     CHARGE_CYCLE = "charge-cycle"
+    CALL_TEST = "call-test"
 
 
 #: Commands that put input in.
@@ -57,7 +59,12 @@ INPUT: Final = frozenset(
     }
 )
 #: Commands that change the phone's state, and so step aside while a person uses it.
-GUARDED: Final = INPUT | {Command.DEPLOY, Command.REBOOT, Command.CHARGE_CYCLE}
+GUARDED: Final = INPUT | {
+    Command.DEPLOY,
+    Command.REBOOT,
+    Command.CHARGE_CYCLE,
+    Command.CALL_TEST,
+}
 
 
 def parse(argv: list[str] | None = None) -> argparse.Namespace:
@@ -135,6 +142,14 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--until", choices=("charging", "held"), default="charging")
     p.add_argument("--timeout", type=float, default=3 * 3600.0)
     p.add_argument("--pin", default=DEFAULT_PIN)
+    p = sub.add_parser(
+        Command.CALL_TEST,
+        help="Twilio calls the phone; answer, Speaker and hang up by touch, and check the sound",
+    )
+    p.add_argument("--to", default=FP4_NUMBER)
+    p.add_argument(
+        "--caller", default=CALLER_ID, help="a caller ID verified on the Twilio account"
+    )
     return parser.parse_args(argv)
 
 
@@ -212,6 +227,10 @@ async def run(phone: Phone, cmd: Command, args: argparse.Namespace) -> int:
             )
             emit(readings)
             return code
+        case Command.CALL_TEST:
+            result = await call_test(phone, args.to, args.caller)
+            emit(result)
+            return 0 if result["passed"] else 1
     return 0
 
 
