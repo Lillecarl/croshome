@@ -1,0 +1,49 @@
+// What the phone shell does on a locked desk through services that Domicile
+// ships no rule for, for `programs.domicile.lockRules.script`. Its
+// docs/LOCK.md tells what a rule reads. Dialing, texts and the owner's own
+// number are in none of these, so they stay refused. polkit reads ES5.
+polkit.addRule(function (action) {
+  var IMSD = "net.catcrafts.IMS1";
+  var POWER = "dev.lillecarl.plugd.Power";
+
+  if (action.lookup("bus") !== "system") return;
+  var path = action.lookup("path");
+  var iface = action.lookup("interface");
+  var member = action.lookup("member");
+
+  if (action.id == "org.domicile.lock.dbus-match") {
+    if (member !== undefined) return;
+    var sender = action.lookup("sender");
+    // imsd tells of texts too, on another interface of the same object.
+    if (sender === IMSD && path === "/net/catcrafts/IMS1" && iface === IMSD) return polkit.Result.YES;
+    if (sender === POWER && path === undefined && iface === undefined) return polkit.Result.YES;
+    return;
+  }
+
+  if (action.id != "org.domicile.lock.dbus-call") return;
+  var destination = action.lookup("destination");
+  var body = action.lookup("body");
+
+  // A call over IMS: see it, answer it, end it. The argument is the call's id.
+  if (destination === IMSD && path === "/net/catcrafts/IMS1" && iface === IMSD) {
+    if (member === "GetCalls" && body === "[]") return polkit.Result.YES;
+    var signature = action.lookup("signature");
+    if ((member === "Accept" || member === "HangUp") && signature === "s") return polkit.Result.YES;
+    // imsd refuses an id with no call up, so this opens no microphone outside a call.
+    if (member === "SetMuted" && signature === "sb") return polkit.Result.YES;
+    // A recording may be stopped here, and started only on the open phone.
+    if (member === "SetRecording" && signature === "sb" && JSON.parse(body)[1] === false) return polkit.Result.YES;
+    return;
+  }
+
+  // The battery, as plugd estimates it.
+  if (
+    destination === POWER &&
+    path === "/dev/lillecarl/plugd/power" &&
+    iface === "org.freedesktop.DBus.Properties" &&
+    member === "GetAll" &&
+    body === JSON.stringify([POWER + "1"])
+  ) {
+    return polkit.Result.YES;
+  }
+});

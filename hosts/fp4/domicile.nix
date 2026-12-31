@@ -187,6 +187,21 @@ in
         inherit (domicile) rev;
       }).domicile;
     miracast = false;
+    # Domicile has no built-in phone entries: polkit alone decides what the
+    # locked shell may call. The script is domicile-svelte's
+    # mobile/shell/lock.rules, copied here until it is on its main.
+    # callAudio is off: it serves modem calls through callaudiod, and Tre
+    # gives fp4 none (VoLTE only); on, the locked screen could unmute the
+    # microphone with no call up.
+    lockRules = {
+      users = [ "lillecarl" ];
+      phone = {
+        calls = true;
+        sensors = true;
+        feedbackApps = [ "org.domicile.Phone" ];
+      };
+      script = builtins.readFile ./domicile-lock.rules;
+    };
   };
 
   # The cameras give raw Bayer frames that only libcamera turns into
