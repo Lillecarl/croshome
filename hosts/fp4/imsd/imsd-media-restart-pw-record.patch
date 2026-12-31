@@ -1,0 +1,37 @@
+--- a/implementations/media.cpp
++++ b/implementations/media.cpp
+@@ -486,7 +486,9 @@
+ struct Child { pid_t pid = -1; int fd = -1; };
+ Child SpawnPw(bool play, bool toChild, int rate) {
+     int pipefd[2];
+-    if (pipe(pipefd) != 0) return {};
++    // Close-on-exec: the main and mic threads spawn at once, and a pipe end a
++    // sibling helper inherits keeps this one's EOF from ever arriving.
++    if (pipe2(pipefd, O_CLOEXEC) != 0) return {};
+     const AudioSession* as = nullptr;
+     if (geteuid() == 0 && !Session().name.empty()) as = &Session();
+     const char* tool = play ? "pw-play" : "pw-record";
+@@ -955,6 +957,23 @@
+             auto next = Clock::now();
+             while (!stop.load()) {
+                 if (!ReadExact(fd, raw.data(), raw.size())) {
++                    if (pid > 0 && !stop.load()) {
++                        // pw-record ends with "no target node available" when it
++                        // connects while the card profile switches, as the shell
++                        // does when a call is answered. Start it again; the main
++                        // loop sends silence meanwhile.
++                        st.micOn.store(false);
++                        close(fd);
++                        int status = 0;
++                        waitpid(pid, &status, 0);
++                        std::println(std::cerr, "imsd-media: mic: pw-record ended (status {:#x}); starting it again", status);
++                        std::this_thread::sleep_for(std::chrono::milliseconds(200));
++                        Child rec = SpawnPw(false, /*toChild=*/false, rate);
++                        fd = rec.fd;
++                        pid = rec.pid;
++                        if (pid < 0) break;
++                        continue;
++                    }
+                     std::println(std::cerr, "imsd-media: mic: {} EOF; silence fallback", pid > 0 ? "pw-record" : "MIC_SRC");
+                     break;
+                 }

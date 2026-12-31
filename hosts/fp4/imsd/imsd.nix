@@ -69,7 +69,10 @@ stdenv.mkDerivation (finalAttrs: {
   # stays in between: its SIGKILL hit sudo and left pw-record recording the
   # mic after the call (two orphans on fp4, 2026-12-31). The child now takes
   # the session's account itself and execs the helper.
-  patches = [ ./imsd-media-run-helpers-as-the-session.patch ];
+  patches = [
+    ./imsd-media-run-helpers-as-the-session.patch
+    ./imsd-media-restart-pw-record.patch
+  ];
 
   nativeBuildInputs = [
     crafter-build
