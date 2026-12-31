@@ -2,9 +2,10 @@
 
 Twilio places the call and records both directions, one channel each. On the
 FP4 the tool answers by touch, turns Speaker on and off, speaks a phrase into
-the microphone through the loudspeaker, and hangs up by touch. It reads the
-sound route after each step. After the call it reads imsd's media counters and
-transcribes each recording channel: the phrase's digits must be in one.
+the microphone through the loudspeaker, mutes the call through imsd and speaks
+it again, and hangs up by touch. It reads the sound route after each step.
+After the call it reads imsd's media counters and the loudness of the FP4's
+channel: the phrase must be loud there unmuted and absent muted.
 
 The phrase comes from espeak-ng and the transcript from whisper.cpp with its
 English model, all from ``tools.nix`` beside this file, built on this host.
@@ -41,6 +42,8 @@ FP4_NUMBER: Final = "+46761954367"
 CALLER_ID: Final = "+46736330876"
 API: Final = "https://api.twilio.com/2010-04-01"
 SECRETS: Final = "/run/secrets/lillecarl"
+#: busctl's service, object and interface for imsd's call methods.
+IMSD: Final = "net.catcrafts.IMS1 /net/catcrafts/IMS1 net.catcrafts.IMS1"
 
 #: Lock screen buttons, CSS px. While it rings the right button answers; during
 #: the call it is Speaker, and the left one hangs up.
@@ -58,6 +61,9 @@ WHISPER_RATE: Final = 16000
 #: Twilio's recording starts a little after it.
 PHRASE_MARGIN: Final = 1.5
 SPEECH_OVER_FLOOR: Final = 4.0
+#: A muted uplink carries encoded zeros: under its call's floor, never the
+#: phrase's 15 (the floor includes Twilio's own silence and the room).
+MUTED_UNDER_FLOOR: Final = 2.0
 #: The loudspeaker's volume while the phrase plays. At the desk's 0.10 the
 #: microphone heard it barely over the room.
 PHRASE_VOLUME: Final = "0.6"
@@ -375,6 +381,23 @@ async def speak(phone: Phone) -> tuple[float, float]:
         await phone.run(as_desk(Desk.USER, f"wpctl set-volume {sink} {was}"))
 
 
+async def set_muted(phone: Phone, call: str, muted: bool) -> bool:
+    """Mutes or unmutes ``call`` through imsd; whether imsd's call list then says so."""
+    flag = "true" if muted else "false"
+    await phone.run(f"sudo busctl call {IMSD} SetMuted sb {shlex.quote(call)} {flag}")
+    # imsd takes the change on its engine thread; the list follows within a moment.
+    with anyio.move_on_after(3):
+        while True:
+            listed = json.loads(
+                await phone.text(f"sudo busctl --json=short call {IMSD} GetCalls")
+            )
+            for entry in listed["data"][0]:
+                if entry["uni"]["data"] == call and entry["muted"]["data"] == muted:
+                    return True
+            await anyio.sleep(0.2)
+    return False
+
+
 async def tap(phone: Phone, point: tuple[float, float]) -> None:
     await wake(phone)
     await press(phone, *point)
@@ -424,6 +447,9 @@ async def call_test(
         await step("answered", "earpiece", ANSWER)
         await step("speaker on", "speaker", SPEAKER)
         start, end = await speak(phone)
+        muted = await set_muted(phone, call, True)
+        muted_start, muted_end = await speak(phone)
+        unmuted = await set_muted(phone, call, False)
         await step("speaker off", "earpiece", SPEAKER)
         await step("hung up", "speaker", HANG_UP)
         ended = await twilio.ended(sid)
@@ -435,6 +461,11 @@ async def call_test(
     media = media_of(log)
     window = (start - answered - PHRASE_MARGIN, end - answered + PHRASE_MARGIN)
     loud = loudness(recording, *window)
+    # The recording lags the answer tap by up to PHRASE_MARGIN: this window
+    # stays inside the muted span, which began before muted_start and ended
+    # after muted_end (measured: a flat 8.2 RMS there, the room 100 after).
+    muted_window = (muted_start - answered, muted_end - answered - PHRASE_MARGIN)
+    loud_muted = loudness(recording, *muted_window)
     # The transcript is evidence for a reader, not a gate: whisper read the
     # digits in only 4 of 10 good calls through loudspeaker, microphone and AMR.
     heard = [
@@ -446,6 +477,9 @@ async def call_test(
         "received digits": media.get("tones") == str(len(DIGITS)),
         "sent microphone": int(media.get("tx_mic", 0)) > 0,
         "phrase in recording": max(loud) > SPEECH_OVER_FLOOR,
+        "mute listed": muted and unmuted,
+        "muted uplink silent": loud_muted[0] < MUTED_UNDER_FLOOR,
+        "media muted": "imsd-media: mic: muted" in log,
     }
     return {
         "passed": all(checks.values()),
@@ -460,6 +494,8 @@ async def call_test(
         "media": media,
         "window": [round(x, 1) for x in window],
         "loudness": [round(x, 1) for x in loud],
+        "muted window": [round(x, 1) for x in muted_window],
+        "muted loudness": [round(x, 1) for x in loud_muted],
         "heard": heard,
         "digits heard": any(
             digits_match(PHRASE_DIGITS, digits_heard(t)) for t in heard
