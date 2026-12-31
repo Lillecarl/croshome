@@ -489,8 +489,10 @@ in
               max_lifetime
               ;
             instance_types = [
-              # No disk of their own: these get the volume below. First only
-              # until an edit is measured on one; then they go last.
+              # No disk of their own: these get the volume below. First, as
+              # they cost least, and pynixd's AWS key may not ask which types
+              # have a disk: until it may, each type gets a volume. An edit
+              # takes 130-140 s on one (2026-12-31).
               "c8g.metal-48xl"
               "c8g.48xlarge"
               "m8g.48xlarge"
@@ -547,6 +549,20 @@ in
             root_gib = 600;
             max_lifetime = 6 * 3600;
             installer_url = "https://claude-impure-cache-lab-86ad2d7b.s3.eu-north-1.amazonaws.com/installer/pynixd-x86_64-linux.tar.zst";
+          };
+          # The same machines with a disk of their own or a new volume, and
+          # the bucket: the twin of spot-arm-big-s3.
+          templates.spot-x86-big-s3 = {
+            inherit (config.services.pynixd.settings.provisioning.ec2.templates.spot-x86-big)
+              instance_types
+              max_lifetime
+              ;
+            inherit (config.services.pynixd.settings.provisioning.ec2.templates.spot-arm-big-s3)
+              instance_store
+              store_volume
+              root_gib
+              instance_profile
+              ;
           };
           # VM tests that need a quiet host (nixidae/nixidae#2360): 8 vCPU,
           # 64 GiB, an NVMe disk of its own, nested virtualization. Spot in
@@ -637,42 +653,60 @@ in
               idle_seconds = 600;
               launch_timeout = 300;
             }
-            # aws-arm-big with a bucket in place of the volume, on trial. Its
-            # feature is its own, and no rule names the pool: only a client
-            # that asks for `pynixd-pool://aws-arm-big-s3` builds here.
-            {
-              name = "aws-arm-big-s3";
-              template = "spot-arm-big-s3";
-              systems = [ "aarch64-linux" ];
-              features = [
-                "aws-spot-big-s3"
-                "big-parallel"
-              ];
-              mandatory_features = [ "aws-spot-big-s3" ];
-              max_instances = 1;
-              derivation_plugins = [
-                {
-                  kind = "impure-cache";
-                  bucket = {
-                    url = "s3://pynixd-pool-cache-5d1e7a90/aws-arm-big?region=eu-north-1";
-                    # Chromium's source is about 1 GB. An engine is 0.3 GB.
-                    publish_from = 500000000;
-                    # What no cache has comes from here, over the internet: a
-                    # new machine then finds it in the bucket.
-                    inputs_from = 16000000;
-                  };
+          ]
+          # aws-arm-big and aws-x86-big with a bucket in place of the volume.
+          # ./chromium-pool.nix sends Domicile's new recipe here. Both use one
+          # place in the bucket: a key names its system, and Chromium's source
+          # is the same for both.
+          ++
+            map
+              (
+                pool:
+                pool
+                // {
+                  features = [
+                    "aws-spot-big-s3"
+                    "big-parallel"
+                  ];
+                  mandatory_features = [ "aws-spot-big-s3" ];
+                  max_instances = 1;
+                  derivation_plugins = [
+                    {
+                      kind = "impure-cache";
+                      bucket = {
+                        url = "s3://pynixd-pool-cache-5d1e7a90/aws-arm-big?region=eu-north-1";
+                        # Chromium's source is about 1 GB. An engine is 0.3 GB.
+                        publish_from = 500000000;
+                        # What no cache has comes from here, over the internet: a
+                        # new machine then finds it in the bucket.
+                        inputs_from = 16000000;
+                      };
+                    }
+                  ];
+                  fetch_fixed_inputs_from = 8388608;
+                  deferred_optimise = true;
+                  slots = 2;
+                  # It starts while the inputs of the build come (nixidae/nixidae#2458),
+                  # and ends when nothing more waits for it (#2461).
+                  launch_ahead_seconds = 900;
+                  idle_seconds = 30;
+                  idle_max_seconds = 30;
+                  launch_timeout = 300;
                 }
-              ];
-              fetch_fixed_inputs_from = 8388608;
-              deferred_optimise = true;
-              slots = 2;
-              # It starts while the inputs of the build come (nixidae/nixidae#2458),
-              # and ends when nothing more waits for it (#2461).
-              launch_ahead_seconds = 900;
-              idle_seconds = 30;
-              idle_max_seconds = 30;
-              launch_timeout = 300;
-            }
+              )
+              [
+                {
+                  name = "aws-arm-big-s3";
+                  template = "spot-arm-big-s3";
+                  systems = [ "aarch64-linux" ];
+                }
+                {
+                  name = "aws-x86-big-s3";
+                  template = "spot-x86-big-s3";
+                  systems = [ "x86_64-linux" ];
+                }
+              ]
+          ++ [
             # aws-arm-big's twin for x86_64-linux (`pynixd-pool://aws-x86-big`).
             {
               name = "aws-x86-big";
