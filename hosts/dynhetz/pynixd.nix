@@ -489,17 +489,17 @@ in
               max_lifetime
               ;
             instance_types = [
-              # No disk of their own: these get the volume below. First, as
-              # they cost least, and pynixd's AWS key may not ask which types
-              # have a disk: until it may, each type gets a volume. An edit
-              # takes 130-140 s on one (2026-12-31).
-              "c8g.metal-48xl"
-              "c8g.48xlarge"
-              "m8g.48xlarge"
+              # A disk of their own first. With the volume below, which the
+              # others need, a c8g costs about the same ($0.82 and the volume
+              # against $1.02 in 1b, 2026-12-31), and AWS refused all three
+              # others at each of the four launches that asked that day.
               "c8gd.metal-48xl"
               "c8gd.48xlarge"
+              "c8g.metal-48xl"
+              "c8g.48xlarge"
               "m8gd.metal-48xl"
               "m8gd.48xlarge"
+              "m8g.48xlarge"
               "r8gd.metal-48xl"
               "r8gd.48xlarge"
             ];
