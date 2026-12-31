@@ -6,10 +6,8 @@ the microphone through the loudspeaker, and hangs up by touch. It reads the
 sound route after each step. After the call it reads imsd's media counters and
 transcribes each recording channel: the phrase's digits must be in one.
 
-The phrase comes from espeak-ng and the transcript from whisper.cpp, both on
-this host: ``FP4_ESPEAK_NG`` and ``FP4_WHISPER_CLI`` name them when PATH does
-not, and ``FP4_WHISPER_MODEL`` names an English ggml model (``base.en`` is
-enough).
+The phrase comes from espeak-ng and the transcript from whisper.cpp with its
+English model, all from ``tools.nix`` beside this file, built on this host.
 
 The Twilio API key is read from ``/run/secrets/lillecarl/TWILIO_*`` (croshome
 ``home/twilio.nix``). The caller ID must be verified on the Twilio account.
@@ -19,10 +17,9 @@ from __future__ import annotations
 
 import io
 import json
-import os
+import pathlib
 import re
 import shlex
-import shutil
 import sys
 import tempfile
 import time
@@ -239,36 +236,37 @@ def digits_match(want: str, heard: str) -> bool:
     return row[-1] >= len(want) - 1
 
 
-def tool(variable: str, name: str) -> str:
-    found = os.environ.get(variable) or shutil.which(name)
-    if not found:
-        raise RuntimeError(f"no {name}: put it on PATH or name it in {variable}")
-    return found
+TOOLS_NIX: Final = pathlib.Path(__file__).with_name("tools.nix")
 
 
-async def speech(text: str) -> bytes:
+async def build_tools() -> pathlib.Path:
+    """The store path of ``tools.nix``: ``bin/espeak-ng``, ``bin/whisper-cli`` and ``share/whisper``."""
     done = await anyio.run_process(
-        [tool("FP4_ESPEAK_NG", "espeak-ng"), "-s", "140", "--stdout", text]
+        ["pynix", "build", "--file", str(TOOLS_NIX), "--print-out-paths"]
+    )
+    return pathlib.Path(done.stdout.decode().split()[-1])
+
+
+async def speech(tools: pathlib.Path, text: str) -> bytes:
+    done = await anyio.run_process(
+        [str(tools / "bin/espeak-ng"), "-s", "140", "--stdout", text]
     )
     return done.stdout
 
 
-async def transcribe(wav: bytes) -> str:
+async def transcribe(tools: pathlib.Path, wav: bytes) -> str:
     with wave.open(io.BytesIO(wav)) as file:
         # whisper-cli 1.9.5 dies with SIGSEGV on a clip with next to no audio.
         if file.getnframes() < file.getframerate():
             return ""
-    model = os.environ.get("FP4_WHISPER_MODEL")
-    if not model:
-        raise RuntimeError("FP4_WHISPER_MODEL names no whisper.cpp model")
     with tempfile.NamedTemporaryFile(suffix=".wav") as file:
         file.write(wav)
         file.flush()
         done = await anyio.run_process(
             [
-                tool("FP4_WHISPER_CLI", "whisper-cli"),
+                str(tools / "bin/whisper-cli"),
                 "-m",
-                model,
+                str(tools / "share/whisper/ggml-small.en.bin"),
                 "-f",
                 file.name,
                 "-nt",
@@ -402,7 +400,8 @@ async def call_test(
     desk = await status(phone, Desk.USER)
     if not desk or not desk["locked"]:
         raise RuntimeError(f"the desk did not lock: {desk}")
-    await phone.push(await speech(PHRASE), PHRASE_PATH)
+    tools = await build_tools()
+    await phone.push(await speech(tools, PHRASE), PHRASE_PATH)
     await phone.run(f"chmod 644 {PHRASE_PATH}")
     since = (await phone.text("date '+%Y-%m-%d %H:%M:%S'")).strip()
     account = await secret("TWILIO_ACCOUNT_SID")
@@ -438,7 +437,9 @@ async def call_test(
     loud = loudness(recording, *window)
     # The transcript is evidence for a reader, not a gate: whisper read the
     # digits in only 4 of 10 good calls through loudspeaker, microphone and AMR.
-    heard = [await transcribe(channel) for channel in channels(recording, *window)]
+    heard = [
+        await transcribe(tools, channel) for channel in channels(recording, *window)
+    ]
     checks = {
         "route": all(s.ok for s in steps),
         "received sound": int(media.get("rx_played", 0)) > 0,
