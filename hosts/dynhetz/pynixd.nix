@@ -489,6 +489,11 @@ in
               max_lifetime
               ;
             instance_types = [
+              # No disk of their own: these get the volume below. First only
+              # until an edit is measured on one; then they go last.
+              "c8g.metal-48xl"
+              "c8g.48xlarge"
+              "m8g.48xlarge"
               "c8gd.metal-48xl"
               "c8gd.48xlarge"
               "m8gd.metal-48xl"
@@ -497,6 +502,14 @@ in
               "r8gd.48xlarge"
             ];
             instance_store = true;
+            # New with each machine that needs it, and gone with it
+            # (nixidae/nixidae#2462).
+            store_volume = {
+              size_gib = 300;
+              iops = 16000;
+              throughput = 1000;
+              keep = false;
+            };
             root_gib = 40;
             # It may read, write, list and delete below one prefix of the bucket.
             instance_profile = "pynixd-pool-cache-aws-arm-big";
@@ -653,7 +666,11 @@ in
               fetch_fixed_inputs_from = 8388608;
               deferred_optimise = true;
               slots = 2;
-              idle_seconds = 600;
+              # It starts while the inputs of the build come (nixidae/nixidae#2458),
+              # and ends when nothing more waits for it (#2461).
+              launch_ahead_seconds = 900;
+              idle_seconds = 30;
+              idle_max_seconds = 30;
               launch_timeout = 300;
             }
             # aws-arm-big's twin for x86_64-linux (`pynixd-pool://aws-x86-big`).
