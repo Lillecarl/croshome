@@ -7,9 +7,9 @@ in
   imports = [
     ./backbone.nix
     ./healthcheck.nix
-    ./imsd
     ./plugd.nix
     ./touchpad.nix
+    ./volte.nix
     ./waydroid-camera.nix
     ./waydroid-nfc.nix
   ];
@@ -154,6 +154,7 @@ in
     networking.networkmanager.enable = true;
     networking.wireless.enable = lib.mkDefault false;
     networking.modemmanager.enable = true;
+    croshome.volte.ims = "imsd";
     # Mobile data on 3 SE (Hallon rides it). The modem's own profile list
     # has no 3 SE entry, so the APN is set here, not auto-configured.
     networking.networkmanager.ensureProfiles.profiles.tre = {
