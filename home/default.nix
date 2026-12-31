@@ -25,6 +25,7 @@
     ./ai-keys.nix
     ./hcloud.nix
     ./twilio.nix
+    ./elks.nix
     ./agents.nix
     ./ask.nix
     ../modules/home/claude-code.nix
