@@ -29,6 +29,22 @@ each comment is `NONE`, `CONTRIBUTOR` or `FIRST_TIME_CONTRIBUTOR`. `gh api
 repos/O/R/issues/N` and `.../issues/N/comments` carry it; `gh issue view
 --json` lacks it for the issue itself.
 
+Contributing to a project User does not own: everything Agent has goes in the
+first post. The two rules above still decide whether it goes out; this one
+decides what is drafted. Applies to replies too.
+- Code exists in any form, User's own tree included: adapt it, open a draft
+  PR linked from the issue, never an issue asking whether to send it. Say
+  maintainers may take, rewrite or close it.
+- Not reasons to hold code back: they may not want it; it needs adapting; it
+  adds a dependency or fails today (state that, with numbers); it waits on
+  another open PR (base it on their default branch, or name the stack).
+- Bug: runnable repro, versions, expected vs actual, cause if found, a fix
+  with a test.
+- Fit upstream: drop what only User's setup needs (Nix, house style); follow
+  their CONTRIBUTING and templates. No secrets or private paths in logs.
+- Body stays inside prose.md's budget, ask first. The rest goes in the diff,
+  a branch or `<details>`. Show User the whole package once, for one approval.
+
 Phabricator/Phorge tasks (Dynamist board): Agent never changes a task's
 status — no resolve, close, wontfix or invalid, on any task. Finished work:
 move to the Done column, comment the proof; status stays open. The team closes
