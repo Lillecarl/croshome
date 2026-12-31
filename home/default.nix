@@ -24,6 +24,7 @@
     ./agent-python.nix
     ./ai-keys.nix
     ./hcloud.nix
+    ./twilio.nix
     ./agents.nix
     ./ask.nix
     ../modules/home/claude-code.nix
