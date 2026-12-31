@@ -5,7 +5,15 @@ import io
 import json
 import wave
 
-from .call import Route, channels, digits_heard, digits_match, media_of, route_of
+from .call import (
+    Route,
+    channels,
+    digits_heard,
+    digits_match,
+    loudness,
+    media_of,
+    route_of,
+)
 
 AMP_ON = "numid=5,iface=MIXER,name='aw882xx_pa_switch_r'\n  ; type=ENUMERATED\n  : values=0\n"
 AMP_OFF = AMP_ON.replace("values=0", "values=1")
@@ -116,3 +124,13 @@ def test_digits_as_numerals_or_words() -> None:
     assert digits_heard("F-O Microphone Test 7 4 9 2") == "7492"
     assert digits_heard("Fairphone microphone test. Seven, four, nine, two.") == "7492"
     assert digits_heard("Testsamtal.") == ""
+
+
+def test_loudness_finds_speech_over_the_call_floor() -> None:
+    quiet = [100 if n % 2 else -100 for n in range(8000 * 10)]
+    loud = list(quiet)
+    for n in range(8000 * 4, 8000 * 6):
+        loud[n] = 3000 if n % 2 else -3000
+    fp4, twilio = loudness(two_channel(loud, quiet), 4.0, 6.0)
+    assert fp4 > 20
+    assert twilio == 1.0

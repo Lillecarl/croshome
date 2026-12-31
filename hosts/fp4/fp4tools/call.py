@@ -60,6 +60,7 @@ WHISPER_RATE: Final = 16000
 #: Seconds kept before and after the phrase: the clock is the answer tap, and
 #: Twilio's recording starts a little after it.
 PHRASE_MARGIN: Final = 1.5
+SPEECH_OVER_FLOOR: Final = 4.0
 #: The loudspeaker's volume while the phrase plays. At the desk's 0.10 the
 #: microphone heard it barely over the room.
 PHRASE_VOLUME: Final = "0.6"
@@ -192,6 +193,36 @@ def digits_heard(transcript: str) -> str:
         for token in re.findall(r"[a-z]+|\d", transcript.lower())
         if token.isdigit() or token in words
     )
+
+
+def loudness(wav: bytes, start: float, end: float) -> list[float]:
+    """Each channel's RMS from ``start`` to ``end`` seconds over its quiet half-second RMS.
+
+    A channel that carries the phrase reads far over 1 (measured 2026-12-31:
+    15 on fp4's channel); a dead uplink reads about 1, its noise floor
+    against itself. The quiet is the 20th percentile of the half seconds: in
+    an 11 s call speech and DTMF echo filled half of them, so the median was
+    no floor.
+    """
+    with wave.open(io.BytesIO(wav)) as file:
+        rate, count = file.getframerate(), file.getnchannels()
+        frames = np.frombuffer(file.readframes(file.getnframes()), "<i2")
+    ratios: list[float] = []
+    for n in range(count):
+        samples = frames[n::count].astype(float)
+        half = rate // 2
+        blocks = [
+            samples[i : i + half] for i in range(0, len(samples) - half + 1, half)
+        ]
+        floor = (
+            float(np.percentile([np.sqrt(np.mean(b**2)) for b in blocks], 20))
+            if blocks
+            else 0.0
+        )
+        part = samples[max(0, round(start * rate)) : round(end * rate)]
+        level = float(np.sqrt(np.mean(part**2))) if len(part) else 0.0
+        ratios.append(level / floor if floor else 0.0)
+    return ratios
 
 
 def digits_match(want: str, heard: str) -> bool:
@@ -404,15 +435,16 @@ async def call_test(
     )
     media = media_of(log)
     window = (start - answered - PHRASE_MARGIN, end - answered + PHRASE_MARGIN)
+    loud = loudness(recording, *window)
+    # The transcript is evidence for a reader, not a gate: whisper read the
+    # digits in only 4 of 10 good calls through loudspeaker, microphone and AMR.
     heard = [await transcribe(channel) for channel in channels(recording, *window)]
     checks = {
         "route": all(s.ok for s in steps),
         "received sound": int(media.get("rx_played", 0)) > 0,
         "received digits": media.get("tones") == str(len(DIGITS)),
         "sent microphone": int(media.get("tx_mic", 0)) > 0,
-        "phrase in recording": any(
-            digits_match(PHRASE_DIGITS, digits_heard(t)) for t in heard
-        ),
+        "phrase in recording": max(loud) > SPEECH_OVER_FLOOR,
     }
     return {
         "passed": all(checks.values()),
@@ -425,5 +457,10 @@ async def call_test(
         },
         "steps": [asdict(s) for s in steps],
         "media": media,
+        "window": [round(x, 1) for x in window],
+        "loudness": [round(x, 1) for x in loud],
         "heard": heard,
+        "digits heard": any(
+            digits_match(PHRASE_DIGITS, digits_heard(t)) for t in heard
+        ),
     }
