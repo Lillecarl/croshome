@@ -1,0 +1,34 @@
+--- a/interfaces/Imsd-Messages.cppm
++++ b/interfaces/Imsd-Messages.cppm
+@@ -197,16 +197,16 @@
+         return false;
+     }
+ 
+-    // Map a dialled string to a Request-URI (imscall.ruri_for): E.164/national
+-    // numbers become user=phone SIP URIs at the home domain; a bare short code
+-    // gets phone-context.
++    // Map a dialled string to a Request-URI (imscall.ruri_for): E.164 numbers
++    // become user=phone SIP URIs at the home domain; a national number or a
++    // short code is a home-local number with phone-context (TS 24.229),
++    // so the network's own digit analysis applies its country.
+     inline std::string RuriFor(std::string_view target, std::string_view domain) {
+         std::string t;
+         for (char ch : target)
+             if (ch != ' ') t.push_back(ch);
+         if (t.starts_with("+")) return std::format("sip:{}@{};user=phone", t, domain);
+         if (t.starts_with("00")) return std::format("sip:+{}@{};user=phone", t.substr(2), domain);
+-        if (t.starts_with("0") && t.size() >= 9) return std::format("sip:+31{}@{};user=phone", t.substr(1), domain);
+         return std::format("sip:{};phone-context={}@{};user=phone", t, domain, domain);
+     }
+ 
+--- a/tests/Messages/main.cpp
++++ b/tests/Messages/main.cpp
+@@ -297,7 +297,7 @@
+     // ---- RuriFor variants
+     Eq(RuriFor("1233", c.id.domain), "sip:1233;phone-context=ims.mnc001.mcc001.3gppnetwork.org@ims.mnc001.mcc001.3gppnetwork.org;user=phone", "ruri short code");
+     Eq(RuriFor("+31612345678", c.id.domain), "sip:+31612345678@ims.mnc001.mcc001.3gppnetwork.org;user=phone", "ruri E.164");
+-    Eq(RuriFor("0612345678", c.id.domain), "sip:+31612345678@ims.mnc001.mcc001.3gppnetwork.org;user=phone", "ruri Dutch national");
++    Eq(RuriFor("0612345678", c.id.domain), "sip:0612345678;phone-context=ims.mnc001.mcc001.3gppnetwork.org@ims.mnc001.mcc001.3gppnetwork.org;user=phone", "ruri national number is home-local");
+     Eq(RuriFor("0031612345678", c.id.domain), "sip:+31612345678@ims.mnc001.mcc001.3gppnetwork.org;user=phone", "ruri 00 intl");
+     // ---- ScPsi: the service centre's PSI is its international number, never a dialled-number guess
+     Eq(ScPsi("+31653131313", c.id.domain).value_or(""), "sip:+31653131313@ims.mnc001.mcc001.3gppnetwork.org;user=phone", "the service centre's PSI");
