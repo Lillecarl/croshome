@@ -199,11 +199,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798714909,
-        "narHash": "sha256-MLaGEXQiAB2TjU6ityWVCawnWotSlDWLf912z429uAw=",
+        "lastModified": 1798722743,
+        "narHash": "sha256-weVKAGnOBHNAJ74bMIy2sDy47EtURWx5oUH0KT/4HIA=",
         "owner": "Lillecarl",
         "repo": "domicile",
-        "rev": "e1a175da940ba5d6a42c09417154fc814f7a5e17",
+        "rev": "61fd7435b696cd21cde7a03cbd0c37409b9305d3",
         "type": "github"
       },
       "original": {
@@ -216,11 +216,11 @@
     "domicile-svelte": {
       "flake": false,
       "locked": {
-        "lastModified": 1798719566,
-        "narHash": "sha256-f2dEenKf/nVvl2DBSpa5BokIk3AyB6PJ3+k9afOa45o=",
+        "lastModified": 1798723463,
+        "narHash": "sha256-czHHJJoOgubAzMR+74nqPILiUHHl1MDcr08O7yFsgg0=",
         "owner": "Lillecarl",
         "repo": "domicile-svelte",
-        "rev": "d21801df66634c1297e66213a291c8ac2c80ddd6",
+        "rev": "b1bc2bc6e9448f362cdbe71f52c6c6bcfdc58ec3",
         "type": "github"
       },
       "original": {
