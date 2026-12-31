@@ -7,8 +7,10 @@ move trunk to it.
 What an agent does after each finished piece when several workspaces
 share one repository. The rebase picks up what the other workspaces
 landed meanwhile, and the bookmark move publishes this one's work to
-them. Run it with `@` empty, that is, after `pyjj commit`. With nothing
-to land, it only moves `@` onto trunk: how a workspace catches up.
+them. Run it after `pyjj commit`: only commits land. Changes still in
+`@` stay uncommitted, move onto trunk with `@`, and are named in the
+output. With nothing to land, it only moves `@` onto trunk: how a
+workspace catches up.
 
 It fetches trunk from its remote first, so the work lands on what is
 published now and the push after it is not refused. A remote it cannot
@@ -27,12 +29,12 @@ lands from there. A local side that is already on a remote is refused.
 
 It refuses, and writes nothing, when
 
-- `@` holds changes (commit them first, or trunk would point at a
-  commit still being edited),
+- `@` holds changes and there is no commit to land, or
+  `pyjj.land.generate` is set, whose command would commit them,
 - a commit to land has no description, is in conflict, or is divergent
   (another visible commit has its change id, so one of them is stale),
 - the rebase would rewrite a commit another workspace's `@` builds on,
-- the rebase leaves a commit in conflict.
+- the rebase leaves a commit, or the changes in `@`, in conflict.
 
 Generated commits. Some repositories commit a file computed from the
 commit under it, such as a lock naming its parent's hash. Rebasing one
@@ -185,7 +187,7 @@ def _move_mirror(repo: pyjj.Repo, onto: str) -> None:
 
 
 def _land_plain(repo: pyjj.Repo, onto: str) -> int:
-    plan = _plan(repo, onto, "none()")
+    plan = _plan(repo, onto, None)
     if isinstance(plan, int):
         return plan
     stack, rewrites = plan
@@ -206,7 +208,19 @@ def _land_plain(repo: pyjj.Repo, onto: str) -> int:
         print(
             f"Landed {_count(stack)}; {onto} is now at {_short(repo.bookmarks[onto].target)}."
         )
+        _report_uncommitted(repo)
     return 0
+
+
+def _report_uncommitted(repo: pyjj.Repo) -> None:
+    """Name what did not land, for a caller who forgot to commit it."""
+    paths = [change.path for change in repo.working_copy.diff()]
+    if paths:
+        more = f" and {len(paths) - 5} more" if len(paths) > 5 else ""
+        print(
+            f"Not landed, still uncommitted in @: {', '.join(paths[:5])}{more}",
+            file=sys.stderr,
+        )
 
 
 def _land_generated(
@@ -274,21 +288,30 @@ def _catch_up(repo: pyjj.Repo, onto: str, stale: pyjj.Revset, rewrites: bool) ->
 
 
 def _plan(
-    repo: pyjj.Repo, onto: str, generated: str
+    repo: pyjj.Repo, onto: str, command_for: str | None
 ) -> tuple[list[pyjj.Commit], bool] | int:
-    """The commits to land and whether the stack must move, or an exit code."""
+    """The commits to land and whether the stack must move, or an exit code.
+    `command_for` is the revset of commits a command generates again."""
+    generated = command_for or "none()"
     trunk = pyjj.bookmark(onto)
     repo.snapshot()
     if onto not in repo.bookmarks:
         return _fail(f"No such bookmark: {onto}")
+    work = repo.revs(_own(trunk, "@-"))
     if not repo.working_copy.is_empty:
-        return _fail(
-            "The working copy has changes. Commit them first "
-            "(`pyjj commit -m ...`), then land."
-        )
+        if command_for is not None:
+            return _fail(
+                "The working copy has changes, and the command in pyjj.land.generate "
+                "would commit them. Commit them first (`pyjj commit -m ...`), then land."
+            )
+        if not work:
+            return _fail(
+                "The working copy has changes and there is no commit to land. Commit "
+                "them first (`pyjj commit -m ...`), then land. To only catch up: "
+                f"`pyjj rebase -b @ -d {shlex.quote(onto)}`."
+            )
     if repo.revs(trunk & "conflicts()"):
         return _fail(f"{onto} itself is conflicted; resolve it first.")
-    work = repo.revs(_own(trunk, "@-"))
     for commit in work - generated:
         if not commit.description.strip():
             return _fail(

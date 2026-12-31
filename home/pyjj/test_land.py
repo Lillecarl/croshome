@@ -333,3 +333,54 @@ def test_a_conflicted_commit_does_not_land(repo: Repo) -> None:
     assert result.returncode == 1
     assert "has conflicts; resolve them before landing" in result.stderr
     assert repo.ids("main") == trunk
+
+
+def test_uncommitted_changes_move_along_and_do_not_land(repo: Repo) -> None:
+    """A file kept uncommitted on purpose stays so across a landing."""
+    work(repo)
+    repo.ok("new", "main", "-m", "someone else landed")
+    repo.write("other.txt", "other\n")
+    repo.ok("bookmark", "set", "main", "-r", "@")
+    repo.ok("new", 'description(substring:"work")')
+    repo.write("kept.txt", "later\n")
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert "Landed 1 commit" in result.stdout
+    assert "Not landed, still uncommitted in @: kept.txt" in result.stderr
+    assert (repo.root / "kept.txt").read_text() == "later\n"
+    assert (repo.root / "other.txt").exists()
+    assert repo.ids("@-") == repo.ids("main")
+    assert "kept.txt" not in repo.ok("file", "list", "-r", "main")
+    assert "kept.txt" in repo.ok("diff", "--summary")
+
+
+def test_uncommitted_changes_that_conflict_refuse_the_landing(repo: Repo) -> None:
+    work(repo)
+    repo.ok("new", "main", "-m", "someone else landed")
+    repo.write("base.txt", "theirs\n")
+    repo.ok("bookmark", "set", "main", "-r", "@")
+    repo.ok("new", 'description(substring:"work")')
+    repo.write("base.txt", "mine\n")
+    trunk = repo.ids("main")
+    result = repo.run("wf", "land")
+    assert result.returncode == 1
+    assert "Nothing was written" in result.stderr
+    assert repo.ids("main") == trunk
+    assert (repo.root / "base.txt").read_text() == "mine\n"
+
+
+def test_only_uncommitted_changes_is_nothing_to_land(repo: Repo) -> None:
+    repo.write("forgotten.txt", "x\n")
+    result = repo.run("wf", "land")
+    assert result.returncode == 1
+    assert "there is no commit to land" in result.stderr
+
+
+def test_a_generate_command_still_needs_a_clean_working_copy(repo: Repo) -> None:
+    repo.ok("config", "set", "--repo", "pyjj.land.generated", "none()")
+    repo.ok("config", "set", "--repo", "pyjj.land.generate", "touch made")
+    work(repo)
+    repo.write("kept.txt", "later\n")
+    result = repo.run("wf", "land")
+    assert result.returncode == 1
+    assert "The working copy has changes" in result.stderr
