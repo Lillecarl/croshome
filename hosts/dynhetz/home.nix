@@ -16,6 +16,13 @@
     ./touchgate.nix
   ];
 
+  # pyjj mirrors solid-kubernetes here (`pyjj.mirrors`), and this GitLab takes
+  # git over HTTPS only. The file holds a project access token, made by hand,
+  # that can push to that one project until 2027-12-30. Not `store`: it deletes
+  # the token from its file after one refused request.
+  programs.git.settings.credential."https://gitlab.sg1.dynamist.cloud".helper =
+    "!f() { cat ${config.xdg.configHome}/sg1-gitlab/mirror.credential; }; f";
+
   # aid web and the CLI run from a dev profile: `devprofile deploy aid` builds
   # croshome's pkgs.aid against ~/Code/aid and restarts aid-web, with no
   # ai-rebuild. dex is pkgs.dex-oidc and stays pinned. See
