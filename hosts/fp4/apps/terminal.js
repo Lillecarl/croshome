@@ -62,6 +62,9 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 
   /* A finger needs 44px; the phone's text is 16px, as Android's and iOS's. */:root[data-touch] {--ui-text: 16px;--ui-text-small: 14px;--ui-text-title: 20px;--ui-text-heading: 24px;--ui-text-display: 28px;--ui-icon: 20px;--ui-target: 44px;--ui-row: 48px;}
 
+  /* A finger that rests on an icon drags its picture otherwise, and the
+     engine takes the press from the button. */:root[data-touch] :is(button, [role="button"]) img {-webkit-user-drag:none;}
+
   /* A control drawn smaller than --ui-target keeps its look and takes a
      press over the whole target: the box grows around it, never shrinks. */.hit {position:relative;}.hit::after {content:"";position:absolute;inset:min(0px, calc((100% - var(--ui-target)) / 2));}:root {
     /* A shell sets its own on the element that holds its bar. Nothing here

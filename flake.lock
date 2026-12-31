@@ -216,11 +216,11 @@
     "domicile-svelte": {
       "flake": false,
       "locked": {
-        "lastModified": 1798683429,
-        "narHash": "sha256-cd2/IzzGJldlGU5BZFX8VHW2LwARwtyu3y2+7XggOcw=",
+        "lastModified": 1798688048,
+        "narHash": "sha256-EXHKFXZjqoPQm351PWAjt5Ci4K/Svj8DgvCHBJmYTTE=",
         "owner": "Lillecarl",
         "repo": "domicile-svelte",
-        "rev": "e18206f648cc7f1f1cacc5736cb4dbd5add71d30",
+        "rev": "6f27791c8c8f963783dff914e546f5dea16687b8",
         "type": "github"
       },
       "original": {
