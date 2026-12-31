@@ -384,3 +384,19 @@ def test_a_generate_command_still_needs_a_clean_working_copy(repo: Repo) -> None
     result = repo.run("wf", "land")
     assert result.returncode == 1
     assert "The working copy has changes" in result.stderr
+
+
+def test_trunk_is_the_bookmark_the_alias_names(repo: Repo, tmp_path: Path) -> None:
+    repo.ok("bookmark", "create", "develop", "-r", "main")
+    publish(repo, tmp_path)
+    repo.ok("git", "push", "--bookmark", "develop")
+    repo.ok("config", "set", "--repo", 'revset-aliases."trunk()"', "develop@origin")
+    main = repo.ids("main")
+    work(repo)
+    result = repo.run("wf", "land")
+    assert result.returncode == 0, result.stderr
+    assert "develop is now at" in result.stdout
+    assert repo.ids("develop") == repo.ids("@-")
+    assert repo.ids("main") == main
+    repo.ok("new", "main")
+    assert "on main" in repo.ok("wf", "land", "--onto", "main")

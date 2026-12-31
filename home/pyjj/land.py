@@ -1,7 +1,7 @@
 """pyjj workflow `land`: put this workspace's work on top of trunk, and
 move trunk to it.
 
-    pyjj wf land                # trunk is `main`
+    pyjj wf land                # the bookmark `trunk()` names, else `main`
     pyjj wf land --onto trunk
 
 What an agent does after each finished piece when several workspaces
@@ -95,9 +95,9 @@ class Land(pyjj.Workflow):
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.add_argument(
             "--onto",
-            default="main",
             metavar="BOOKMARK",
-            help="The trunk bookmark to rebase onto and move (default: main)",
+            help="The trunk bookmark to rebase onto and move (default: the one "
+            "the `trunk()` alias names, such as develop@origin, else main)",
         )
 
     def run(self, repo: pyjj.Repo, args: argparse.Namespace) -> int:
@@ -107,13 +107,21 @@ class Land(pyjj.Workflow):
             return _fail(
                 "Set both pyjj.land.generated and pyjj.land.generate, or neither."
             )
+        onto = args.onto or _trunk(repo)
         with _serialised(Path(repo.workspace.repo_path)):
-            _fetch(repo, args.onto)
-            result = _land(repo, args.onto, generated, generate)
+            _fetch(repo, onto)
+            result = _land(repo, onto, generated, generate)
             if result == 0:
-                _move_mirror(repo, args.onto)
-                _report_unpushed(repo, args.onto)
+                _move_mirror(repo, onto)
+                _report_unpushed(repo, onto)
             return result
+
+
+def _trunk(repo: pyjj.Repo) -> str:
+    # This file is read live, while an open session keeps the pyjj it
+    # started with, which may not have the function.
+    named = getattr(pyjj.fast_forward, "trunk_bookmark", None)
+    return (named and named(repo.settings)) or "main"
 
 
 def _fetch(repo: pyjj.Repo, onto: str) -> None:
