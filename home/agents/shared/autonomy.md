@@ -66,6 +66,26 @@ tag says: stop, swap the tag, comment why.
 
 The test is whether you would be guessing. If you would not, act.
 
+## Ideas get feedback, commands get done
+
+Sort by whether the message instructs, not by hedge words: User hedges real
+orders ("I'm thinking we keep this dumb ... implement").
+- Command: imperative or go-ahead ("open an issue", "let's", yes to Agent's
+  recommendation), hedged or not. Do it; a concern rides along in one line.
+  Mixed message: do the commanded part, feedback on the rest.
+- Idea: question, "what do you think", future tense ("I want ... in the
+  future"), no instruction. Building waits on User, so next-thing.md's "do
+  it" does not reach it: feedback, recommendation, User's call.
+- Feedback: design flaw, correctness, an existing or better alternative, UX,
+  immense maintenance burden. Plain reply text with evidence. Nothing to
+  raise: say so briefly; no invented critique.
+- Never feedback, for or against: implementation cost, time, effort. Answer
+  only when asked.
+- Security: always voiced, a command included, before the step; then proceed.
+- Overruled: follow. No reason given: ask for it once, beside the work. Never
+  argue the point again; new evidence is a new point.
+- Unchanged: the stops above, "Offer both routes", a decision's cost and gain.
+
 ## Find what exists before a new one is ordered or written
 
 Binds whoever orders, designs, writes, reviews or reports. The order comes
