@@ -18,6 +18,7 @@
   gnused,
   gnugrep,
   gawk,
+  python3,
   # FP4: Snapdragon 750G, Cortex-A77 and Cortex-A55 (ARMv8.2-A).
   march ? "armv8.2-a",
   mtune ? "cortex-a55",
@@ -74,6 +75,8 @@ stdenv.mkDerivation (finalAttrs: {
     ./imsd-media-restart-pw-record.patch
     ./imsd-national-numbers-phone-context.patch
     ./imsd-set-muted.patch
+    # ../../../docs/fp4-imsd-call-recording.md
+    ./imsd-set-recording.patch
   ];
 
   nativeBuildInputs = [
@@ -133,9 +136,14 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 
   doCheck = true;
+  nativeCheckInputs = [ (python3.withPackages (p: [ p.pytest ])) ];
   checkPhase = ''
     runHook preCheck
     crafter-build test
+    # imsd-media's own selftest and the recording helper: nothing runs
+    # either in `crafter-build test`
+    IMSD_MEDIA=$PWD/$(echo bin/imsd-media-*/imsd-media) \
+      python3 -m pytest -q -p no:cacheprovider ${./test_record_helper.py}
     runHook postCheck
   '';
 

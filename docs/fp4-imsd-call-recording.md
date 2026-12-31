@@ -29,7 +29,8 @@ On `net.catcrafts.IMS1`, `/net/catcrafts/IMS1`:
 ## The file
 
 `~/Recordings/Calls/<YYYYMMDD-HHMMSS>-<number>.wav` in the session user's
-home. The time is the recording's start, local time. `<number>` keeps a
+home. The time is when imsd took `SetRecording(true)`, local time; a
+press while the phone rings stamps the ring. `<number>` keeps a
 leading `+` and digits, at most 32 characters; nothing left gives
 `unknown`. WAV, 16-bit PCM, two channels at the codec's rate (8000 Hz
 AMR and G.711, 16000 Hz AMR-WB), 230 MB an hour at 16 kHz:
@@ -106,8 +107,10 @@ new leg, and each `true` after a `false`, starts a new file.
   `RECORD=<gen> <name>`. imsd-media sets close-on-exec on `STATUS_FD` at
   once, so no helper inherits it. With no `STATUS_FD`, imsd-media writes
   no status.
-- A `record` line imsd cannot write (`EAGAIN`, `EPIPE`) turns the call's
-  state back to what imsd-media last had, with a log line and a signal.
+- A `record` start line imsd cannot write (`EAGAIN`, `EPIPE`) ends the
+  recording at once (`control`), with a log line and a signal. An unsent
+  stop changes nothing in imsd: a broken pipe means the leg is ending, and
+  imsd-media stops at its control EOF.
 
 ## The writer
 
@@ -117,22 +120,25 @@ delayed (F10). Each tick the writer:
 
 1. Starts or stops the helper when the wanted generation changed. With no
    session it starts nothing and reports `no-session` (F8).
-2. Pulls one frame from each queue. A queue short of a frame gives zeros
-   and books the missing samples as a debt. Samples that arrive later pay
-   the debt first and are dropped: the play thread's prime frames and
-   catch-up fill cover slots already written as zeros, so they must not
-   push channel 1 later (F11). Each queue holds at most 500 ms; a push past
-   that drops the oldest samples and counts them.
+2. Pulls one frame from each queue. A queue gives out nothing until it
+   holds 40 ms, and again after it ran dry, so the writer's tick and the
+   producer's never meet sample by sample; what it lacks is zeros. A push
+   that takes a queue past 120 ms cuts it back to 40 ms, oldest first: the
+   play thread's prime frames and catch-up fill cover slots already
+   written as zeros, so they must not push channel 1 later (F11). A
+   channel is never more than 120 ms behind the other.
 3. Writes the stereo frame, at most 1280 bytes, to the non-blocking pipe.
    Under `PIPE_BUF` (4096) a write is whole or fails with `EAGAIN`.
-   `EAGAIN` drops the frame and counts it. Two seconds of drops in a row
-   kill the helper and report `stalled` (F12). `EPIPE` reports the helper's
-   exit.
+   `EAGAIN` drops the frame and counts it. Refused writes for two seconds
+   by the clock (not by ticks, which catch up back to back after a
+   scheduling gap) kill the helper and report `stalled` at once (F12, F24).
+   `EPIPE` reports the helper's exit.
 4. Reaps a helper that is stopping with `WNOHANG`, sends `SIGKILL` after
    2 s, and keeps polling with `WNOHANG` until the pid is reaped. It never
    blocks and never signals a reaped pid (F13).
 
-The pipe grows to 1 MiB (`F_SETPIPE_SZ`) when the kernel allows it. The
+The pipe keeps the kernel's 64 KiB: 1 s at 16 kHz, 2 s at 8 kHz. A stopped
+helper is reported after the pipe fills plus 2 s, so 3 to 4 s (F23). The
 writer is stopped after the mic and play threads are joined. End of input
 on the control pipe means off: imsd is gone or stopping the leg (F14).
 
@@ -162,7 +168,7 @@ process must not write lines under `imsd.service` (F9).
 | Writer tick | stop flag | the queues zero-fill | 20 ms |
 | Writer `write()` to the helper | non-blocking | full pipe: `EAGAIN`; 2 s of it kills the helper; dead helper: `EPIPE` | never waits |
 | Helper exit after stop | the helper sees EOF, finishes the header, exits | `WNOHANG` each tick, `SIGKILL` at 2 s, then `WNOHANG` until reaped | 2 s to the kill; a helper in D state stays a zombie-to-be, polled, never waited on |
-| Helper `write()` to disk | the kernel | a slow disk fills the pipe; the writer drops, then reports `stalled` | 2 s of drops |
+| Helper `write()` to disk | the kernel | a slow disk fills the pipe; the writer drops, then reports `stalled` | pipe fill (1-2 s) plus 2 s |
 | imsd reads the status pipe | non-blocking read each loop tick | EOF when the leg ends | the loop tick, 0.3 s; longer while imsd's `StopMedia` runs (up to 10 s) |
 | imsd writes `record` to the control pipe | non-blocking (existing) | `EAGAIN`/`EPIPE`: state goes back | never waits |
 
@@ -172,7 +178,7 @@ process must not write lines under `imsd.service` (F9).
 | --- | --- | --- |
 | Disk full or under 500 MB | helper exits (`space` or `write`) | `CallRecordingChanged false`, imsd log with the reason |
 | Directory not writable | helper exits at once (`open`) | the same |
-| Helper stopped (SIGSTOP) or disk stuck | 2 s of drops, writer kills it (`stalled`) | the same |
+| Helper stopped (SIGSTOP) or disk stuck | writes refused for 2 s: the writer kills it and reports `stalled` at the kill, so a helper the kernel never lets die (D state) is reported too | the same |
 | Helper killed | `EPIPE` or the reap (`exited`); the file keeps data up to the last size rewrite, at most 1 s stale | the same |
 | No session user | nothing starts (`no-session`) | the same |
 | imsd-media dies | the kernel closes the pipe; the helper finishes the file | the call ends (existing `OnMediaExit`) |
@@ -203,17 +209,22 @@ ignores them. Way back: the previous NixOS generation.
   only, after the call; generation counts; `OnRecordingEnded` with the
   current generation turns it off, with an old one does nothing;
   `RecordingName` keeps `+` and digits, caps the length, gives `unknown`.
-- Check phase (`postCheck`, new): `imsd-media --selftest` runs in the
-  build. Selftest gains the recorder queue: zero-fill, the debt that drops
-  a late burst, the 500 ms cap. Helper runs with `HOME` in the build
-  directory:
+- Check phase (`checkPhase`, after `crafter-build test`; pytest,
+  `hosts/fp4/imsd/test_record_helper.py`): `imsd-media --selftest` runs in
+  the build. Selftest gains the recorder queue: the wait for its target,
+  zero-fill, the cut of a burst past its maximum. Helper runs with `HOME`
+  in the build directory:
   - a WAV with the right header, sizes and rate; file 0600, directories 0700;
   - an existing file at the name gives `-2`; all nine taken gives the
     `open` exit code;
   - a read-only `HOME` gives the `open` exit code;
   - a free-space floor above the disk's free space gives the `space`
     code (the floor is a test-only environment variable);
-  - the helper's `/proc/self/fd` holds only 0, 1 and 2.
+  - a name imsd never makes (`../escape`, a space, a slash) is refused.
+- fp4, during the call: the helper's `/proc/<pid>/fd` holds only 0, 1
+  and 2, and it runs as `lillecarl`. The check phase cannot show this:
+  there imsd-media is not root and starts no helper through
+  `SpawnAsSession`'s session path.
 - fp4, call-test with recording: `SetRecording true` before the answer
   tap; mute in the middle; `SetRecording false` before the hang-up. Fetch
   the file and check: owner `lillecarl`, 0600, directory 0700; two
@@ -222,7 +233,7 @@ ignores them. Way back: the previous NixOS generation.
   channel 1 holds the four DTMF tones Twilio sends.
 - fp4, failures: `chmod 500 ~/Recordings/Calls`, then `SetRecording true`:
   `CallRecordingChanged false`. `kill -STOP` the helper mid-call:
-  `false` with `stalled` within 3 s, and `tx_mic` and `rx_played` still
+  `false` with `stalled` within 5 s, and `tx_mic` and `rx_played` still
   rise.
 
 ## Findings
@@ -242,7 +253,7 @@ simpler design (2026-12-31); locktrust.
 | F8 | With no session, `SpawnPw` runs the child as root | both reviews | accepted: no session, no recording; the helper refuses uid 0 |
 | F9 | Descriptors leak into session-user children: status fd, imsd's stdout (the journal), the RTP socket | fault review | accepted: `close_range`, stdout `/dev/null`, `SOCK_CLOEXEC`, close-on-exec on `STATUS_FD`; helper reasons by exit code only |
 | F10 | A stop wait on the control thread delays mute; a burst of toggles delays it without limit | both reviews | accepted: the control thread only stores the latest state |
-| F11 | Zero-fill plus the play thread's catch-up bursts push channel 1 ever later | both reviews | accepted: the debt drops samples for slots already written |
+| F11 | Zero-fill plus the play thread's catch-up bursts push channel 1 ever later | both reviews | accepted: a 40 ms jitter buffer cut back from 120 ms; a debt of dropped samples was planned first and refused, since a tick that meets the producer's mid-frame would book debt every frame and drop real audio |
 | F12 | A stopped helper keeps `recording` true for ever | fault review | accepted: 2 s of drops kill it, `stalled` |
 | F13 | `SIGKILL` after a reap can hit a reused pid; a blocking `waitpid` hangs on D state | fault review | accepted: `WNOHANG` only, no signal after the reap |
 | F14 | The control thread ends at EOF while the audio threads still push | fault review | accepted: the Recorder lives in `main()`; EOF means off |
@@ -254,3 +265,9 @@ simpler design (2026-12-31); locktrust.
 | F20 | Two pipes into the helper, with the clock in the helper | simplicity review | refused for now: Ways, 5 |
 | F21 | The engine's command queue is unbounded | fault review | refused here: it holds every D-Bus command already; the gate is polkit's Voice action |
 | F22 | Channel 0 holds microphone audio, not our tone, during our DTMF | both reviews | accepted: documented under The file |
+| F23 | The 1 MiB pipe hides a stopped helper for 16-33 s | diff review | accepted: the default 64 KiB; the leg test saw the 1 MiB pipe fail it |
+| F24 | `stalled` is sent only at the reap, never for a helper in D state; the stall counts ticks | diff review | accepted: status at the kill; the stall timed by the clock |
+| F25 | An unsent stop leaves the leg recording while the UI says off | diff review | accepted: `OnRecordingStopUnsent` turns it back on at the leg's generation |
+| F26 | A leg with no control pipe takes `RECORD` and can never be told to stop | diff review | accepted: no `RECORD` then, and the recording ends (`control`) |
+| F27 | The helper keeps imsd's journal stream if `/dev/null` cannot be opened; `close_range` unchecked | diff review | accepted: the child exits instead |
+| F28 | Nothing runs the Recorder itself | diff review | accepted: leg tests in the check phase (both channels, a stop line, an unwritable home told back, a stopped helper told back) |

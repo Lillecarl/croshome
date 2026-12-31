@@ -1,0 +1,1143 @@
+diff -ruN a/implementations/main.cpp b/implementations/main.cpp
+--- a/implementations/main.cpp	2026-12-31 20:32:45.438761802 +0100
++++ b/implementations/main.cpp	2026-12-31 20:58:09.802222328 +0100
+@@ -1111,6 +1111,7 @@
+     std::int64_t answeredAt = 0;
+     std::string direction = "outgoing";
+     bool muted = false;
++    bool recording = false;
+ };
+ struct StatusSnapshot {
+     bool registered = false;
+@@ -1123,7 +1124,7 @@
+ 
+ // engine -> main-loop event
+ struct Event {
+-    enum class Type { Added, State, Deleted, Muted, Registration, Status, Fatal, Idle, SmsReceived, SmsState, Work } type;
++    enum class Type { Added, State, Deleted, Muted, Recording, Registration, Status, Fatal, Idle, SmsReceived, SmsState, Work } type;
+     CallInfo info;                 // Added
+     std::string uni, state, reason;  // State/Deleted; SmsState (uni: the message id); SmsReceived (uni: the id)
+     StatusSnapshot status;         // Registration/Status
+@@ -1132,7 +1133,7 @@
+     std::int64_t at = 0;           // SmsReceived: when it arrived (epoch seconds)
+     std::string to;                // SmsReceived: the subscriber it arrived for (the own number the daemon held then)
+     std::string simOperator;       // SmsReceived: the operator id of the SIM it arrived under
+-    bool on = false;               // Muted: the microphone is muted. Work: a registration step or a text's sending wants the work's lock (true: at its begin, after its wait for a hold) or no longer does (at its end, for such a wait)
++    bool on = false;               // Muted: the microphone is muted. Recording: the call is recorded. Work: a registration step or a text's sending wants the work's lock (true: at its begin, after its wait for a hold) or no longer does (at its end, for such a wait)
+ };
+ 
+ GDBusConnection* DbusConn = nullptr;
+@@ -1239,6 +1240,7 @@
+     g_variant_builder_add(&b, "{sv}", "answeredAt", g_variant_new_int64(c.answeredAt));
+     g_variant_builder_add(&b, "{sv}", "direction", g_variant_new_string(c.direction.c_str()));
+     g_variant_builder_add(&b, "{sv}", "muted", g_variant_new_boolean(c.muted));
++    g_variant_builder_add(&b, "{sv}", "recording", g_variant_new_boolean(c.recording));
+     return g_variant_builder_end(&b);
+ }
+ 
+@@ -1614,6 +1616,13 @@
+             EmitSignal("CallMutedChanged", g_variant_new("(sb)", ev->uni.c_str(), ev->on ? TRUE : FALSE));
+             break;
+         }
++        case Event::Type::Recording: {
++            auto it = Calls.find(ev->uni);
++            if (it == Calls.end() || it->second.recording == ev->on) break;
++            it->second.recording = ev->on;
++            EmitSignal("CallRecordingChanged", g_variant_new("(sb)", ev->uni.c_str(), ev->on ? TRUE : FALSE));
++            break;
++        }
+         case Event::Type::Deleted:
+             Calls.erase(ev->uni);
+             HoldSleepOff(CallLock, !Calls.empty());
+@@ -1796,6 +1805,10 @@
+         std::scoped_lock g(cmdLock_);
+         cmds_.push_back({Cmd::Kind::Mute, uni, muted ? "1" : "0"});
+     }
++    void SetRecording(const std::string& uni, bool on) {
++        std::scoped_lock g(cmdLock_);
++        cmds_.push_back({Cmd::Kind::Record, uni, on ? "1" : "0"});
++    }
+     bool SmsEnabled() const { return smsOverIp_; }
+     // Send() runs on the D-Bus thread: allocate the id, queue the work.
+     std::string SendSms(const std::string& number, const std::string& text, bool statusReport) {
+@@ -1892,6 +1905,7 @@
+             MaybeResubscribe();
+             MaybeResendInvite();
+             if (crlfKeepalive_ > 0 && !call_ && sip_.Alive() && Mono() - lastKa_ > crlfKeepalive_) { sip_.SendKeepalive(); lastKa_ = Mono(); }
++            ReadMediaStatus();
+             ReapMedia();
+             if (call_ && call_->State() != imsd::engine::CallState::Active && Mono() > deadline_) {
+                 Execute(call_->OnDeadline());
+@@ -1908,8 +1922,8 @@
+ 
+ private:
+     struct Cmd {
+-        enum class Kind { Dial, HangUp, Accept, Dtmf, Mute, SendSms, Stop } kind;
+-        std::string uni, arg;        // arg: the number to dial, the tones, "1"/"0" for Mute, or a short message's destination
++        enum class Kind { Dial, HangUp, Accept, Dtmf, Mute, Record, SendSms, Stop } kind;
++        std::string uni, arg;        // arg: the number to dial, the tones, "1"/"0" for Mute and Record, or a short message's destination
+         std::string text;            // SendSms: the text
+         bool statusReport = false;   // SendSms: ask the SC for a status report
+     };
+@@ -2069,6 +2083,8 @@
+     bool closeFlowWhenIdle_ = false;   // a binding was terminated under a call: its flow closes with the call
+     pid_t mediaPid_ = -1;
+     int mediaCtl_ = -1;       // our end of the leg's control pipe (its stdin)
++    int mediaStatus_ = -1;    // our end of the leg's status pipe (its STATUS_FD)
++    std::string statusBuf_;   // a status line not yet whole
+     double deadline_ = 0;
+     // reply_ answers the inbound request being dispatched right now;
+     // callReply_ is the call's durable response channel — refreshed from
+@@ -3588,6 +3604,17 @@
+         } else if (c.kind == Cmd::Kind::Mute) {
+             if (call_ && call_->Uni() == c.uni) Execute(call_->OnSetMuted(c.arg == "1"));
+             else Log(std::format("SetMuted({}, {}) ignored: no such call", c.uni, c.arg == "1"));
++        } else if (c.kind == Cmd::Kind::Record) {
++            if (call_ && call_->Uni() == c.uni) {
++                const std::time_t now = std::time(nullptr);
++                std::tm local{};
++                localtime_r(&now, &local);
++                char stamp[32];
++                std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &local);
++                Execute(call_->OnSetRecording(c.arg == "1", imsd::engine::RecordingName(call_->Number(), stamp)));
++            } else {
++                Log(std::format("SetRecording({}, {}) ignored: no such call", c.uni, c.arg == "1"));
++            }
+         } else if (c.kind == Cmd::Kind::SendSms) {
+             QueueSms(c);
+         }
+@@ -3937,6 +3964,13 @@
+                     SendMuteToMedia(a.text == "1");
+                     if (announce) PostMuted(call_->Uni(), a.text == "1");
+                     break;
++                case T::Recording:
++                    if (announce) PostRecording(call_->Uni(), a.state == "1");
++                    // a start the leg never heard of is no recording; a stop it
++                    // never heard of leaves it recording
++                    if (!a.text.empty() && !SendRecordToMedia(a.text))
++                        Execute(a.state == "1" ? call_->OnRecordingEnded(call_->RecordingGeneration(), "control") : call_->OnRecordingStopUnsent(), announce);
++                    break;
+                 case T::State:
+                     if (announce) PostState(call_->Uni(), a.state, a.reason);
+                     break;
+@@ -3991,9 +4025,23 @@
+             fcntl(ctl[1], F_SETFD, FD_CLOEXEC);
+             fcntl(ctl[1], F_SETFL, O_NONBLOCK);
+         }
++        // the status pipe: imsd-media writes `record <gen> off <reason>` when
++        // a recording ends by itself; read each loop tick, never waited on
++        int st[2] = {-1, -1};
++        if (pipe2(st, O_CLOEXEC) != 0) {
++            Log(std::format("media status pipe: {}; a failed recording stays on until the call ends", std::strerror(errno)));
++            st[0] = st[1] = -1;
++        } else {
++            fcntl(st[0], F_SETFL, O_NONBLOCK);
++        }
++        // no control pipe: the leg could never be told to stop, so it is not
++        // told to start either (below, once it runs)
++        const std::string record = call_ && ctl[1] >= 0 ? call_->RecordingLine().value_or("") : std::string();
+         pid_t pid = fork();
+         if (pid == 0) {
+             if (ctl[0] >= 0) dup2(ctl[0], STDIN_FILENO);   // dup2 clears the close-on-exec
++            if (st[1] == 3) fcntl(3, F_SETFD, 0);   // dup2(3, 3) would keep it and exec would close it
++            else if (st[1] >= 0) dup2(st[1], 3);
+             if (geteuid() == 0) {
+                 // no session is said with an empty value: imsd-media reads a
+                 // missing variable as a caller older than 0.3.10
+@@ -4007,6 +4055,8 @@
+             setenv("DTX", EnvOr("DTX", "0").c_str(), 1);
+             // a leg that starts again mid-call (or after a mute while ringing) starts muted
+             setenv("MUTED", call_ && call_->Muted() ? "1" : "0", 1);
++            setenv("RECORD", record.c_str(), 1);
++            if (st[1] >= 0) setenv("STATUS_FD", "3", 1);
+             setenv("OCTET_ALIGN", leg.octetAlign ? "1" : "0", 1);
+             setenv("CODEC", leg.codec.c_str(), 1);
+             setenv("DTMF_PT", leg.dtmfPt ? std::to_string(*leg.dtmfPt).c_str() : "", 1);
+@@ -4019,8 +4069,13 @@
+         }
+         if (ctl[0] >= 0) close(ctl[0]);
+         if (pid < 0 && ctl[1] >= 0) { close(ctl[1]); ctl[1] = -1; }
++        if (st[1] >= 0) close(st[1]);
++        if (pid < 0 && st[0] >= 0) { close(st[0]); st[0] = -1; }
+         mediaPid_ = pid;
+         mediaCtl_ = ctl[1];
++        mediaStatus_ = st[0];
++        statusBuf_.clear();
++        if (call_ && call_->Recording() && ctl[1] < 0) Execute(call_->OnRecordingEnded(call_->RecordingGeneration(), "control"));
+     }
+ 
+     // The engine's SendDtmf action: one `dtmf <tones>` line down the
+@@ -4048,6 +4103,57 @@
+         if (n != static_cast<ssize_t>(line.size())) Log(std::format("mute {} not sent: {}", muted ? 1 : 0, n < 0 ? std::strerror(errno) : "short write to the media leg"));
+     }
+ 
++    // The engine's Recording action: the leg's `record` line. No leg yet:
++    // nothing to tell; StartMedia passes RECORD. False when the leg could
++    // not be told.
++    bool SendRecordToMedia(const std::string& arg) {
++        if (mediaCtl_ < 0) return mediaPid_ <= 0;   // no leg yet: RECORD at its start; a leg with no pipe: never told
++        const std::string line = std::format("record {}\n", arg);
++        const ssize_t n = write(mediaCtl_, line.data(), line.size());
++        if (n == static_cast<ssize_t>(line.size())) return true;
++        Log(std::format("record {} not sent: {}", arg, n < 0 ? std::strerror(errno) : "short write to the media leg"));
++        return false;
++    }
++
++    // The leg's status lines, `record <gen> off <reason>`: a recording that
++    // ended by itself. Read without waiting, each loop tick, in any call
++    // state; EOF closes our end with the leg.
++    void ReadMediaStatus() {
++        if (mediaStatus_ < 0) return;
++        char buf[512];
++        for (;;) {
++            const ssize_t n = read(mediaStatus_, buf, sizeof buf);
++            if (n > 0) {
++                statusBuf_.append(buf, static_cast<std::size_t>(n));
++                continue;
++            }
++            if (n < 0 && (errno == EAGAIN || errno == EINTR)) break;
++            CloseMediaStatus();
++            break;
++        }
++        std::size_t nl;
++        while ((nl = statusBuf_.find('\n')) != std::string::npos) {
++            const std::string line = statusBuf_.substr(0, nl);
++            statusBuf_.erase(0, nl + 1);
++            int gen = -1;
++            std::string_view rest(line);
++            if (rest.starts_with("record ")) rest.remove_prefix(7);
++            const auto [end, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), gen);
++            const std::string_view tail(end, static_cast<std::size_t>(rest.data() + rest.size() - end));
++            if (ec != std::errc{} || !line.starts_with("record ") || !tail.starts_with(" off ")) {
++                Log(std::format("media status line ignored: {}", line));
++                continue;
++            }
++            if (call_) Execute(call_->OnRecordingEnded(gen, tail.substr(5)));
++        }
++        if (statusBuf_.size() > 4096) statusBuf_.clear();   // never from imsd-media; a bound all the same
++    }
++
++    void CloseMediaStatus() {
++        if (mediaStatus_ >= 0) close(mediaStatus_);
++        mediaStatus_ = -1;
++    }
++
+     void CloseMediaCtl() {
+         if (mediaCtl_ >= 0) close(mediaCtl_);
+         mediaCtl_ = -1;
+@@ -4055,6 +4161,8 @@
+ 
+     void StopMedia() {
+         CloseMediaCtl();
++        CloseMediaStatus();
++        statusBuf_.clear();
+         if (mediaPid_ <= 0) return;
+         kill(mediaPid_, SIGTERM);
+         for (int i = 0; i < 100; i++) {
+@@ -4075,6 +4183,7 @@
+         int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+         mediaPid_ = -1;  // reaped; don't re-terminate
+         CloseMediaCtl();
++        CloseMediaStatus();
+         Execute(call_->OnMediaExit(code));
+         MaybeDropCall();
+     }
+@@ -4100,6 +4209,11 @@
+         ev->uni = uni; ev->on = muted;
+         PostEvent(std::move(ev));
+     }
++    void PostRecording(const std::string& uni, bool on) {
++        auto ev = std::make_unique<Event>(); ev->type = Event::Type::Recording;
++        ev->uni = uni; ev->on = on;
++        PostEvent(std::move(ev));
++    }
+     void PostDeleted(const std::string& uni) {
+         auto ev = std::make_unique<Event>(); ev->type = Event::Type::Deleted; ev->uni = uni;
+         PostEvent(std::move(ev));
+@@ -4126,6 +4240,10 @@
+       <arg type="s" name="callUni" direction="in"/>
+       <arg type="b" name="muted" direction="in"/>
+     </method>
++    <method name="SetRecording">
++      <arg type="s" name="callUni" direction="in"/>
++      <arg type="b" name="recording" direction="in"/>
++    </method>
+     <method name="GetCalls"><arg type="aa{sv}" name="calls" direction="out"/></method>
+     <method name="GetStatus"><arg type="a{sv}" name="status" direction="out"/></method>
+     <signal name="CallAdded"><arg type="s" name="callUni"/><arg type="a{sv}" name="info"/></signal>
+@@ -4134,6 +4252,7 @@
+     </signal>
+     <signal name="CallDeleted"><arg type="s" name="callUni"/></signal>
+     <signal name="CallMutedChanged"><arg type="s" name="callUni"/><arg type="b" name="muted"/></signal>
++    <signal name="CallRecordingChanged"><arg type="s" name="callUni"/><arg type="b" name="recording"/></signal>
+     <signal name="RegistrationChanged"><arg type="b" name="registered"/></signal>
+   </interface>
+   <interface name="net.catcrafts.IMS1.Messaging">
+@@ -4198,6 +4317,19 @@
+         g_dbus_method_invocation_return_value(inv, nullptr);
+         return;
+     }
++    if (m == "SetRecording") {
++        const gchar* uni = nullptr;
++        gboolean on = FALSE;
++        g_variant_get(params, "(&sb)", &uni, &on);
++        const auto it = Calls.find(uni ? uni : "");
++        if (it == Calls.end() || it->second.state == "terminated") {
++            g_dbus_method_invocation_return_dbus_error(inv, "net.catcrafts.IMS1.Error.NoSuchCall", "no such call");
++            return;
++        }
++        TheEngine->SetRecording(it->first, on == TRUE);
++        g_dbus_method_invocation_return_value(inv, nullptr);
++        return;
++    }
+     if (m == "GetCalls") {
+         GVariantBuilder b;
+         g_variant_builder_init(&b, G_VARIANT_TYPE("aa{sv}"));
+diff -ruN a/implementations/media.cpp b/implementations/media.cpp
+--- a/implementations/media.cpp	2026-12-31 20:32:45.438761802 +0100
++++ b/implementations/media.cpp	2026-12-31 21:06:40.792968910 +0100
+@@ -41,7 +41,16 @@
+                                 telephone-event payload, codes and Q.23
+                                 frequency pairs)
+ Env: CODEC MIC PLAY GAIN PLAY_GAIN AMR_MODE DTX MEDIA_TIMEOUT RTP_DUMP
+-OCTET_ALIGN AUDIO_USER MIC_SRC PCM_DUMP DTMF_PT DTMF_RX_PT MUTED
++OCTET_ALIGN AUDIO_USER MIC_SRC PCM_DUMP DTMF_PT DTMF_RX_PT MUTED RECORD
++STATUS_FD
++       imsd-media --record <name> <rate>   (the recording helper: stereo s16
++                                at <rate> on stdin to
++                                ~/Recordings/Calls/<name>.wav; run as the
++                                session user, never as root)
++(RECORD=<gen> <name>, or a `record <gen> <name>` control line, records the
++call: channel 0 the microphone after mute and gain, channel 1 the far end as
++played. `record <gen> off` stops it. A recording that ends by itself writes
++`record <gen> off <reason>` to the descriptor STATUS_FD names.)
+ (MUTED=1, or a `mute 1` control line, zeroes the microphone's samples before
+ the encoder; the uplink keeps its packets. `mute 0` lets them through again.)
+ (OCTET_ALIGN=0 selects RFC 4867 bandwidth-efficient payloads both ways; the
+@@ -55,6 +64,7 @@
+ */
+ 
+ #include <arpa/inet.h>
++#include <cerrno>
+ #include <dlfcn.h>
+ #include <fcntl.h>
+ #include <grp.h>
+@@ -63,6 +73,9 @@
+ #include <pwd.h>
+ #include <signal.h>
+ #include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/statvfs.h>
++#include <sys/syscall.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+ 
+@@ -486,19 +499,26 @@
+ // `toChild` true = we write the child's stdin (pw-play); false = we read its
+ // stdout (pw-record). Returns {pid, fd}.
+ struct Child { pid_t pid = -1; int fd = -1; };
+-Child SpawnPw(bool play, bool toChild, int rate) {
++// Starts a helper with the session's credentials when imsd-media runs as root
++// and knows the session: `path` when given (absolute), else argv[0] on PATH.
++// `toChild` hands the caller the write end of the helper's stdin, else the
++// read end of its stdout. The helper gets nothing else of ours: its other
++// standard streams are /dev/null and every other descriptor is closed, since
++// the RTP socket, the status pipe and imsd's journal stream are root's.
++// `needSession`: as root with no session, start nothing rather than a root
++// helper.
++Child SpawnAsSession(std::vector<std::string> argv, bool toChild, const std::string& path = {}, bool needSession = false) {
+     int pipefd[2];
+     // Close-on-exec: the main and mic threads spawn at once, and a pipe end a
+     // sibling helper inherits keeps this one's EOF from ever arriving.
+     if (pipe2(pipefd, O_CLOEXEC) != 0) return {};
+     const AudioSession* as = nullptr;
+     if (geteuid() == 0 && !Session().name.empty()) as = &Session();
+-    const char* tool = play ? "pw-play" : "pw-record";
+-    const char* lat = play ? "40ms" : "20ms";
+-    std::string rateStr = std::to_string(rate);
+-    std::vector<std::string> argv;
+-    for (const char* a : {tool, "--raw", "--rate", rateStr.c_str(), "--channels", "1", "--format", "s16", "--latency", lat, "-"})
+-        argv.emplace_back(a);
++    if (needSession && geteuid() == 0 && !as) {
++        close(pipefd[0]);
++        close(pipefd[1]);
++        return {};
++    }
+     std::vector<std::string> env;
+     if (as) {
+         for (char** e = environ; *e; ++e) {
+@@ -520,22 +540,27 @@
+     pid_t pid = fork();
+     if (pid == 0) {
+         signal(SIGPIPE, SIG_DFL);
+-        if (toChild) { dup2(pipefd[0], STDIN_FILENO); }
+-        else { dup2(pipefd[1], STDOUT_FILENO); }
+-        close(pipefd[0]); close(pipefd[1]);
+-        int devnull = open("/dev/null", O_RDWR);
+-        if (devnull >= 0) {
+-            dup2(devnull, STDERR_FILENO);
+-            // our stdin is the daemon's control pipe: not pw-record's to hold
+-            if (!toChild) dup2(devnull, STDIN_FILENO);
+-            close(devnull);
++        // our stdin is the daemon's control pipe and our stdout imsd's
++        // journal stream: neither is the helper's to hold
++        const int devnull = open("/dev/null", O_RDWR);
++        if (devnull < 0) _exit(126);
++        if (toChild) {
++            dup2(pipefd[0], STDIN_FILENO);
++            dup2(devnull, STDOUT_FILENO);
++        } else {
++            dup2(pipefd[1], STDOUT_FILENO);
++            dup2(devnull, STDIN_FILENO);
+         }
++        dup2(devnull, STDERR_FILENO);
++        if (syscall(SYS_close_range, 3u, ~0u, 0u) != 0) _exit(126);
+         if (as) {
+             if (setgroups(as->groups.size(), as->groups.data()) != 0 || setgid(as->gid) != 0 || setuid(as->uid) != 0)
+                 _exit(126);
+-            execvpe(cargv[0], cargv.data(), cenv.data());
++            if (path.empty()) execvpe(cargv[0], cargv.data(), cenv.data());
++            else execve(path.c_str(), cargv.data(), cenv.data());
+         } else {
+-            execvp(cargv[0], cargv.data());
++            if (path.empty()) execvp(cargv[0], cargv.data());
++            else execv(path.c_str(), cargv.data());
+         }
+         _exit(127);
+     }
+@@ -545,6 +570,16 @@
+     return {pid, pipefd[0]};
+ }
+ 
++Child SpawnPw(bool play, bool toChild, int rate) {
++    const char* tool = play ? "pw-play" : "pw-record";
++    const char* lat = play ? "40ms" : "20ms";
++    std::string rateStr = std::to_string(rate);
++    std::vector<std::string> argv;
++    for (const char* a : {tool, "--raw", "--rate", rateStr.c_str(), "--channels", "1", "--format", "s16", "--latency", lat, "-"})
++        argv.emplace_back(a);
++    return SpawnAsSession(std::move(argv), toChild);
++}
++
+ bool ReadExact(int fd, std::uint8_t* buf, std::size_t n) {
+     std::size_t got = 0;
+     while (got < n) {
+@@ -767,6 +802,407 @@
+ // playout queue item: an audio packet, or (`event`) a telephone-event one
+ struct PktItem { std::uint32_t ts; std::vector<std::uint8_t> payload; bool event = false; };
+ 
++// ---- call recording (croshome docs/fp4-imsd-call-recording.md)
++
++// One channel's buffer: samples in from the mic or play thread, whole frames
++// out on the writer's clock. It gives out nothing until it holds `target`
++// samples, and again after it ran dry, so the two clocks do not meet sample
++// by sample. A burst past `max` is cut back to `target`, oldest first: the
++// play thread's prime frames and its catch-up fill after a gap cover slots
++// the writer already filled with zeros, and without the cut the channel
++// would fall behind by the largest burst for the rest of the call.
++class RecQueue {
++public:
++    RecQueue(std::size_t target, std::size_t max) : target_(target), max_(max) {}
++    void Push(std::span<const std::int16_t> s) {
++        std::scoped_lock g(m_);
++        q_.insert(q_.end(), s.begin(), s.end());
++        if (q_.size() > max_) {
++            const std::size_t cut = q_.size() - target_;
++            q_.erase(q_.begin(), q_.begin() + static_cast<std::ptrdiff_t>(cut));
++            cut_ += cut;
++        }
++    }
++    void Pop(std::int16_t* out, std::size_t n) {
++        std::scoped_lock g(m_);
++        if (!primed_ && q_.size() >= target_) primed_ = true;
++        if (!primed_) {
++            std::fill_n(out, n, std::int16_t{0});
++            return;
++        }
++        const std::size_t k = std::min(n, q_.size());
++        std::copy_n(q_.begin(), k, out);
++        q_.erase(q_.begin(), q_.begin() + static_cast<std::ptrdiff_t>(k));
++        std::fill(out + k, out + n, std::int16_t{0});
++        if (k < n) primed_ = false;
++    }
++    void Clear() {
++        std::scoped_lock g(m_);
++        q_.clear();
++        primed_ = false;
++    }
++    std::uint64_t Cut() {
++        std::scoped_lock g(m_);
++        return cut_;
++    }
++
++private:
++    std::mutex m_;
++    std::deque<std::int16_t> q_;
++    std::size_t target_;
++    std::size_t max_;
++    bool primed_ = false;
++    std::uint64_t cut_ = 0;
++};
++
++std::array<std::uint8_t, 44> WavHeader(int rate, int channels, std::uint32_t dataBytes) {
++    std::array<std::uint8_t, 44> h{};
++    auto put32 = [&](std::size_t at, std::uint32_t v) {
++        for (int i = 0; i < 4; i++) h[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
++    };
++    auto put16 = [&](std::size_t at, std::uint16_t v) {
++        h[at] = static_cast<std::uint8_t>(v);
++        h[at + 1] = static_cast<std::uint8_t>(v >> 8);
++    };
++    std::memcpy(h.data(), "RIFF", 4);
++    put32(4, 36 + dataBytes);
++    std::memcpy(h.data() + 8, "WAVEfmt ", 8);
++    put32(16, 16);
++    put16(20, 1);   // PCM
++    put16(22, static_cast<std::uint16_t>(channels));
++    put32(24, static_cast<std::uint32_t>(rate));
++    put32(28, static_cast<std::uint32_t>(rate * channels * 2));
++    put16(32, static_cast<std::uint16_t>(channels * 2));
++    put16(34, 16);
++    std::memcpy(h.data() + 36, "data", 4);
++    put32(40, dataBytes);
++    return h;
++}
++
++// The helper's exit codes; imsd-media turns them into the status's reason.
++enum RecordExit : int { RecordOk = 0, RecordOpen = 10, RecordSpace = 11, RecordLimit = 12, RecordWrite = 13, RecordRoot = 14 };
++
++std::string RecordReason(int status) {
++    if (!WIFEXITED(status)) return "exited";
++    switch (WEXITSTATUS(status)) {
++        case RecordOpen: return "open";
++        case RecordSpace: return "space";
++        case RecordLimit: return "limit";
++        case RecordWrite: return "write";
++        case RecordRoot: return "no-session";
++        default: return "exited";
++    }
++}
++
++// A name imsd made: the time, a dash, the number. Nothing that could leave
++// the directory or need quoting.
++bool RecordNameOk(std::string_view n) {
++    if (n.empty() || n.size() > 64) return false;
++    return std::ranges::all_of(n, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '+' || c == '-'; });
++}
++
++bool WriteAll(int fd, const char* p, std::size_t n) {
++    while (n > 0) {
++        const ssize_t w = write(fd, p, n);
++        if (w < 0 && errno == EINTR) continue;
++        if (w <= 0) return false;
++        p += w;
++        n -= static_cast<std::size_t>(w);
++    }
++    return true;
++}
++
++// `imsd-media --record <name> <rate>`: interleaved stereo s16 at `rate` on
++// stdin into ~/Recordings/Calls/<name>.wav. It runs as the session user, so
++// the file and the directories are the user's own and root never writes in
++// the home.
++int RecordHelper(std::string_view name, int rate) {
++    if (getuid() == 0 || geteuid() == 0) return RecordRoot;
++    const char* home = std::getenv("HOME");
++    if (!RecordNameOk(name) || rate <= 0 || !home || !*home) return RecordOpen;
++    const std::string dir = std::format("{}/Recordings/Calls", home);
++    for (const std::string& d : {std::format("{}/Recordings", home), dir})
++        if (mkdir(d.c_str(), 0700) != 0 && errno != EEXIST) return RecordOpen;
++    // RECORD_FLOOR_MB is a test seam; 500 MB stops a forgotten recording
++    // (230 MB an hour at 16 kHz) long before the phone is full
++    const std::uint64_t floor = std::strtoull(EnvOr("RECORD_FLOOR_MB", "500").c_str(), nullptr, 10) * 1024 * 1024;
++    auto enough = [&] {
++        struct statvfs v{};
++        return statvfs(dir.c_str(), &v) == 0 && static_cast<std::uint64_t>(v.f_bavail) * v.f_frsize >= floor;
++    };
++    if (!enough()) return RecordSpace;
++    int fd = -1;
++    for (int i = 1; i <= 9 && fd < 0; i++) {
++        const std::string p = i == 1 ? std::format("{}/{}.wav", dir, name) : std::format("{}/{}-{}.wav", dir, name, i);
++        fd = open(p.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
++        if (fd < 0 && errno != EEXIST) return RecordOpen;
++    }
++    if (fd < 0) return RecordOpen;
++    auto header = [&](std::uint64_t bytes) {
++        const auto h = WavHeader(rate, 2, static_cast<std::uint32_t>(bytes - bytes % 4));
++        return pwrite(fd, h.data(), h.size(), 0) == static_cast<ssize_t>(h.size());
++    };
++    if (!header(0) || lseek(fd, 44, SEEK_SET) != 44) {
++        close(fd);
++        return RecordWrite;
++    }
++    const std::uint64_t second = static_cast<std::uint64_t>(rate) * 4;
++    // 12 hours: the RIFF sizes are 32-bit and overflow at 18.6 h at 16 kHz
++    const std::uint64_t limit = second * 3600 * 12;
++    std::uint64_t total = 0;
++    std::uint64_t mark = second;
++    int code = RecordOk;
++    char buf[4096];
++    for (;;) {
++        const ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
++        if (n < 0 && errno == EINTR) continue;
++        if (n <= 0) break;
++        const std::size_t take = static_cast<std::size_t>(std::min<std::uint64_t>(static_cast<std::uint64_t>(n), limit - total));
++        if (!WriteAll(fd, buf, take)) {
++            code = RecordWrite;
++            break;
++        }
++        total += take;
++        if (total >= limit) {
++            code = RecordLimit;
++            break;
++        }
++        if (total >= mark) {
++            mark += second;
++            if (!header(total)) {
++                code = RecordWrite;
++                break;
++            }
++            if (!enough()) {
++                code = RecordSpace;
++                break;
++            }
++        }
++    }
++    if (!header(total) && code == RecordOk) code = RecordWrite;
++    if (close(fd) != 0 && code == RecordOk) code = RecordWrite;
++    return code;
++}
++
++std::string SelfPath() {
++    char buf[4096];
++    const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
++    return n > 0 ? std::string(buf, static_cast<std::size_t>(n)) : std::string();
++}
++
++// The recording of one leg. The control thread hands it the latest wanted
++// state and never waits; the writer thread, started at the first recording,
++// does everything else on its 20 ms clock: it starts and stops the helper,
++// interleaves the two queues into the helper's pipe, and reaps helpers
++// without ever blocking. The mic and play threads only push.
++class Recorder {
++public:
++    // 40 ms before the first frame goes out, at most 120 ms behind
++    Recorder(int rate, int frameSamples, int statusFd, std::string self)
++        : mine(static_cast<std::size_t>(frameSamples) * 2, static_cast<std::size_t>(frameSamples) * 6),
++          theirs(static_cast<std::size_t>(frameSamples) * 2, static_cast<std::size_t>(frameSamples) * 6),
++          rate_(rate), fs_(static_cast<std::size_t>(frameSamples)), statusFd_(statusFd), self_(std::move(self)) {}
++    ~Recorder() { Stop(); }
++
++    RecQueue mine;
++    RecQueue theirs;
++    std::atomic<bool> active{false};   // a helper is running: the threads push
++
++    // `<gen> <name>` or `<gen> off`, from the control pipe or RECORD
++    void Line(std::string_view arg) {
++        const std::size_t sp = arg.find(' ');
++        int gen = -1;
++        if (sp == std::string_view::npos || std::from_chars(arg.data(), arg.data() + sp, gen).ec != std::errc{} || gen < 0) {
++            std::println(std::cerr, "imsd-media: record {} ignored: no generation", arg);
++            return;
++        }
++        const std::string_view what = arg.substr(sp + 1);
++        if (what != "off" && !RecordNameOk(what)) {
++            std::println(std::cerr, "imsd-media: record {} ignored: not a name", arg);
++            return;
++        }
++        std::scoped_lock g(m_);
++        want_ = {gen, what != "off", std::string(what)};
++        if (want_.on && !thread_.joinable()) thread_ = std::jthread([this] { Loop(); });
++    }
++    void Off() {
++        std::scoped_lock g(m_);
++        want_.on = false;
++    }
++    void Stop() {
++        stop_.store(true);
++        if (thread_.joinable()) thread_.join();
++    }
++    std::uint64_t Dropped() const { return dropped_.load(); }
++
++private:
++    struct Wanted {
++        int gen = -1;
++        bool on = false;
++        std::string name;
++    };
++    struct Ending {
++        pid_t pid;
++        double killAt;
++        bool killed;
++        int gen;
++        bool report;          // ended by a fault: the status says why
++        std::string reason;   // empty: from the exit code
++    };
++
++    void Loop() {
++        std::vector<std::int16_t> a(fs_);
++        std::vector<std::int16_t> b(fs_);
++        std::vector<std::int16_t> frame(fs_ * 2);
++        auto next = Clock::now();
++        while (!stop_.load()) {
++            next += std::chrono::milliseconds(20);
++            std::this_thread::sleep_until(next);
++            Wanted w;
++            {
++                std::scoped_lock g(m_);
++                w = want_;
++            }
++            if (w.gen != gen_ || w.on != on_) {
++                if (fd_ >= 0) End(false, "");
++                gen_ = w.gen;
++                on_ = w.on;
++                if (on_) Begin(w.name);
++            }
++            if (fd_ >= 0) Tick(a, b, frame);
++            Reap();
++        }
++        if (fd_ >= 0) End(false, "");
++        // the helper finishes the file at EOF: the stop's 2 s, then the kill
++        for (int i = 0; i < 150 && !ending_.empty(); i++) {
++            Reap();
++            std::this_thread::sleep_for(std::chrono::milliseconds(20));
++        }
++    }
++
++    void Begin(const std::string& name) {
++        if (geteuid() == 0 && Session().name.empty()) {
++            Status(gen_, "no-session");
++            return;
++        }
++        if (self_.empty()) {
++            Status(gen_, "exited");
++            return;
++        }
++        Child c = SpawnAsSession({self_, "--record", name, std::to_string(rate_)}, /*toChild=*/true, self_, /*needSession=*/true);
++        if (c.pid < 0) {
++            Status(gen_, "exited");
++            return;
++        }
++        // the default 64 KiB pipe: 1 s at 16 kHz, 2 s at 8 kHz. A larger one
++        // would hide a stopped helper for as long as it holds.
++        fcntl(c.fd, F_SETFL, O_NONBLOCK);
++        mine.Clear();
++        theirs.Clear();
++        pid_ = c.pid;
++        fd_ = c.fd;
++        stalledSince_.reset();
++        active.store(true);
++        std::println(std::cerr, "imsd-media: record {}: {} started", gen_, name);
++    }
++
++    // Ends the running helper: its pipe closes, so it finishes the file and
++    // exits; the ticks reap it.
++    void End(bool report, std::string reason, bool kill = false) {
++        active.store(false);
++        close(fd_);
++        fd_ = -1;
++        if (kill) {
++            ::kill(pid_, SIGKILL);
++            // told now: a helper stuck in the kernel (a hung disk) may never be reaped
++            Status(gen_, reason);
++            report = false;
++        }
++        ending_.push_back({pid_, Now() + 2.0, kill, gen_, report, std::move(reason)});
++        pid_ = -1;
++    }
++
++    void Tick(std::vector<std::int16_t>& a, std::vector<std::int16_t>& b, std::vector<std::int16_t>& frame) {
++        // a helper that ended by itself: no space, the 12 h limit, a write error
++        int status = 0;
++        if (waitpid(pid_, &status, WNOHANG) == pid_) {
++            active.store(false);
++            close(fd_);
++            fd_ = -1;
++            pid_ = -1;
++            Status(gen_, RecordReason(status));
++            return;
++        }
++        mine.Pop(a.data(), fs_);
++        theirs.Pop(b.data(), fs_);
++        for (std::size_t i = 0; i < fs_; i++) {
++            frame[2 * i] = a[i];
++            frame[2 * i + 1] = b[i];
++        }
++        // at most 1280 bytes, under PIPE_BUF: the write is whole or EAGAIN
++        const auto bytes = static_cast<ssize_t>(frame.size() * 2);
++        const ssize_t n = write(fd_, frame.data(), static_cast<std::size_t>(bytes));
++        if (n == bytes) {
++            stalledSince_.reset();
++            return;
++        }
++        if (n < 0 && errno == EAGAIN) {
++            dropped_++;
++            // by the clock: after a scheduling gap the ticks catch up back to back
++            const auto now = Clock::now();
++            if (!stalledSince_) stalledSince_ = now;
++            if (now - *stalledSince_ >= std::chrono::seconds(2)) {
++                std::println(std::cerr, "imsd-media: record {}: the helper took nothing for 2 s; killed", gen_);
++                End(true, "stalled", true);
++            }
++            return;
++        }
++        End(true, "");   // EPIPE: the helper is gone; its exit code says why
++    }
++
++    void Reap() {
++        for (auto it = ending_.begin(); it != ending_.end();) {
++            int status = 0;
++            if (waitpid(it->pid, &status, WNOHANG) == it->pid) {
++                if (it->report) Status(it->gen, it->reason.empty() ? RecordReason(status) : it->reason);
++                else std::println(std::cerr, "imsd-media: record {}: stopped", it->gen);
++                it = ending_.erase(it);
++                continue;
++            }
++            if (!it->killed && Now() >= it->killAt) {
++                ::kill(it->pid, SIGKILL);
++                it->killed = true;
++            }
++            ++it;
++        }
++    }
++
++    void Status(int gen, std::string_view reason) {
++        std::println(std::cerr, "imsd-media: record {}: ended: {}", gen, reason);
++        if (statusFd_ < 0) return;
++        const std::string line = std::format("record {} off {}\n", gen, reason);
++        if (write(statusFd_, line.data(), line.size()) != static_cast<ssize_t>(line.size()))
++            std::println(std::cerr, "imsd-media: record {}: status not sent", gen);
++    }
++
++    int rate_;
++    std::size_t fs_;
++    int statusFd_;
++    std::string self_;
++    std::mutex m_;
++    Wanted want_;
++    std::atomic<bool> stop_{false};
++    std::jthread thread_;
++    // the writer thread's alone
++    int gen_ = -1;
++    bool on_ = false;
++    pid_t pid_ = -1;
++    int fd_ = -1;
++    std::optional<Clock::time_point> stalledSince_;   // the first refused write of a run
++    std::vector<Ending> ending_;
++    std::atomic<std::uint64_t> dropped_{0};
++};
++
+ // --selftest: pack->depay roundtrip of every frame type, both payload
+ // formats, both AMR codecs; G.711 digital zero, idempotence over the whole
+ // 16-bit range, and a 1 kHz sine surviving with the codec's nominal SNR;
+@@ -855,6 +1291,60 @@
+             return 1;
+         }
+     }
++    // the recorder's queue: nothing until `target`, then frames; dry again
++    // means wait again; a burst past `max` is cut back to `target`
++    {
++        RecQueue q(4, 12);
++        std::array<std::int16_t, 4> out{};
++        const std::array<std::int16_t, 3> three{1, 2, 3};
++        q.Push(three);
++        q.Pop(out.data(), out.size());
++        if (out != std::array<std::int16_t, 4>{0, 0, 0, 0}) {
++            std::println(std::cerr, "selftest FAIL recorder queue gave samples before its target");
++            return 1;
++        }
++        const std::array<std::int16_t, 3> more{4, 5, 6};
++        q.Push(more);
++        q.Pop(out.data(), out.size());
++        if (out != std::array<std::int16_t, 4>{1, 2, 3, 4}) {
++            std::println(std::cerr, "selftest FAIL recorder queue frame");
++            return 1;
++        }
++        q.Pop(out.data(), out.size());
++        if (out != std::array<std::int16_t, 4>{5, 6, 0, 0}) {
++            std::println(std::cerr, "selftest FAIL recorder queue zero-fill");
++            return 1;
++        }
++        q.Push(three);   // dry before: waits for the target again
++        q.Pop(out.data(), out.size());
++        if (out != std::array<std::int16_t, 4>{0, 0, 0, 0}) {
++            std::println(std::cerr, "selftest FAIL recorder queue did not wait after running dry");
++            return 1;
++        }
++        std::array<std::int16_t, 20> burst{};
++        for (std::size_t i = 0; i < burst.size(); i++) burst[i] = static_cast<std::int16_t>(100 + i);
++        q.Push(burst);   // 3 + 20 = 23 > 12: cut to the newest 4
++        q.Pop(out.data(), out.size());
++        if (out != std::array<std::int16_t, 4>{116, 117, 118, 119} || q.Cut() != 19) {
++            std::println(std::cerr, "selftest FAIL recorder queue burst cut");
++            return 1;
++        }
++    }
++    {
++        const auto h = WavHeader(16000, 2, 64000);
++        auto u32 = [&](std::size_t at) { return static_cast<std::uint32_t>(h[at] | h[at + 1] << 8 | h[at + 2] << 16 | static_cast<std::uint32_t>(h[at + 3]) << 24); };
++        if (std::memcmp(h.data(), "RIFF", 4) != 0 || u32(4) != 36 + 64000 || std::memcmp(h.data() + 8, "WAVEfmt ", 8) != 0
++            || u32(24) != 16000 || u32(28) != 64000 || h[22] != 2 || h[32] != 4 || h[34] != 16
++            || std::memcmp(h.data() + 36, "data", 4) != 0 || u32(40) != 64000) {
++            std::println(std::cerr, "selftest FAIL WAV header");
++            return 1;
++        }
++    }
++    if (!RecordNameOk("20261231-201500-+46736330876") || RecordNameOk("../x") || RecordNameOk("a b") || RecordNameOk("")
++        || RecordNameOk(std::string(65, '1'))) {
++        std::println(std::cerr, "selftest FAIL recording names");
++        return 1;
++    }
+     std::println("selftest OK");
+     return 0;
+ }
+@@ -863,6 +1353,7 @@
+ 
+ int main(int argc, char** argv) {
+     if (argc == 2 && std::string_view(argv[1]) == "--selftest") return SelfTest();
++    if (argc == 4 && std::string_view(argv[1]) == "--record") return RecordHelper(argv[2], std::atoi(argv[3]));
+     if (argc < 8) {
+         std::println(std::cerr, "usage: imsd-media local rtp_port remote_ip remote_port pt secs out");
+         return 2;
+@@ -898,7 +1389,7 @@
+     constexpr int MaxFill = 25;
+     constexpr std::size_t PlayqMax = 256;
+ 
+-    int sock = socket(Is6(local) ? AF_INET6 : AF_INET, SOCK_DGRAM, 0);
++    int sock = socket(Is6(local) ? AF_INET6 : AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+     if (sock < 0) {
+         std::println(std::cerr, "imsd-media: socket failed");
+         return 1;
+@@ -929,6 +1420,13 @@
+     // senders pay them out slot by slot
+     DtmfSender dtmf;
+ 
++    // ---- call recording: the helper, its queues and the writer's clock
++    int statusFd = std::atoi(EnvOr("STATUS_FD", "-1").c_str());
++    if (statusFd >= 0 && fcntl(statusFd, F_SETFD, FD_CLOEXEC) != 0) statusFd = -1;
++    if (statusFd >= 0) fcntl(statusFd, F_SETFL, O_NONBLOCK);
++    Recorder rec(rate, frameSamples, statusFd, SelfPath());
++    if (const std::string r = EnvOr("RECORD", ""); !r.empty()) rec.Line(r);
++
+     // ---- mic uplink thread: pw-record (or the MIC_SRC file, real-time paced)
+     // through the codec's encoder, one RTP packet per 20 ms frame — or the
+     // event packet whose slot it is
+@@ -993,6 +1491,7 @@
+                         int v = static_cast<int>(sample * gain);
+                         sample = static_cast<std::int16_t>(v < -32768 ? -32768 : (v > 32767 ? 32767 : v));
+                     }
++                if (rec.active.load()) rec.mine.Push(samples);
+                 std::vector<std::uint8_t> payload;   // empty: a DTX gap, nothing to send in the slot
+                 if (amr) {
+                     std::vector<std::uint8_t> frame = enc.Encode(samples.data(), amrMode, dtx);
+@@ -1044,6 +1543,7 @@
+     if (decodeOn) {
+         playThread = std::jthread([&] {
+             auto writePcm = [&](std::span<const std::int16_t> pcm) {
++                if (rec.active.load()) rec.theirs.Push(pcm);
+                 if (pcmFile) std::fwrite(pcm.data(), 2, pcm.size(), pcmFile);
+                 if (!playOn) return true;
+                 std::size_t bytes = pcm.size() * 2;
+@@ -1192,7 +1692,8 @@
+             pollfd pfd{STDIN_FILENO, POLLIN, 0};
+             if (poll(&pfd, 1, 100) <= 0) continue;
+             const ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
+-            if (n <= 0) return;
++            // EOF: imsd is gone or stopping the leg, so no recording goes on
++            if (n <= 0) { rec.Off(); return; }
+             std::string_view in(buf, static_cast<std::size_t>(n));
+             if (discarding) {
+                 const std::size_t end = in.find('\n');
+@@ -1219,7 +1720,9 @@
+                     std::println(std::cerr, "imsd-media: control line of {} bytes dropped", nl);
+                     continue;
+                 }
+-                if (line == "mute 0" || line == "mute 1") {
++                if (line.starts_with("record ")) {
++                    rec.Line(std::string_view(line).substr(7));
++                } else if (line == "mute 0" || line == "mute 1") {
+                     muted.store(line == "mute 1");
+                     std::println(std::cerr, "imsd-media: mic: {}", line == "mute 1" ? "muted" : "unmuted");
+                 } else if (!line.starts_with("dtmf ")) {
+@@ -1319,6 +1822,7 @@
+     if (ctlThread.joinable()) ctlThread.join();
+     if (micThread.joinable()) micThread.join();
+     if (playThread.joinable()) playThread.join();
++    rec.Stop();   // after the threads that push to it
+     if (dump) std::fclose(dump);
+     if (pcmFile) std::fclose(pcmFile);
+     if (playOn) {
+@@ -1344,6 +1848,6 @@
+             rIp, rPort, pt, dtmfPt, dtmfRxPt, mic, play, amrMode, mediaEnded);
+         std::fclose(sf);
+     }
+-    std::println("imsd-media: codec={} tx={} tx_mic={} tx_dtmf={} rx={} rx_played={} rx_dtmf={} tones={} cng={} late={} " "qdrop={} rx_bytes={} first_src={} media_ended={}", CodecName(codec), st.tx, st.txMic, st.txDtmf, rx, rxPlayed, rxDtmf, tones, cng, late, qdrop, rxBytes, firstSrc, mediaEnded);
++    std::println("imsd-media: codec={} tx={} tx_mic={} tx_dtmf={} rx={} rx_played={} rx_dtmf={} tones={} cng={} late={} " "qdrop={} rx_bytes={} first_src={} media_ended={} rec_drop={}", CodecName(codec), st.tx, st.txMic, st.txDtmf, rx, rxPlayed, rxDtmf, tones, cng, late, qdrop, rxBytes, firstSrc, mediaEnded, rec.Dropped());
+     return mediaEnded ? ExitMediaTimeout : 0;
+ }
+diff -ruN a/interfaces/Imsd-Engine.cppm b/interfaces/Imsd-Engine.cppm
+--- a/interfaces/Imsd-Engine.cppm	2026-12-31 20:32:45.438961227 +0100
++++ b/interfaces/Imsd-Engine.cppm	2026-12-31 20:58:11.396540763 +0100
+@@ -397,6 +397,7 @@
+             StopMedia,     // tear the media leg down
+             SendDtmf,      // hand `text` (the tones) to the running media leg
+             Muted,         // the microphone is muted (`text` "1") or not ("0"): tell the leg, emit CallMutedChanged
++            Recording,     // `text` is the leg's `record` line ("<gen> <name>", "<gen> off"); `state` "1"/"0": emit CallRecordingChanged
+             State,         // emit CallStateChanged(uni, `state`, `reason`)
+             Deleted,       // emit CallDeleted(uni); drop this machine
+             SetDeadline,   // arm a setup timer for `seconds`; fire calls OnDeadline()
+@@ -415,6 +416,20 @@
+     // within one atomic pipe write, POSIX's 512-byte PIPE_BUF floor.
+     inline constexpr std::size_t DtmfMaxTones = 128;
+ 
++    // A recording's file name: `stamp` (the start, YYYYMMDD-HHMMSS) and the
++    // number with its leading '+' and digits kept, at most 32 characters;
++    // a number with no digit is "unknown". The leg refuses any other
++    // character, so a name never leaves its directory.
++    inline std::string RecordingName(std::string_view number, std::string_view stamp) {
++        std::string kept;
++        for (char c : number) {
++            if (kept.size() >= 32) break;
++            if (std::isdigit(static_cast<unsigned char>(c)) || (c == '+' && kept.empty())) kept += c;
++        }
++        if (kept.empty() || kept == "+") kept = "unknown";
++        return std::format("{}-{}", stamp, kept);
++    }
++
+     // ring/answer budget, and how long to wait for a 487 after CANCEL — the
+     // imsd.py INVITE_TIMEOUT / CANCEL_487_TIMEOUT constants.
+     inline constexpr double InviteTimeout = 90.0;
+@@ -480,6 +495,13 @@
+         const std::string& Reason() const { return reason_; }
+         bool Terminated() const { return state_ == CallState::Terminated; }
+         bool Muted() const { return muted_; }
++        bool Recording() const { return recording_; }
++        int RecordingGeneration() const { return recGen_; }
++        // RECORD for a leg that starts with the recording on: a new file
++        std::optional<std::string> RecordingLine() const {
++            if (!recording_) return std::nullopt;
++            return std::format("{} {}", recGen_, recName_);
++        }
+ 
+         // Build + queue the INVITE for the current attempt and arm the ring
+         // timeout.
+@@ -838,6 +860,53 @@
+             return a;
+         }
+ 
++        // The user started or stopped the recording; `name` is the file's,
++        // from RecordingName. Allowed in every state but terminated: before
++        // the answer the leg starts with it. Only a change acts, and each
++        // change is a new generation.
++        std::vector<Action> OnSetRecording(bool on, std::string name) {
++            std::vector<Action> a;
++            if (state_ == CallState::Terminated) {
++                a.push_back(LogAct(std::format("call {}: recording {} dropped: the call is terminated", uni_, on ? "on" : "off")));
++                return a;
++            }
++            if (on == recording_) return a;
++            recording_ = on;
++            recGen_++;
++            if (on) recName_ = std::move(name);
++            a.push_back(LogAct(std::format("call {}: recording {} (generation {})", uni_, on ? std::format("on, {}", recName_) : std::string("off"), recGen_)));
++            a.push_back(Action{.type = Action::Type::Recording, .text = on ? std::format("{} {}", recGen_, recName_) : std::format("{} off", recGen_), .state = on ? "1" : "0"});
++            return a;
++        }
++
++        // A stop imsd could not hand to the leg (its control pipe full): the
++        // leg goes on recording, so the call says so again, at the
++        // generation the leg still holds, so its status is not stale. The
++        // leg is not told again (`text` empty); the user may stop it once more.
++        std::vector<Action> OnRecordingStopUnsent() {
++            std::vector<Action> a;
++            if (recording_ || state_ == CallState::Terminated) return a;
++            recording_ = true;
++            recGen_--;
++            a.push_back(LogAct(std::format("call {}: recording stop not delivered: still recording (generation {})", uni_, recGen_)));
++            a.push_back(Action{.type = Action::Type::Recording, .text = "", .state = "1"});
++            return a;
++        }
++
++        // The recording of generation `gen` ended by itself (`reason`). A
++        // generation the user has moved past is stale: nothing changes.
++        std::vector<Action> OnRecordingEnded(int gen, std::string_view reason) {
++            std::vector<Action> a;
++            if (gen != recGen_ || !recording_) {
++                a.push_back(LogAct(std::format("call {}: recording generation {} ended ({}): stale, the call is at {}", uni_, gen, reason, recGen_)));
++                return a;
++            }
++            recording_ = false;
++            a.push_back(LogAct(std::format("call {}: recording ended: {}", uni_, reason)));
++            a.push_back(Action{.type = Action::Type::Recording, .text = std::format("{} off", recGen_), .state = "0"});
++            return a;
++        }
++
+         // The shell is abandoning this machine (an emergency dial preempts
+         // it while it waits on a CANCEL's 487): terminate bookkeeping only —
+         // the CANCEL already sent stands, and the late final for this
+@@ -926,6 +995,9 @@
+         std::string answerSdp_;
+         std::optional<int> dtmfPt_;    // the running leg's telephone-event pt, set at media start
+         bool muted_ = false;           // kept on the call, not the leg: a restarted leg starts muted too
++        bool recording_ = false;       // kept on the call like muted_
++        int recGen_ = 0;               // counts each change: a status for an older one is stale
++        std::string recName_;
+ 
+         // Fresh dialog identity for the current attempt. A fallback INVITE
+         // after a final response is a new transaction AND a clean new dialog
+diff -ruN a/tests/Engine/main.cpp b/tests/Engine/main.cpp
+--- a/tests/Engine/main.cpp	2026-12-31 20:32:45.441045029 +0100
++++ b/tests/Engine/main.cpp	2026-12-31 20:58:11.399230955 +0100
+@@ -398,6 +398,52 @@
+         Check(!Has(late, Action::Type::Muted) && !m.Muted(), "mute after the call: dropped");
+     }
+ 
++    // ---- recording: allowed before the answer; each change a generation;
++    //      a status from an older generation changes nothing
++    {
++        imsd::util::Rng rng(53);
++        CallMachine m(c, rng, "ims-call-1r", "1233", 50004, false);
++        m.Start();
++        Check(!m.Recording() && !m.RecordingLine(), "a new call is not recorded");
++        Check(m.OnSetRecording(false, "x").empty(), "stop of an unrecorded call: nothing");
++        auto on = m.OnSetRecording(true, "20261231-201500-1233");
++        const Action* r1 = Find(on, Action::Type::Recording);
++        Check(r1 && r1->text == "1 20261231-201500-1233" && r1->state == "1", "start while dialing: generation 1 with the name");
++        Check(m.RecordingLine() == "1 20261231-201500-1233", "...and the leg starts with it");
++        Check(m.OnSetRecording(true, "other").empty(), "start again: nothing, the name stays");
++        auto off = m.OnSetRecording(false, "");
++        const Action* r2 = Find(off, Action::Type::Recording);
++        Check(r2 && r2->text == "2 off" && r2->state == "0" && !m.RecordingLine(), "stop: generation 2 off");
++        auto again = m.OnSetRecording(true, "20261231-201501-1233");
++        const Action* r3 = Find(again, Action::Type::Recording);
++        Check(r3 && r3->text == "3 20261231-201501-1233", "start again: generation 3, a new file");
++        auto stale = m.OnRecordingEnded(1, "space");
++        Check(!Has(stale, Action::Type::Recording) && m.Recording(), "a status from generation 1: stale, still recording");
++        auto ended = m.OnRecordingEnded(3, "space");
++        const Action* r4 = Find(ended, Action::Type::Recording);
++        Check(r4 && r4->text == "3 off" && r4->state == "0" && !m.Recording(), "a status from generation 3: off, the leg told");
++        const Action* r4l = Find(ended, Action::Type::Log);
++        Check(r4l && r4l->text == "call ims-call-1r: recording ended: space", "...the line names the reason");
++        Check(!Has(m.OnRecordingEnded(3, "space"), Action::Type::Recording), "the same status twice: nothing");
++        m.OnSetRecording(true, "20261231-201502-1233");
++        m.OnSetRecording(false, "");
++        auto unsent = m.OnRecordingStopUnsent();
++        const Action* r5 = Find(unsent, Action::Type::Recording);
++        Check(r5 && r5->text.empty() && r5->state == "1" && m.Recording() && m.RecordingGeneration() == 4, "a stop the leg never got: recording again at the leg's generation, the leg not told");
++        Check(m.OnRecordingStopUnsent().empty(), "...once");
++        auto stopAgain = m.OnSetRecording(false, "");
++        const Action* r6 = Find(stopAgain, Action::Type::Recording);
++        Check(r6 && r6->text == "5 off", "the user stops it again: the generation the leg never heard of, again");
++        m.OnInviteResponse(R200Sdp(m.CallId(), std::format("{}m=audio 6004 RTP/AVP 97\r\na=rtpmap:97 AMR-WB/16000/1\r\n", SdpHead)));
++        m.OnHangup();
++        Check(m.Terminated(), "answered, then hung up: terminated");
++        Check(!Has(m.OnSetRecording(true, "y"), Action::Type::Recording), "start after the call: dropped");
++    }
++    Check(RecordingName("+46736330876", "20261231-201500") == "20261231-201500-+46736330876", "recording name keeps + and digits");
++    Check(RecordingName("sip:0766856113@ims.example;user=phone", "s") == "s-0766856113", "recording name drops everything else");
++    Check(RecordingName("anonymous", "s") == "s-unknown" && RecordingName("+", "s") == "s-unknown", "recording name with no digit: unknown");
++    Check(RecordingName(std::string(40, '1'), "s") == "s-" + std::string(32, '1'), "recording name caps the number at 32");
++
+     // ---- DTMF, outgoing, the answer renumbered telephone-event (RFC 3264
+     //      allows it): we send with its number, the far end with our offer's
+     {
