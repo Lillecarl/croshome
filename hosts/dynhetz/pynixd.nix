@@ -196,9 +196,8 @@ in
       # scheduled passes, so a hovering disk fires at most once per window.
       gc_high_watermark = 0.82;
       # Each placement decision, with every score term and the expected
-      # seconds per store, into the store database: the evidence for why a
-      # build went where it went (nixidae/nixidae#1070). Rows older than a
-      # week go in chunks.
+      # seconds per store, as a `placement` span to the trace collector: the
+      # evidence for why a build went where it went (nixidae/nixidae#1070).
       placement_trace.enabled = true;
       # Keep short builds here. Re-scored over 352 traced decisions
       # (nixidae/nixidae#1125), pricing each store's whole expected time at
@@ -601,10 +600,11 @@ in
                   deferred_optimise = true;
                   slots = 2;
                   # It starts while the inputs of the build come (nixidae/nixidae#2458),
-                  # and ends when nothing more waits for it (#2461).
+                  # and ends when nothing more waits for it. Its uploads come
+                  # after its answer, and keep it until they are done (#2461).
                   launch_ahead_seconds = 900;
-                  idle_seconds = 30;
-                  idle_max_seconds = 30;
+                  idle_seconds = 10;
+                  idle_max_seconds = 10;
                   launch_timeout = 300;
                 }
               )
