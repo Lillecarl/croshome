@@ -1,0 +1,229 @@
+module-echo-cancel: run every full block each cycle
+
+In monitor.mode, process() ran one canceller block per graph cycle. With
+a quantum that is not a multiple of the block (webrtc: 480 frames, the
+module uses 960 at quantum 1024), the capture ring grew each cycle until
+the 2-block guard dropped a block of capture, and the trim dropped the
+matching reference: 20 ms every 320 ms at quantum 1024. The echo after
+each cut stayed. It now runs every full block. With a playback stream,
+each block queues a playback buffer, so that mode keeps one block.
+
+The source got one buffer per block, and its peer takes one buffer per
+cycle, so its queue filled and a cycle found no free buffer: a quantum
+of silence in the recording every 16 cycles. The source now gets one
+buffer of the capture size each graph cycle, with one block of slack in
+the output ring and a backlog beyond it dropped.
+
+Measured on a Fairphone 4 (croshome#79).
+
+--- a/src/modules/module-echo-cancel.c
++++ b/src/modules/module-echo-cancel.c
+@@ -229,6 +229,13 @@
+ 
+ 	struct spa_audio_aec *aec;
+ 	uint32_t aec_blocksize;
++	/* bytes per channel of the last capture buffer */
++	uint32_t capture_size;
++	/* the output ring holds one block more than a source buffer */
++	unsigned int out_primed:1;
++	unsigned int out_emitted:1;
++	/* the graph cycle that got the last source buffer */
++	uint64_t out_cycle;
+ 
+ 	struct spa_io_position *capture_position;
+ 	struct spa_io_position *sink_position;
+@@ -297,9 +304,8 @@
+ #endif
+ }
+ 
+-static void process(struct impl *impl)
++static void process_block(struct impl *impl)
+ {
+-	struct pw_buffer *cout;
+ 	struct pw_buffer *pout = NULL;
+ 	float rec_buf[impl->rec_info.channels][impl->aec_blocksize / sizeof(float)];
+ 	float play_buf[impl->play_info.channels][impl->aec_blocksize / sizeof(float)];
+@@ -318,16 +324,6 @@
+ 
+ 	/* First read a block from the capture ring buffer */
+ 	avail = spa_ringbuffer_get_read_index(&impl->rec_ring, &rindex);
+-	while (avail >= (int32_t)size * 2) {
+-		/* drop samples that are not needed this or next cycle. Note
+-		 * that samples are kept in the ringbuffer until next cycle if
+-		 * size is not equal to or divisible by quantum, to avoid
+-		 * discontinuity */
+-		pw_log_debug("avail %d", avail);
+-		spa_ringbuffer_read_update(&impl->rec_ring, rindex + size);
+-		avail = spa_ringbuffer_get_read_index(&impl->rec_ring, &rindex);
+-		pw_log_debug("new avail %d, size %u", avail, size);
+-	}
+ 
+ 	for (i = 0; i < impl->rec_info.channels; i++) {
+ 		/* captured samples, with echo from sink */
+@@ -456,35 +452,106 @@
+ 
+ 	spa_ringbuffer_write_update(&impl->out_ring, oindex + size);
+ 
+-	/* And finally take data from the output ringbuffer and make it
+-	 * available on the source */
++done:
++	impl->capture_cycle = 0;
++	impl->sink_cycle = 0;
++}
+ 
+-	avail = spa_ringbuffer_get_read_index(&impl->out_ring, &oindex);
+-	while (avail >= (int32_t)size) {
+-		if ((cout = pw_stream_dequeue_buffer(impl->source)) != NULL) {
+-			for (i = 0; i < impl->out_info.channels; i++) {
+-				dd = &cout->buffer->datas[i];
+-				spa_ringbuffer_read_data(&impl->out_ring, impl->out_buffer[i],
+-						impl->out_ringsize, oindex % impl->out_ringsize,
+-						(void *)dd->data, size);
+-				dd->chunk->offset = 0;
+-				dd->chunk->size = size;
+-				dd->chunk->stride = sizeof(float);
+-			}
+-			pw_stream_queue_buffer(impl->source, cout);
+-		} else {
+-			/* drop data as to not cause delay */
+-			pw_log_debug("out of source buffers: %m");
++/* Run the canceller on every full block in the capture ring. When the
++ * quantum is not a multiple of the block size, one block per cycle leaves
++ * a growing rest, and dropping it cuts the capture and the echo reference:
++ * the echo after each cut is not cancelled. Only a backlog beyond one block
++ * plus the last capture buffer is dropped, to bound the latency.
++ *
++ * With a playback stream (no monitor.mode), each block also queues a
++ * playback buffer, so that mode keeps one block per cycle. */
++static void process(struct impl *impl)
++{
++	uint32_t rindex, size = impl->aec_blocksize;
++	int32_t avail;
++
++	if (size == 0)
++		return;
++	if (impl->playback != NULL) {
++		avail = spa_ringbuffer_get_read_index(&impl->rec_ring, &rindex);
++		while (avail >= (int32_t)size * 2) {
++			/* drop samples that are not needed this or next cycle */
++			spa_ringbuffer_read_update(&impl->rec_ring, rindex + size);
++			avail = spa_ringbuffer_get_read_index(&impl->rec_ring, &rindex);
+ 		}
++		process_block(impl);
++		return;
++	}
++	avail = spa_ringbuffer_get_read_index(&impl->rec_ring, &rindex);
++	while (avail >= (int32_t)(size * 2 + impl->capture_size)) {
++		pw_log_debug("avail %d, dropping %u", avail, size);
++		spa_ringbuffer_read_update(&impl->rec_ring, rindex + size);
++		avail = spa_ringbuffer_get_read_index(&impl->rec_ring, &rindex);
++	}
++	while (avail >= (int32_t)size) {
++		process_block(impl);
++		avail = spa_ringbuffer_get_read_index(&impl->rec_ring, &rindex);
++	}
++}
++
++/* Give the source one buffer of the capture size (the quantum) per graph
++ * cycle, whether or not a block ran in it. Its peer takes one buffer per
++ * cycle: buffers of the block size, or a second buffer in a cycle with two
++ * blocks, fill its queue until a cycle finds no free buffer, and the
++ * recording gets a quantum of silence. Blocks reach the ring unevenly (at
++ * quantum 1024 and block 960: one a cycle for 14 cycles, then two), so the
++ * ring keeps one block of slack, and a backlog beyond that is dropped. */
++static void emit_output(struct impl *impl)
++{
++	struct pw_buffer *cout;
++	struct spa_data *dd;
++	uint32_t i, oindex, chunk, n, size = impl->aec_blocksize;
++	int32_t avail;
+ 
+-		oindex += size;
++	if (size == 0 || impl->capture_size == 0)
++		return;
++	if (impl->capture_position != NULL) {
++		uint64_t cycle = impl->capture_position->clock.cycle;
++		if (impl->out_emitted && cycle == impl->out_cycle)
++			return;
++		impl->out_cycle = cycle;
++		impl->out_emitted = true;
++	}
++	chunk = impl->capture_size;
++	avail = spa_ringbuffer_get_read_index(&impl->out_ring, &oindex);
++	if (!impl->out_primed) {
++		if (avail < (int32_t)(chunk + size))
++			return;
++		impl->out_primed = true;
++	}
++	if (avail >= (int32_t)(chunk * 2 + size)) {
++		uint32_t drop = avail - (chunk + size);
++		pw_log_debug("output backlog %d, dropping %u", avail, drop);
++		oindex += drop;
+ 		spa_ringbuffer_read_update(&impl->out_ring, oindex);
+-		avail -= size;
++		avail -= drop;
+ 	}
++	if (avail < (int32_t)chunk)
++		return;
+ 
+-done:
+-	impl->capture_cycle = 0;
+-	impl->sink_cycle = 0;
++	if ((cout = pw_stream_dequeue_buffer(impl->source)) != NULL) {
++		n = SPA_MIN(chunk, cout->buffer->datas[0].maxsize);
++		for (i = 0; i < impl->out_info.channels; i++) {
++			dd = &cout->buffer->datas[i];
++			spa_ringbuffer_read_data(&impl->out_ring, impl->out_buffer[i],
++					impl->out_ringsize, oindex % impl->out_ringsize,
++					(void *)dd->data, n);
++			dd->chunk->offset = 0;
++			dd->chunk->size = n;
++			dd->chunk->stride = sizeof(float);
++		}
++		pw_stream_queue_buffer(impl->source, cout);
++	} else {
++		/* drop data as to not cause delay */
++		pw_log_debug("out of source buffers: %m");
++		n = chunk;
++	}
++	spa_ringbuffer_read_update(&impl->out_ring, oindex + n);
+ }
+ 
+ static void reset_buffers(struct impl *impl)
+@@ -510,6 +577,8 @@
+ 
+ 	impl->capture_cycle = 0;
+ 	impl->sink_cycle = 0;
++	impl->out_primed = false;
++	impl->out_emitted = false;
+ }
+ 
+ static void capture_destroy(void *d)
+@@ -573,6 +642,7 @@
+ 	}
+ 
+ 	spa_ringbuffer_write_update(&impl->rec_ring, index + size);
++	impl->capture_size = size;
+ 
+ 	if (avail + size >= impl->aec_blocksize) {
+ 		if (impl->capture_position)
+@@ -582,6 +652,7 @@
+ 		if (impl->capture_cycle == impl->sink_cycle)
+ 			process(impl);
+ 	}
++	emit_output(impl);
+ 
+ 	pw_stream_queue_buffer(impl->capture, buf);
+ }
+@@ -984,8 +1055,10 @@
+ 			impl->sink_cycle = impl->sink_position->clock.cycle;
+ 		else
+ 			pw_log_warn("no sink position");
+-		if (impl->capture_cycle == impl->sink_cycle)
++		if (impl->capture_cycle == impl->sink_cycle) {
+ 			process(impl);
++			emit_output(impl);
++		}
+ 	}
+ 
+ 	pw_stream_queue_buffer(impl->sink, buf);

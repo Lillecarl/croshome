@@ -14,10 +14,13 @@ in
       flags = [ "nofail" ];
       args = {
         "monitor.mode" = true;
-        # webrtc asks for 480/48000, and the graph rounds that down to a
-        # quantum of 256 against the mic's 480-frame ALSA period: the capture
-        # dropped out (T5 on fp4). 1024 is the mic's quantum alone; the module
-        # then works in 960-frame blocks (module-echo-cancel.c:1580-1592).
+        # The mic's own quantum; the module then runs 960-frame webrtc blocks
+        # (module-echo-cancel.c:1580-1592), all of them each cycle with
+        # ./patches/pipewire-echo-cancel-every-block.patch. Without the patch,
+        # 1024 cut 20 ms of mic and reference every 320 ms (T5: 3-24 dB).
+        # webrtc's own 480/48000 rounds to a quantum of 256: dropouts.
+        # AEC3 (the default) beats webrtc.mobile_mode here: mobile mode
+        # settled at 8 dB on T5, AEC3 at a median of 20 dB.
         "node.latency" = "1024/48000";
         "audio.channels" = 1;
         "audio.position" = [ "MONO" ];

@@ -196,6 +196,8 @@ in
     services.pipewire.package = pkgs.pipewire.overrideAttrs (old: {
       patches = (old.patches or [ ]) ++ [
         ./patches/pipewire-gate-portal-clients-on-stolen-fd-reconnect.patch
+        # Mic cleaning (./mic-cleaning.nix) at the usual quantum of 1024.
+        ./patches/pipewire-echo-cancel-every-block.patch
       ];
     });
     services.pipewire.wireplumber.configPackages = [
