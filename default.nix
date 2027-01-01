@@ -230,6 +230,7 @@ rec {
     patches = [
       ./hosts/fp4/waydroid-hwcomposer/text-input.patch
       ./hosts/fp4/waydroid-hwcomposer/window-queue.patch
+      ./hosts/fp4/waydroid-hwcomposer/focus-sync.patch
     ];
   };
   fp4-keyboard = pkgs.callPackage ./hosts/fp4/waydroid-keyboard { aosp = fp4-aosp; };

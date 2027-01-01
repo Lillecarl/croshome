@@ -22,10 +22,15 @@ let
     hash = "sha256-61XokAam/jgPWpDAmJFvYuiYpzREgbDbScFpfrH5MM4=";
   };
 
-  # An AOSP project with the one patch of Waydroid's that hwcomposer needs.
+  # An AOSP project with the one patch of Waydroid's that hwcomposer needs,
+  # then `extra`, our own patches on top of it.
   waydroidPatched =
     path:
-    { name, hash }:
+    {
+      name,
+      hash,
+      extra ? [ ],
+    }:
     applyPatches {
       name = "aosp13-${lib.replaceStrings [ "/" ] [ "-" ] path}-waydroid";
       src = aosp.sources.${path};
@@ -34,7 +39,8 @@ let
           url = "https://raw.githubusercontent.com/waydroid/android_vendor_waydroid/bc829a2a5bb5158b0a159bba2015936a672cb96f/waydroid-patches/base-patches-33/${path}/${name}";
           inherit hash;
         })
-      ];
+      ]
+      ++ extra;
     };
 in
 aosp.buildModules {
@@ -61,6 +67,7 @@ aosp.buildModules {
     "external/wayland-protocols" = waydroidPatched "external/wayland-protocols" {
       name = "0001-staging-Add-fractional-scale.patch";
       hash = "sha256-svoLStuuIVryBBKc8ymogI2cspQlLXUyFxbqDiH0PV0=";
+      extra = [ ./wayland-protocols-xdg-activation.patch ];
     };
     "system/core" = waydroidPatched "system/core" {
       name = "0004-libsync-Add-sw_sync-symbols-to-map.patch";

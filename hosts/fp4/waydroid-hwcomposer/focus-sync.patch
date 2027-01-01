@@ -1,0 +1,797 @@
+diff -ruN a/hwcomposer/hwcomposer.cpp b/hwcomposer/hwcomposer.cpp
+--- a/hwcomposer/hwcomposer.cpp
++++ b/hwcomposer/hwcomposer.cpp
+@@ -453,6 +453,10 @@
+     mode->setup_set(pdev, contents);
+ 
+     std::scoped_lock lock(pdev->display->windowsMutex);
++    int front_task = mode->front_task();
++    std::string front_key = std::to_string(front_task);
++    bool front_had_window = front_task != -1 && pdev->display->windows.find(front_key) != pdev->display->windows.end();
++
+     mode->cleanup_stale_windows(pdev, contents);
+ 
+     reset_per_commit_state_window(pdev);
+@@ -473,6 +477,11 @@
+ 
+     mode->post_processing(pdev, contents);
+ 
++    if (front_task != -1) {
++        bool front_has_window = pdev->display->windows.find(front_key) != pdev->display->windows.end();
++        focus_front_changed(pdev->display, front_task, front_had_window, front_has_window);
++    }
++
+     for (auto& [key, window] : pdev->display->windows) {
+         if (window->input_region) {
+             wl_surface_set_input_region(window->surface, window->input_region);
+diff -ruN a/hwcomposer/modes/multi-window.h b/hwcomposer/modes/multi-window.h
+--- a/hwcomposer/modes/multi-window.h
++++ b/hwcomposer/modes/multi-window.h
+@@ -41,4 +41,5 @@
+                               hwc_display_contents_1_t* contents) final;
+     int handle_layer(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1 *hwc_layer, size_t hwc_layer_index) final;
+     int post_processing(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) final;
++    int front_task() const final { return layer_infos.top_task(); }
+ };
+\ No newline at end of file
+diff -ruN a/hwcomposer/modes/single-window.h b/hwcomposer/modes/single-window.h
+--- a/hwcomposer/modes/single-window.h
++++ b/hwcomposer/modes/single-window.h
+@@ -40,6 +40,9 @@
+     int setup_set(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) override;
+     int cleanup_stale_windows(waydroid_hwc_composer_device_1* pdev,
+                               hwc_display_contents_1_t* contents) final;
++
++  public:
++    int front_task() const final { return layer_infos.top_task(); }
+ };
+ 
+ class non_compositing_single_window_mode : public single_window_mode_base, public non_compositing_window_mode<non_compositing_single_window_mode> {
+diff -ruN a/hwcomposer/modes/waydroid_mode.cpp b/hwcomposer/modes/waydroid_mode.cpp
+--- a/hwcomposer/modes/waydroid_mode.cpp
++++ b/hwcomposer/modes/waydroid_mode.cpp
+@@ -147,4 +147,16 @@
+ }
+ const std::vector<layer_info> &split_layer_names_helper::container() const {
+     return layer_infos;
++}
++
++// HWC1 sorts layers back to front. In single-window mode a hidden task sends
++// no layers at all (its window keeps a snapshot), so the topmost TID layer is
++// the task Android has in front.
++int split_layer_names_helper::top_task() const {
++    for (auto it = layer_infos.crbegin(); it != layer_infos.crend(); ++it) {
++        if (it->type == LayerSplitType::TID) {
++            return task_id_from_string(it->tid);
++        }
++    }
++    return -1;
+ }
+\ No newline at end of file
+diff -ruN a/hwcomposer/modes/waydroid_mode.h b/hwcomposer/modes/waydroid_mode.h
+--- a/hwcomposer/modes/waydroid_mode.h
++++ b/hwcomposer/modes/waydroid_mode.h
+@@ -47,6 +47,9 @@
+                                       hwc_display_contents_1_t* contents) = 0;
+     virtual int handle_layer(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1 *hwc_layer, size_t hwc_layer_index) = 0;
+     virtual int post_processing(waydroid_hwc_composer_device_1 *, hwc_display_contents_1_t *) { return 0; }
++
++    // Called during hwc_set, after setup_set. -1 when no layer names a task.
++    virtual int front_task() const { return -1; }
+ };
+ 
+ 
+@@ -103,4 +106,5 @@
+ 
+     layer_info &operator[](size_t i);
+     const std::vector<layer_info> &container() const;
++    int top_task() const;
+ };
+\ No newline at end of file
+diff -ruN a/hwcomposer/WaydroidClipboard.cpp b/hwcomposer/WaydroidClipboard.cpp
+--- a/hwcomposer/WaydroidClipboard.cpp
++++ b/hwcomposer/WaydroidClipboard.cpp
+@@ -178,7 +178,12 @@
+     wl_data_source_add_listener(source, &data_source_listener, strdup(in.c_str()));
+     for (auto mime_type : MIME_TYPES)
+         wl_data_source_offer(source, mime_type.c_str());
+-    wl_data_device_set_selection(mDisplay->data_device, source, mDisplay->keyboard_enter_serial);
++    uint32_t serial;
++    {
++        std::scoped_lock lock(mDisplay->focusMutex);
++        serial = mDisplay->focus.keyboard_serial;
++    }
++    wl_data_device_set_selection(mDisplay->data_device, source, serial);
+ 
+     return Void();
+ }
+diff -ruN a/hwcomposer/wayland-hwc.cpp b/hwcomposer/wayland-hwc.cpp
+--- a/hwcomposer/wayland-hwc.cpp
++++ b/hwcomposer/wayland-hwc.cpp
+@@ -81,6 +81,7 @@
+ #include "idle-inhibit-unstable-v1-client-protocol.h"
+ #include "fractional-scale-v1-client-protocol.h"
+ #include "text-input-unstable-v3-client-protocol.h"
++#include "xdg-activation-v1-client-protocol.h"
+ 
+ using ::android::hardware::hidl_string;
+ 
+@@ -122,6 +123,375 @@
+     window->last_layer_buffer = nullptr;
+ }
+ 
++using namespace std::chrono_literals;
++using focus_clock = focus_state::clock;
++
++// Set once in create_display, before any thread that reads them starts.
++static focus_clock::duration focus_settle = 100ms;
++static focus_clock::duration focus_expected = 300ms;
++static focus_clock::duration focus_refusal = 500ms;
++static constexpr size_t FOCUS_REQUESTS_PER_SECOND = 4;
++
++static long long
++to_ms(focus_clock::duration d)
++{
++    return std::chrono::duration_cast<std::chrono::milliseconds>(d).count();
++}
++
++int
++task_id_from_string(const std::string &tid)
++{
++    if (tid.empty() || tid.size() > 9
++        || !std::all_of(tid.begin(), tid.end(), [](unsigned char c) { return c >= '0' && c <= '9'; }))
++        return -1;
++    int id = atoi(tid.c_str());
++    return id > 0 ? id : -1;
++}
++
++sp<IWaydroidTask>
++get_task_service(struct display *display)
++{
++    std::scoped_lock lock(display->focusMutex);
++    return display->task;
++}
++
++// Called from hwc_set with windowsMutex held.
++void
++focus_front_changed(struct display *display, int task, bool had_window, bool has_window)
++{
++    std::scoped_lock lock(display->focusMutex);
++    auto &f = display->focus;
++    if (f.front_task != task) {
++        f.front_task = task;
++        f.front_since = focus_clock::now();
++        f.front_has_window = has_window;
++        f.front_new_window = !had_window && has_window;
++    } else if (f.front_has_window != has_window) {
++        f.front_has_window = has_window;
++        if (has_window && !had_window)
++            f.front_new_window = true;
++    } else {
++        return;
++    }
++    display->focusCond.notify_one();
++}
++
++// Called from ~window, with windowsMutex held.
++static void
++focus_window_closed(struct display *display, const std::string &tid)
++{
++    int task = task_id_from_string(tid);
++    if (task == -1)
++        return;
++
++    std::scoped_lock lock(display->focusMutex);
++    auto &f = display->focus;
++    if (f.left_task == task) {
++        f.left_task = -1;
++        f.left_armed = false;
++    }
++    if (f.focus_todo == task)
++        f.focus_todo = -1;
++    if (f.keyboard_task != task)
++        return;
++    ALOGI("focus: window of keyboard task %d closed", task);
++    f.keyboard_task = -1;
++    f.armed = false;
++    f.front_at_leave = f.front_task;
++    f.pending.task = -1;
++    f.expected.task = -1;
++    display->focusCond.notify_one();
++}
++
++struct activation_request {
++    struct display *display;
++    int task;
++    uint64_t enter_seq;
++};
++
++static void
++activation_token_done(void *data, struct xdg_activation_token_v1 *token, const char *token_string)
++{
++    auto *request = static_cast<activation_request *>(data);
++    struct display *display = request->display;
++    {
++        std::scoped_lock lock(display->windowsMutex);
++        std::scoped_lock focus_lock(display->focusMutex);
++        auto &f = display->focus;
++        auto it = display->windows.find(std::to_string(request->task));
++        if (f.pending.task != request->task || f.pending.enter_seq != request->enter_seq
++            || f.pending.activated || it == display->windows.end()) {
++            ALOGI("focus: drop token for task %d", request->task);
++        } else {
++            xdg_activation_v1_activate(display->activation, token_string, it->second->surface);
++            wl_display_flush(display->display);
++            if (f.keyboard_task == -1) {
++                f.pending.task = -1;
++                ALOGI("focus: activate task %d, keyboard not on Android", request->task);
++            } else {
++                f.pending.activated = true;
++                f.pending.deadline = focus_clock::now() + focus_refusal;
++                ALOGI("focus: activate task %d, keyboard task %d", request->task, f.keyboard_task);
++            }
++            display->focusCond.notify_one();
++        }
++    }
++    xdg_activation_token_v1_destroy(token);
++    delete request;
++}
++
++static const struct xdg_activation_token_v1_listener activation_token_listener = {
++    activation_token_done,
++};
++
++struct focus_action {
++    enum { None, Focus, Request } type = None;
++    int task = -1;
++    uint32_t serial = 0;
++    uint64_t enter_seq = 0;
++};
++
++static void
++focus_wake_at(focus_clock::time_point &next, focus_clock::time_point t, focus_clock::time_point now)
++{
++    if (t > now && t < next)
++        next = t;
++}
++
++static focus_action
++focus_restore(focus_state &f, focus_clock::time_point now)
++{
++    f.expected.task = f.keyboard_task;
++    f.expected.deadline = now + focus_expected;
++    f.expected.retried = false;
++    return {focus_action::Focus, f.keyboard_task};
++}
++
++static focus_action
++focus_request(focus_state &f, int task, focus_clock::time_point now, focus_clock::time_point &next)
++{
++    while (!f.requests.empty() && now - f.requests.front() >= 1s)
++        f.requests.pop_front();
++    if (f.requests.size() >= FOCUS_REQUESTS_PER_SECOND) {
++        focus_wake_at(next, f.requests.front() + 1s, now);
++        return {};
++    }
++    f.requests.push_back(now);
++    f.asked.insert(task);
++    f.pending.task = task;
++    f.pending.enter_seq = f.enter_seq;
++    f.pending.activated = false;
++    return {focus_action::Request, task, f.keyboard_serial, f.enter_seq};
++}
++
++static focus_action
++focus_judge(focus_state &f, focus_clock::time_point now, focus_clock::time_point &next, bool can_request)
++{
++    if (f.focus_todo != -1) {
++        focus_action action {focus_action::Focus, f.focus_todo};
++        f.focus_todo = -1;
++        // The keyboard moved on while the worker was busy.
++        if (action.task == f.keyboard_task)
++            return action;
++    }
++
++    if (f.pending.task != -1 && f.pending.activated) {
++        if (now >= f.pending.deadline) {
++            int refused = f.pending.task;
++            f.pending.task = -1;
++            if (f.keyboard_task != -1) {
++                ALOGI("focus: no enter on task %d in %lld ms, restore task %d",
++                      refused, to_ms(focus_refusal), f.keyboard_task);
++                return focus_restore(f, now);
++            }
++        } else {
++            focus_wake_at(next, f.pending.deadline, now);
++        }
++    }
++
++    const int front = f.front_task;
++    if (front == -1)
++        return {};
++    if (now < f.front_since + focus_settle) {
++        focus_wake_at(next, f.front_since + focus_settle, now);
++        return {};
++    }
++    if (front != f.logged_front) {
++        f.logged_front = front;
++        ALOGI("focus: front task %d (window %d, new %d), keyboard task %d",
++              front, f.front_has_window, f.front_new_window, f.keyboard_task);
++    }
++
++    if (f.keyboard_task == -1) {
++        // Only a front change after the keyboard left: leaving an app must
++        // not ask for that app again.
++        if (front == f.front_at_leave || !f.front_has_window || f.front_new_window || f.enter_seq == 0
++            || f.asked.count(front) || f.pending.task == front || !can_request)
++            return {};
++        return focus_request(f, front, now, next);
++    }
++
++    if (front == f.keyboard_task) {
++        f.armed = true;
++        f.expected.task = -1;
++        return {};
++    }
++
++    if (f.expected.task != -1) {
++        if (now < f.expected.deadline) {
++            focus_wake_at(next, f.expected.deadline, now);
++            return {};
++        }
++        if (!f.expected.retried) {
++            f.expected.retried = true;
++            f.expected.deadline = now + focus_expected;
++            ALOGI("focus: task %d not in front after %lld ms (front %d), retry",
++                  f.expected.task, to_ms(focus_expected), front);
++            return {focus_action::Focus, f.expected.task};
++        }
++        ALOGI("focus: task %d still not in front (front %d), give up", f.expected.task, front);
++        f.expected.task = -1;
++        return {};
++    }
++
++    if (!f.armed || !f.front_has_window || f.pending.task == front)
++        return {};
++
++    if (f.front_new_window) {
++        // The shell shows a new window itself; only watch for the enter.
++        if (!f.asked.count(front)) {
++            f.asked.insert(front);
++            f.pending.task = front;
++            f.pending.enter_seq = f.enter_seq;
++            f.pending.activated = true;
++            f.pending.deadline = now + focus_refusal;
++            focus_wake_at(next, f.pending.deadline, now);
++            ALOGI("focus: new window for task %d, no request", front);
++        }
++        return {};
++    }
++
++    if (f.asked.count(front)) {
++        int &restores = f.restores[front];
++        if (restores == 0) {
++            restores = 1;
++            ALOGI("focus: task %d in front again after a refusal, restore task %d", front, f.keyboard_task);
++            return focus_restore(f, now);
++        }
++        if (restores == 1) {
++            restores = 2;
++            ALOGI("focus: task %d in front again after a refusal, no action", front);
++        }
++        return {};
++    }
++
++    if (!can_request)
++        return {};
++    return focus_request(f, front, now, next);
++}
++
++static void
++focus_set_task(struct display *display, int task)
++{
++    sp<IWaydroidTask> service = get_task_service(display);
++    if (service != nullptr) {
++        auto ret = service->setFocusedTask(task);
++        if (ret.isOk()) {
++            ALOGI("focus: setFocusedTask(%d)", task);
++            return;
++        }
++        ALOGW("focus: setFocusedTask(%d) failed: %s", task, ret.description().c_str());
++    }
++
++    service = IWaydroidTask::getService();
++    {
++        std::scoped_lock lock(display->focusMutex);
++        display->task = service;
++    }
++    if (service == nullptr) {
++        ALOGE("focus: no task service for setFocusedTask(%d)", task);
++        return;
++    }
++    auto ret = service->setFocusedTask(task);
++    if (ret.isOk())
++        ALOGI("focus: setFocusedTask(%d) on a new task service", task);
++    else
++        ALOGE("focus: setFocusedTask(%d) failed again: %s", task, ret.description().c_str());
++}
++
++static void
++focus_send_request(struct display *display, const focus_action &action)
++{
++    std::scoped_lock lock(display->windowsMutex);
++    auto it = display->windows.find(std::to_string(action.task));
++    if (it == display->windows.end()) {
++        std::scoped_lock focus_lock(display->focusMutex);
++        auto &f = display->focus;
++        if (f.pending.task == action.task && !f.pending.activated) {
++            f.pending.task = -1;
++            f.asked.erase(action.task);
++            if (!f.requests.empty())
++                f.requests.pop_back();
++        }
++        ALOGI("focus: window of task %d gone, no request", action.task);
++        return;
++    }
++
++    // The protocol wants the surface that asks: the keyboard's window.
++    struct wl_surface *asker = nullptr;
++    {
++        std::scoped_lock focus_lock(display->focusMutex);
++        auto k = display->windows.find(std::to_string(display->focus.keyboard_task));
++        if (display->focus.keyboard_task != -1 && k != display->windows.end())
++            asker = k->second->surface;
++    }
++
++    auto *request = new activation_request {display, action.task, action.enter_seq};
++    struct xdg_activation_token_v1 *token = xdg_activation_v1_get_activation_token(display->activation);
++    xdg_activation_token_v1_add_listener(token, &activation_token_listener, request);
++    xdg_activation_token_v1_set_serial(token, action.serial, display->seat);
++    if (asker)
++        xdg_activation_token_v1_set_surface(token, asker);
++    xdg_activation_token_v1_commit(token);
++    wl_display_flush(display->display);
++    ALOGI("focus: request activation of task %d, serial %u", action.task, action.serial);
++}
++
++// The only caller of setFocusedTask(), and it calls with no lock held. The
++// call ends in ActivityTaskManager.setFocusedTask(), which waits for the
++// window manager lock; system_server can hold that while it waits on
++// SurfaceFlinger, which waits on hwc_set() for windowsMutex. A call under
++// windowsMutex deadlocked the display stack until the watchdog killed
++// system_server.
++static void
++focus_worker(struct display *display)
++{
++    std::unique_lock lock(display->focusMutex);
++    while (!display->focus.stop) {
++        auto now = focus_clock::now();
++        auto next = focus_clock::time_point::max();
++        focus_action action = focus_judge(display->focus, now, next, display->activation != nullptr);
++        switch (action.type) {
++            case focus_action::None:
++                if (next == focus_clock::time_point::max())
++                    display->focusCond.wait(lock);
++                else
++                    display->focusCond.wait_until(lock, next);
++                break;
++            case focus_action::Focus:
++                lock.unlock();
++                focus_set_task(display, action.task);
++                lock.lock();
++                break;
++            case focus_action::Request:
++                lock.unlock();
++                focus_send_request(display, action);
++                lock.lock();
++                break;
++        }
++    }
++}
++
+ static void
+ xdg_surface_handle_configure(void *data, struct xdg_surface *surface,
+                  uint32_t serial)
+@@ -241,13 +611,14 @@
+     send_key_event(window->display, 0, WL_KEYBOARD_KEY_STATE_PRESSED);
+     send_key_event(window->display, 0, WL_KEYBOARD_KEY_STATE_RELEASED);
+ 
+-    if (display->task != nullptr) {
++    sp<IWaydroidTask> task = get_task_service(display);
++    if (task != nullptr) {
+         if (window->taskID != "none") {
+             if (window->taskID == "0") {
+                 property_set("waydroid.active_apps", "none");
+-                display->task->removeAllVisibleRecentTasks();
++                task->removeAllVisibleRecentTasks();
+             } else {
+-                display->task->removeTask(stoi(window->taskID));
++                task->removeTask(stoi(window->taskID));
+             }
+         }
+     }
+@@ -437,6 +808,8 @@
+ }
+ 
+ window::~window() {
++    focus_window_closed(display, taskID);
++
+     if (xdg_toplevel)
+         xdg_toplevel_destroy(xdg_toplevel);
+     if (xdg_surface)
+@@ -549,9 +922,12 @@
+         window->set_maximize(true);
+     }
+     // Set title
+-    if (appID != "Waydroid" && display->task) {
++    sp<IWaydroidTask> task;
++    if (appID != "Waydroid")
++        task = get_task_service(display);
++    if (task != nullptr) {
+         const hidl_string appID_hidl(appID);
+-        display->task->getAppName(appID_hidl, [&](const hidl_string &value){
++        task->getAppName(appID_hidl, [&](const hidl_string &value){
+             window->set_title(value.c_str());
+         });
+     } else {
+@@ -840,28 +1216,44 @@
+     }
+ 
+     struct display *display = (struct display *)data;
+-    display->keyboard_enter_serial = serial;
+ 
+-    // Only the task id is read under windowsMutex; setFocusedTask() is made
+-    // after it is released. It is a synchronous call that ends in
+-    // ActivityTaskManager.setFocusedTask(), which waits for the window
+-    // manager lock - and system_server can be holding that while it waits on
+-    // SurfaceFlinger, which waits on this HWC in hwc_set() for windowsMutex.
+-    // Holding the mutex across the call closed that cycle and deadlocked the
+-    // whole display stack until the watchdog killed system_server.
+-    int taskID = -1;
+-    {
+-        std::scoped_lock lock(display->windowsMutex);
+-        auto window = reinterpret_cast<struct window *>(wl_surface_get_user_data(surface));
+-        if (!window)
+-            return; // Window was destroyed in hwc_set
++    std::scoped_lock lock(display->windowsMutex);
++    auto window = reinterpret_cast<struct window *>(wl_surface_get_user_data(surface));
++    int task = window ? task_id_from_string(window->taskID) : -1;
++
++    std::scoped_lock focus_lock(display->focusMutex);
++    auto &f = display->focus;
++    f.keyboard_serial = serial;
++    if (!window)
++        return; // Window was destroyed in hwc_set
+ 
+-        if (window->taskID != "none" && window->taskID != "0")
+-            taskID = stoi(window->taskID);
++    f.pending.task = -1;
++    if (task == -1) {
++        // A window without a task is no move away from the task.
++        f.keyboard_task = f.left_task;
++        f.armed = f.left_armed;
++        ALOGI("focus: enter on a window without task, keyboard task %d", f.keyboard_task);
++        display->focusCond.notify_one();
++        return;
+     }
+ 
+-    if (display->task != nullptr && taskID >= 0)
+-        display->task->setFocusedTask(taskID);
++    f.keyboard_task = task;
++    f.enter_seq++;
++    f.asked.clear();
++    f.restores.clear();
++    auto now = focus_clock::now();
++    f.armed = f.front_task == task && now - f.front_since >= focus_settle;
++    if (f.armed) {
++        f.expected.task = -1;
++        f.focus_todo = -1;
++    } else {
++        f.expected.task = task;
++        f.expected.deadline = now + focus_expected;
++        f.expected.retried = false;
++        f.focus_todo = task;
++    }
++    ALOGI("focus: enter task %d, front task %d%s", task, f.front_task, f.armed ? ", no call" : "");
++    display->focusCond.notify_one();
+ }
+ 
+ static void
+@@ -870,6 +1262,28 @@
+ {
+     struct display *display = (struct display *)data;
+ 
++    {
++        std::scoped_lock lock(display->focusMutex);
++        auto &f = display->focus;
++        ALOGI("focus: leave task %d", f.keyboard_task);
++        f.left_task = f.keyboard_task;
++        f.left_armed = f.armed;
++        f.keyboard_task = -1;
++        f.armed = false;
++        // A setFocusedTask still on its way fronts that task after the leave;
++        // that is the driver's own change, not Android's.
++        f.front_at_leave = f.expected.task != -1 ? f.expected.task
++                         : f.focus_todo != -1  ? f.focus_todo
++                                               : f.front_task;
++        f.focus_todo = -1;
++        f.pending.task = -1;
++        f.expected.task = -1;
++        // A request refused while an Android window held the keyboard must
++        // not block the one that marks the window urgent after a lock.
++        f.asked.clear();
++        display->focusCond.notify_one();
++    }
++
+     for (size_t i = 0; i < display->keysDown.size(); i++) {
+         if (display->keysDown[i] == WL_KEYBOARD_KEY_STATE_PRESSED) {
+             send_key_event(display, i, WL_KEYBOARD_KEY_STATE_RELEASED);
+@@ -2008,6 +2422,9 @@
+     } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0) {
+         d->text_input_manager = (struct zwp_text_input_manager_v3 *)wl_registry_bind(registry, id,
+                 &zwp_text_input_manager_v3_interface, 1);
++    } else if (strcmp(interface, xdg_activation_v1_interface.name) == 0) {
++        d->activation = (struct xdg_activation_v1 *)wl_registry_bind(registry, id,
++                &xdg_activation_v1_interface, 1);
+     } else if (strcmp(interface, "gtk_shell1") == 0) {
+         if (version < 6)
+             d->supports_cursor_viewport = false;
+@@ -2145,6 +2562,9 @@
+     display->isMaximized = true;
+     display->supports_cursor_viewport = true;
+     display->supports_cursor_hw_buffer = property_get_bool("persist.waydroid.cursor_force_shm", false);
++    focus_settle = std::chrono::milliseconds(property_get_int32("waydroid.focus.settle_ms", 100));
++    focus_expected = std::chrono::milliseconds(property_get_int32("waydroid.focus.expected_ms", 300));
++    focus_refusal = std::chrono::milliseconds(property_get_int32("waydroid.focus.refusal_ms", 500));
+     display->display = wl_display_connect(NULL);
+     ALOGI("WAYLAND_DISPLAY: %s", getenv("WAYLAND_DISPLAY"));
+     ALOGI("XDG_RUNTIME_DIR: %s", getenv("XDG_RUNTIME_DIR"));
+@@ -2174,16 +2594,37 @@
+         return nullptr;
+     }
+ 
+-    display->task = IWaydroidTask::getService();
++    sp<IWaydroidTask> task = IWaydroidTask::getService();
++    {
++        std::scoped_lock lock(display->focusMutex);
++        display->task = task;
++    }
++    if (!display->activation)
++        ALOGW("focus: compositor has no xdg_activation_v1, Android cannot raise its windows");
++    display->focus_thread = std::thread(focus_worker, display);
+     return display;
+ }
+ 
+ void
+ destroy_display(struct display *display)
+ {
++    {
++        std::scoped_lock lock(display->focusMutex);
++        display->focus.stop = true;
++        display->focusCond.notify_one();
++    }
++    if (display->focus_thread.joinable())
++        display->focus_thread.join();
++
+     pthread_kill(display->wayland_thread, SIGTERM);
+     pthread_join(display->wayland_thread, nullptr);
+ 
++    // ~window locks focusMutex, which `delete display` destroys before windows.
++    {
++        std::scoped_lock lock(display->windowsMutex);
++        display->windows.clear();
++    }
++
+     if (display->wm_base)
+         xdg_wm_base_destroy(display->wm_base);
+ 
+diff -ruN a/hwcomposer/wayland-hwc.h b/hwcomposer/wayland-hwc.h
+--- a/hwcomposer/wayland-hwc.h
++++ b/hwcomposer/wayland-hwc.h
+@@ -57,7 +57,12 @@
+ #include <EGL/egl.h>
+ #include <EGL/eglext.h>
+ 
++#include <chrono>
++#include <condition_variable>
++#include <deque>
+ #include <functional>
++#include <mutex>
++#include <thread>
+ #include <unordered_map>
+ #include <unordered_set>
+ 
+@@ -299,6 +304,47 @@
+     virtual int on_cursor_enter(display *display) = 0;
+ };
+ 
++// Guarded by display::focusMutex. Task ids, never window pointers: hwc_set
++// erases windows.
++struct focus_state {
++    using clock = std::chrono::steady_clock;
++
++    int keyboard_task = -1;
++    int left_task = -1;
++    bool left_armed = false;
++    uint32_t keyboard_serial = 0;
++    uint64_t enter_seq = 0;
++
++    int front_task = -1;
++    bool front_has_window = false;
++    bool front_new_window = false;
++    clock::time_point front_since;
++    int logged_front = -1;
++    int front_at_leave = -1;
++
++    bool armed = false;
++    int focus_todo = -1;
++
++    struct {
++        int task = -1;
++        clock::time_point deadline;
++        bool retried = false;
++    } expected;
++
++    struct {
++        int task = -1;
++        uint64_t enter_seq = 0;
++        bool activated = false;
++        clock::time_point deadline;
++    } pending;
++
++    std::set<int> asked;
++    std::map<int, int> restores;
++    std::deque<clock::time_point> requests;
++
++    bool stop = false;
++};
++
+ struct display {
+     pthread_t wayland_thread; // constant after init
+ 
+@@ -328,6 +374,7 @@
+     struct wl_data_device_manager *data_device_manager;
+     struct wl_data_device *data_device;
+     struct zwp_text_input_manager_v3 *text_input_manager;
++    struct xdg_activation_v1 *activation;
+ 
+     int system_version;
+     GrallocType gtype;
+@@ -352,7 +399,6 @@
+     struct wl_surface *tablet_surface;
+     std::list<struct zwp_tablet_tool_v2 *> tablet_tools;
+     std::map<struct zwp_tablet_tool_v2 *, uint16_t> tablet_tools_evt;
+-    uint32_t keyboard_enter_serial;
+     std::string clipboard;
+     std::list<std::string> clipboard_offer_mime_types;
+     uint32_t pointer_enter_serial;
+@@ -385,7 +431,14 @@
+     bool supports_cursor_hw_buffer;
+ 
+     bool isMaximized;
+-    sp<IWaydroidTask> task;
++
++    // Lock order: windowsMutex, then focusMutex. Never destroy a window while
++    // holding focusMutex: ~window takes it.
++    std::mutex focusMutex;
++    std::condition_variable focusCond;
++    focus_state focus;
++    sp<IWaydroidTask> task; // guarded by focusMutex
++    std::thread focus_thread;
+ 
+     const hwc_procs_t *procs;
+     bool needHotplug;
+@@ -398,6 +451,13 @@
+ void
+ snapshot_inactive_app_window(struct display *display, struct window *window);
+ 
++int
++task_id_from_string(const std::string &tid);
++sp<IWaydroidTask>
++get_task_service(struct display *display);
++void
++focus_front_changed(struct display *display, int task, bool had_window, bool has_window);
++
+ struct display *
+ create_display(const char* gralloc);
+ void
