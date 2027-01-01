@@ -232,7 +232,7 @@ local function linkReference (sink, reference)
   return made
 end
 
-update = function ()
+local function step ()
   local source = byName (sourceName)
   local reference = byName (referenceName)
   local sink = alsaNode ("Audio/Sink")
@@ -340,12 +340,39 @@ update = function ()
   end
 end
 
+-- A Lua error would leave the phase where it was, and the filter enabled
+-- with no script to stop it: the #21 state. End every error on the raw mic.
+-- Each cleanup step on its own, so one that raises does not skip the rest.
+local function disableByName ()
+  local source = byName (sourceName)
+  if source then
+    setDisabled (source, true)
+  end
+end
+
+update = function ()
+  local ok, err = pcall (step)
+  if ok then
+    return
+  end
+  pcall (clearTimer)
+  pcall (disableByName)
+  pcall (function ()
+    local reference = byName (referenceName)
+    dropReference (reference and reference ["bound-id"])
+  end)
+  phase = IDLE
+  if not cooling then
+    pcall (fail, "script error: " .. tostring (err))
+  end
+end
+
 -- The metadata key uses the bound id, and ids are reused: every new filter
 -- source starts disabled, whatever an earlier node with its id had.
 nodes:connect ("object-added", function (_, node)
   if node.properties ["node.name"] == sourceName then
     if filters:lookup () then
-      setDisabled (node, true)
+      pcall (setDisabled, node, true)
     end
     phase = IDLE
     pending = {}
@@ -365,10 +392,7 @@ defaults:connect ("object-added", function (_, md)
   update ()
 end)
 filters:connect ("object-added", function (_, _)
-  local source = byName (sourceName)
-  if source then
-    setDisabled (source, true)
-  end
+  pcall (disableByName)
   update ()
 end)
 
