@@ -239,7 +239,7 @@ in
       shell_options = {
         # A tinted-theming scheme. Its light or dark reaches pages and apps.
         # `domicile send-shell theme pick` tries others until the shell restarts.
-        theme = "catppuccin-${flavor}";
+        scheme = "catppuccin-${flavor}";
         suggest = "https://kagi.com/api/autosuggest?q=%s";
         # The file browser (Meta+E) trashes, renames, copies and moves with it.
         gio = lib.getExe' pkgs.glib "gio";
