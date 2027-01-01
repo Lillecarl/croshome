@@ -32,7 +32,10 @@ let
     }
     .${drv.pname} or false;
 in
-if !(pools ? ${drv.system} && chromium && engine) then
+# An engine under a name that is not above would compile on this host, for an hour or more.
+if chromium && has "impureCacheKey" && !engine then
+  throw "${drv.name} is a build of Domicile's engine, but no rented machine takes the pname '${drv.pname}': use domicile-engine-build"
+else if !(pools ? ${drv.system} && chromium && engine) then
   { }
 else
   { pool.name = pools.${drv.system}; }
