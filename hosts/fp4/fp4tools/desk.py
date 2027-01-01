@@ -79,7 +79,7 @@ async def evaluate(phone: Phone, expression: str, window: str = "shell") -> obje
     )
     out = await phone.text(
         domicile(
-            f"agent-pipe --window {shlex.quote(window)} Runtime.evaluate {shlex.quote(params)}"
+            f"call-devtools --window {shlex.quote(window)} Runtime.evaluate {shlex.quote(params)}"
         )
     )
     answer = json.loads(out)
