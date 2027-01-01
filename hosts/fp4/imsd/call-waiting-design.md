@@ -1,6 +1,7 @@
 # imsd: a second call over VoLTE (call waiting, hold, swap)
 
-Status: design, not built. Refs domicile-svelte#167.
+Status: design, revision 2 (after two reviews), not built.
+Refs domicile-svelte#167.
 
 ## The problem
 
@@ -12,142 +13,268 @@ caller goes to voicemail, and the shell never sees the call.
 
 The shell and Phone already handle a second modem call (domicile-svelte
 bde2c0c9, VM phase `second_call`): a `Waiting` call shows over the first, with
-Answer (ModemManager `HoldAndAccept`) and Decline. A held call gets Resume.
-imsd must give the shell the same two things: a waiting call, and hold.
+Answer and Decline, and a held call gets Resume. imsd must give the shell a
+waiting call, and hold.
 
-## What imsd has today (c3b7d01, 1.2.7)
+## What imsd has today (c3b7d01, 1.2.7, plus croshome's patches)
 
-- One call: `std::optional<CallMachine> call_` (47 uses in main.cpp), one
-  `deadline_`, one `mediaPid_`, one `callReply_`.
-- `CallMachine` (interfaces/Imsd-Engine.cppm ~434) is one dialog as a pure
-  reducer. States: Dialing, Ringing, Incoming, Active, Terminated. The
-  terminating side sends 100 and 180 itself, and handles CANCEL (200 + 487).
-- No hold. A re-INVITE or UPDATE from the network gets a 200 with the same
-  SDP (~591). imsd never sends a re-INVITE.
-- One RTP port, `RTP_PORT` (50004). It goes into each CallMachine's SDP and
-  into the `imsd-media` argv. One `imsd-media` process for each answered call.
-- D-Bus `net.catcrafts.IMS1`: Dial, HangUp(uni), Accept(uni), SendDtmf,
-  GetCalls, CallAdded/CallStateChanged/CallDeleted. croshome patches add
-  SetMuted(uni,b) and SetRecording(uni,b).
+References: E = interfaces/Imsd-Engine.cppm, M = implementations/main.cpp,
+Msg = interfaces/Imsd-Messages.cppm, S = interfaces/Imsd-Sdp.cppm,
+media = implementations/media.cpp.
+
+- One call. The shell keeps `call_`, `callReply_`, `deadline_`, `dropCall_`,
+  `mediaPid_`, `mediaCtl_`, and (recording patch) `mediaStatus_`/`statusBuf_`.
+  `Execute` posts State and Deleted under `call_->Uni()` (M 3914-3936).
+- `CallMachine` (E ~434) is one dialog as a pure reducer. Its `Dialog` keeps
+  the route set, remote target, both tags and a rising CSeq in both directions
+  (E 456-469). It never sends a request inside a dialog except BYE and CANCEL.
+- `OnInviteResponse` returns at once for an incoming machine (E 610) and only
+  takes `d_.invCseq` (E 616). The ACK builders take CSeq and branch from the
+  first INVITE (Msg 488, 505). `AbsorbDialog` takes a route set from any
+  response (E 1023).
+- SDP: `o=` uses one random number as session id and version, drawn at each
+  build (S 110, 338). `a=sendrecv` is fixed (S 149, 356); `ParseAnswer` reads
+  no direction. An incoming call keeps `localSdp_` (E 889) and answers a
+  network re-INVITE with it. An outgoing call answers one with a new offer and
+  a new session id (E 726-733): an RFC 3264 §8 fault today.
+- No timer runs for an Active call (M 1883, E 846).
+- One RTP port (`RTP_PORT`, 50004), also passed to `imsd-media` as the
+  daemon's port, not the machine's (M 3954). `imsd-media` binds with
+  `SO_REUSEADDR` (media 863), filters no source, and latches onto the first
+  sender (media 1203-1218). It exits with code 3 after `MEDIA_TIMEOUT` (6 s)
+  without RTP (media 846, 1187), and imsd then sends BYE (E 834-840).
+- imsd never sends a session refresh (RFC 4028), although its own INVITE
+  offers `refresher=uac` (Msg 436). So far the network has always refreshed.
+- D-Bus methods reply before the engine runs the command (M 4125-4138).
+- Polkit: every gated call method uses `net.catcrafts.IMS1.Voice`.
+
+Faults found on the way, outside this feature (reported to User, as imsd is
+not our project):
+
+- A hold from the far end ends the call: the peer stops RTP, the leg times
+  out after 6 s, and imsd sends BYE. imsd also answers its sendonly with
+  sendrecv.
+- An outgoing call answers a network re-INVITE with a new session id.
+- A CANCEL that crosses our 200 ends an Active incoming call without a BYE
+  (E 750-752).
+
+## Stage 0: look at what the network sends (built)
+
+`imsd-dump-waiting-invite.patch` writes a second INVITE to
+`imsd-invite-waiting.raw` (when `DUMP_SIP=1`) before the 486. One test call
+answers these open questions:
+
+- Does the INVITE carry `Alert-Info: <urn:alert:service:call-waiting>`, or an
+  `application/vnd.3gpp.cw+xml` part (a multipart body), or `Expires`?
+- Preconditions (`a=des`/`a=curr`), `Require`/`Supported`, `Session-Expires`?
+
+The answers go into this section before stage 1 starts.
 
 ## Design
 
-### Two call slots
+### Slots
 
-`call_` stays the call the user hears: the foreground slot. A new
-`std::optional<CallMachine> other_` holds the second call, which is waiting
-(incoming, not answered) or held. There are never more than two calls. Each
-slot has its own deadline, media pid and record/mute state. These move into a
-small `Slot` struct, so a swap moves a whole slot.
+A `Slot` struct holds everything one call needs: the `CallMachine`, the
+`reply` channel (a request that came in on a server port has its own,
+M 1853), the media pid, control pipe and status pipe with its buffer, the
+deadline, the drop flag and the RTP port. The shell keeps `Slot front_`
+(what the user hears) and `std::optional<Slot> other_` (waiting or held).
+Never more than two calls.
 
-Every place that routes by Call-ID (`OnResponse` ~1918, `OnRequest` ~3828)
-looks in both slots. A message for neither slot is handled as today.
-
-`WakeAt`, the keepalive check (~1881), the registration-failure path (~2789)
-and the flow-reopen paths look at both slots. A failed registration ends both.
+- `Execute(Slot&, actions)`, `MaybeDrop(Slot&)`, `StartMedia(Slot&)`,
+  `StopMedia(Slot&)`, reaping, status reading, DTMF, mute and record all take
+  the slot. No action touches the other slot.
+- Routing by Call-ID (responses ~1918, requests ~3828) looks in both slots.
+- HangUp, Accept, SendDtmf, SetMuted and SetRecording find their call by uni
+  in either slot.
+- Both slots end on: shutdown (M 1891), a failed registration (M 2789), and
+  an emergency dial (M 3522-3534).
+- `closeFlowWhenIdle_` closes the flow only when both slots are empty.
+- Refresh, reconnect, resubscribe, keepalive and `WakeAt` test "any call".
+  Because `other_` exists only beside a front call, the existing `call_`
+  tests stay right; they are renamed to say so.
+- When the front call ends by any path while `other_` exists, `other_` moves
+  to the front. A waiting call then becomes a plain incoming call, with a
+  `CallStateChanged(incoming)` signal, and Accept works on it. A held call
+  stays held.
 
 ### Ports
 
-Slot A uses `RTP_PORT`, slot B uses `RTP_PORT + 2`. A CallMachine keeps the
-port it was made with for its whole life: a swap does not change ports.
-Reason: a held peer can still send RTP (hold music, or a peer that ignores the
-direction). With one shared port, those packets would reach the other call's
-`imsd-media`. croshome opens 50006 as well as 50004 on the ims interface.
+A new call takes the port of the pair {`RTP_PORT`, `RTP_PORT + 2`} that the
+other live call does not use, and keeps it for life. `StartMedia` passes the
+slot's port. croshome opens 50006 beside 50004 on the ims interface. Reason:
+`imsd-media` latches onto the first sender and plays any packet with the
+right payload type, so a held peer's RTP on a shared port would take over the
+foreground call (and refresh its liveness).
 
 ### A second INVITE
 
-- `call_` is Active and `other_` is empty: make `other_` from the INVITE and
-  run `OnInvite` as for a first call (488 path, preconditions, 100/180). Then
-  announce it with CallAdded, state `"waiting"`. The first call's media stays
-  as it is. The shell plays a short tone (it does so for a modem `Waiting`).
-- `call_` is not Active (dialing, ringing, incoming), or `other_` is in use:
-  486 as today.
-- The caller gives up (CANCEL): `other_` ends, CallDeleted, as a first call.
-- The waiting call's ring budget runs out: the machine's own deadline ends it.
+- The front call is Active (or held, see below) and `other_` is empty: make
+  `other_` from the INVITE and run `OnInvite` (488 path, preconditions,
+  100/180). The 180 carries `Alert-Info: <urn:alert:service:call-waiting>`
+  (TS 24.615 §4.5.5.3.2: required when the INVITE has no cw+xml part). Then
+  CallAdded with state `"waiting"`. The front call's media stays.
+- A multipart/mixed body: take its `application/sdp` part (TS 24.615 §4.4.1,
+  network-based CW). Needed only if stage 0 shows one.
+- The front call is not Active, or `other_` is in use: 486 as today.
+- The caller gives up (CANCEL, with `Reason: SIP;cause=408` when the network's
+  CW timer runs out): `other_` ends as a first call does.
+- `Expires` in the INVITE, when present, sets the waiting call's deadline.
+  Without it, the 120 s ring budget ends with 480 (correct for CW).
+- Decline: 486 (UDUB, starts forward-on-busy, TS 24.615 §4.5.5).
 
-`StateStr` gains `"waiting"` for an Incoming machine in slot B. This is a
-name in the shell layer, not a new engine state.
+"waiting" is the name the shell layer gives an incoming machine in
+`other_`. No new engine state.
+
+### SDP state in CallMachine
+
+The machine keeps, for both directions: the session id (fixed for the call),
+the version, the local direction, the remote direction, and the last SDP it
+sent. Every offer and answer is built from these. The version rises by one
+when the SDP changes. `Offer`/`AnswerSpec` gain a direction. `ParseAnswer`
+and the offer parser read the direction. When preconditions were used, the
+re-INVITE keeps the met `a=curr`/`a=des` lines (both sides sendrecv, TS 24.610
+Annex A), and sends no `Require: precondition`.
+
+Direction rules (RFC 3264 §6.1, §8.4; TS 24.610):
+
+| we want | remote sends now | our offer |
+|---|---|---|
+| hold | sendrecv | sendonly |
+| hold | sendonly (it holds us) | inactive |
+| resume | sendrecv | sendrecv |
+| resume | sendonly | recvonly |
+
+Our answer to a network offer: its sendonly gets recvonly (or inactive while
+we hold), its inactive gets inactive, its sendrecv gets sendrecv (or sendonly
+while we hold).
 
 ### Hold and resume in CallMachine
 
-New engine inputs, pure like the rest:
+- A separate client transaction for a re-INVITE: its CSeq, branch, kind
+  (hold or resume), and start time. Its own response handler, for both
+  directions. The ACK builders take a CSeq and branch. `d_.invCseq` stays the
+  first INVITE's (CANCEL uses it). The route set does not change from a
+  re-INVITE's response.
+- The re-INVITE carries Contact (with the mmtel ICSI tag), Supported
+  (`100rel, timer`), Allow, and `Session-Expires` with the current interval
+  and the current refresher, so the far end keeps its timer.
+- `Hold()`: only in Active, with no re-INVITE open and no network INVITE or
+  UPDATE transaction open (an incoming call whose 200 has had no ACK counts as
+  open).
+- On the 200: ACK. For a hold, stop the media then. For a resume, start it
+  with the remote address from the 200's SDP. Media never stops before the
+  hold is agreed, so a failed hold leaves a working call.
+- 491: retry once, after 2.1-4 s when we own the Call-ID (our outgoing call),
+  after 0-2 s otherwise (RFC 3261 §14.1). Another failure: keep the state,
+  log, and signal it.
+- 408, 481, or no final within 32 s (Timer B): the dialog is gone. Send BYE
+  and end the call (RFC 3261 §12.2.1.2).
+- A network INVITE or UPDATE with SDP while our re-INVITE is open: 491
+  (RFC 3261 §14.2, RFC 3311 §5.2). A bodyless refresh still gets 200.
+- A timer for an Active call: the open re-INVITE's Timer B and the 491 retry.
+  `WakeAt` knows both.
 
-- `Hold()`: only in Active, not while an offer of ours is open. It builds a
-  re-INVITE in the dialog: the next CSeq, the current route set and target,
-  and the last SDP we sent with the origin version + 1 and `a=sendonly`
-  (TS 24.610, the holding UE's SDP from sendrecv; section number not
-  checked). Actions: StopMedia, then send.
-- `Resume()`: the same, with `a=sendrecv`. On the 200: ACK, then StartMedia
-  with the remote address from the 200's SDP (it may change).
-- The 200 to our re-INVITE: ACK it. A 491: retry once after 2.1-4 s (RFC 3261
-  14.1). Any other final: the call keeps its state, and imsd logs it. A held
-  call that fails to resume stays held, and the shell can try again.
-- A re-INVITE from the network while we hold: 200 with our sendonly SDP, not
-  sendrecv.
-- `Held()` is a flag beside the state, not a new state. D-Bus shows `"held"`.
+### Hold from the far end
 
-Session timers (RFC 4028) keep refreshing a held dialog as today.
+A network offer of sendonly or inactive is answered per the table, and the
+media leg's RTP timeout is suspended until a sendrecv offer returns. This
+also fixes the first fault above. It ships in stage 2, with our own hold.
+
+### Liveness of a held call
+
+imsd sends no RTCP, and a held leg has no media process. The only end signal
+is the far end's BYE or the session timer. Stage 2's fp4 test holds a call
+for 5 minutes on Tre. If Tre drops it, a held leg needs an RTCP sender, which
+is its own change.
+
+### Recording, mute and DTMF on hold
+
+- `Hold()` ends a recording: it clears the recording flag and emits
+  Recording "0" before the media stops. SetRecording on a held call is
+  refused. Resume does not restart it.
+- Mute stays on the machine and carries over the hold.
+- SendDtmf on a held call is refused.
 
 ### D-Bus
 
-Methods, named as ModemManager's Voice interface names them, as the shell
-already calls those:
+Methods named as ModemManager's Voice interface names them, as the shell
+already uses those names for the modem:
 
-- `HoldAndAccept()`: with a waiting call, hold `call_`, then accept `other_`
-  when the hold re-INVITE has its 200, then swap the slots. With a held call
-  and no waiting call, hold `call_` (if any), resume `other_`, and swap.
-- `HangupAndAccept()`: BYE `call_`, accept `other_`, then move it to slot A.
-- `Accept(uni)` on a waiting call is refused, as ModemManager refuses it. The
-  shell already routes a Waiting answer to HoldAndAccept.
-- `HangUp(uni)` works on either slot. When the foreground call ends and the
-  other is held, the held call stays held (the user resumes it), and it moves
-  to slot A.
+- `HoldAndAccept()`: (a) a waiting call: hold the front call (skip if it is
+  already held), accept `other_` when the hold has its 200, then swap. (b) A
+  held call and no waiting call: hold the front call if there is one, resume
+  the held call, swap.
+- `HangupAndAccept()`: BYE the front call, accept `other_`, move it to the
+  front.
+- `Accept(uni)` on a waiting call is refused, as ModemManager refuses it.
+- `HangUp(uni)` works on either slot.
 
-All of them sit behind the same polkit action as Accept
-(`net.catcrafts.IMS1.Voice`), so the lock rules need no new action. The
-locktrust session checks that the polkit variant allows the new methods on a
-locked desk.
+The methods reply once the command is taken, not when the re-INVITE ends,
+as every imsd method does (M 4125-4138). A failed hold or resume is a signal:
+`CallStateChanged` keeps the old state, with reason `"hold-failed"` or
+`"resume-failed"`.
 
-Order of work in HoldAndAccept: the hold first, then the answer. If the hold
-fails, do not answer: the caller keeps ringing, and the error goes back to
-the D-Bus caller. Two live media legs at once are never allowed.
+HoldAndAccept in flight, the other events:
 
-### Mute and recording
+- The waiting call is CANCELled before the hold has its 200: when the 200
+  comes, resume the front call at once.
+- The waiting call is CANCELled after the hold: the front call stays held,
+  and the shell shows Resume.
+- The front call ends (BYE, media exit, Timer B) while the hold waits: accept
+  the waiting call.
+- A CANCEL that crosses the waiting call's 200: no ACK comes, and the call
+  ends after Timer H (32 s). This is the fault above, also fixed here: a
+  CANCEL after our 200 changes nothing.
 
-Both are per call and live in the slot. A held call's media is stopped, so
-its recording ends at hold. Resume does not restart a recording. Mute stays
-set across a hold.
+Polkit: all behind `net.catcrafts.IMS1.Voice`, so the lock rules need no new
+action. The locktrust session checks that the polkit variant allows the two
+new methods on a locked desk.
 
 ### The shell (domicile-svelte shared/modem)
 
 - ims.ts: `waiting` maps to `CallState.Waiting`.
-- client.ts: on an IMS call, a Waiting answer and Resume call imsd
-  `HoldAndAccept`, and "end and answer" calls `HangupAndAccept`.
-- The VM fake of imsd gains both, so `second_call` covers the IMS line.
+- client.ts: for an IMS call, a Waiting answer and Resume call imsd
+  `HoldAndAccept`, and "end and answer" calls `HangupAndAccept`. Today
+  `accept()` always calls imsd `Accept` for an IMS call, and `holdAndAccept`
+  goes to ModemManager only.
+- The reasons `hold-failed`/`resume-failed` show as a short note in Phone.
+- The VM fake of imsd gains both methods, so `second_call` covers the IMS
+  line.
 
 ## Stages
 
-1. Waiting call: ring, show, decline, `HangupAndAccept`, caller gives up. No
-   re-INVITE yet. This alone ends the silent voicemail.
-2. Hold: `Hold`/`Resume` in CallMachine, `HoldAndAccept`, swap, resume after
-   the foreground call ends.
+0. Dump the second INVITE (built). Fill in its section.
+1. Slots, ports, the waiting call: ring with the CW Alert-Info, show,
+   decline, `HangupAndAccept`, caller gives up, promotion when the front call
+   ends. No re-INVITE. This alone ends the silent voicemail.
+2. SDP state, the re-INVITE transaction, hold and resume, far-end hold,
+   `HoldAndAccept`, swap, the races above.
 
-Each stage lands as its own croshome patch on imsd, with imsd's own tests.
+Each stage lands as its own croshome patch on imsd, with imsd's own tests,
+and a fresh review of the diff.
 
 ## Tests
 
-- imsd unit tests (tests/): the hold and resume re-INVITE (CSeq, route set,
-  SDP version and direction), 491 retry, a network re-INVITE while held, a
-  second INVITE in each state of the first call.
-- fp4, with two outside callers: the Twilio number (A) and the 46elks number
-  (B), both national:
-  1. A calls, answer. B calls: waiting shows, A still hears us. Decline B:
-     B gets busy, A is unchanged.
-  2. B calls again, B hangs up before an answer: the card goes.
-  3. B calls, HangupAndAccept: A ends, B talks.
-  4. (stage 2) B calls, HoldAndAccept: the pcap shows the re-INVITE with
+- imsd unit tests (tests/):
+  - stage 1: a second INVITE in each state of the front call; CANCEL of the
+    waiting call; the front call ending while the other waits; port choice
+    after a swap and after HangupAndAccept.
+  - stage 2: the hold and resume re-INVITE (CSeq, branch, route set in
+    Record-Route order and From/To reversed for an incoming dialog, Contact,
+    Session-Expires, SDP session id, version and direction); its ACK; 491
+    both ways; 408/481/Timer B; a network refresh while held (outgoing and
+    incoming dialog); a far-end hold and resume.
+- fp4, with two outside callers: Twilio (A) and 46elks (B):
+  1. A calls, answer. B calls: waiting shows, with a tone; A still hears us.
+     Decline B: B gets busy or voicemail (check which), A unchanged.
+  2. B calls, B hangs up before an answer: the card goes.
+  3. B calls, A hangs up: B becomes a normal incoming call; answer it.
+  4. B calls, HangupAndAccept: A ends, B talks.
+  5. (stage 2) B calls, HoldAndAccept: the pcap shows the re-INVITE with
      sendonly and its 200, no RTP from us to A, B talks. Swap twice. End B:
-     A stays held, Resume: A talks again.
+     A stays held; Resume: A talks again.
+  6. (stage 2) Hold A for 5 minutes: it survives, then resumes.
   Each step is checked by the journal, D-Bus signals, a pcap on the ims
   interface and a screenshot of Phone.
 
@@ -155,10 +282,11 @@ Each stage lands as its own croshome patch on imsd, with imsd's own tests.
 
 - Conference (three parties): TS 24.605, the network's conference factory
   URI and REFER. Its own design.
-- A second outgoing call while one is on (dial while active).
+- A second outgoing call while one is on.
+- RTCP.
 - Calls on the modem (CS): this network gives fp4 none.
 
 ## Upstream
 
 imsd is Catcrafts' project. These patches live in croshome. Sending them
-upstream needs User's approval.
+upstream, and reporting the faults above, needs User's approval.
