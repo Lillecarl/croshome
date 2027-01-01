@@ -1,12 +1,13 @@
 # fp4: mic cleaning that runs only while something records (croshome#79)
 
-Status: design, not built. `PW` is PipeWire 1.6.7 and `WP` is WirePlumber
-0.5.21, the versions fp4 builds and runs (`fp4.pkgs.pipewire.src`, not
-`/etc/nixpkgs`, which has 1.6.11). imsd is c3b7d01, unpatched line numbers.
+Status: built and measured on fp4 (builds 152-164, "Results"). `PW` is
+PipeWire 1.6.7 and `WP` is WirePlumber 0.5.21, the versions fp4 builds and
+runs (`fp4.pkgs.pipewire.src`, not `/etc/nixpkgs`, which has 1.6.11). imsd
+is c3b7d01, unpatched line numbers.
 
 exists: `hosts/fp4/echo-cancel-reference.lua` (ca67de8c), a WP script that
-links the echo reference while something records. Not in Nix yet. This
-design reuses it with changes (see "Script").
+linked the echo reference while something records. This design reuses it
+with changes (see "Script"); `./mic-cleaning.nix` loads it.
 
 Constraint (#21, measured on fp4): a permanent link from the mic side into
 an echo canceller kept the mic PCM running whenever anything played.
@@ -66,8 +67,10 @@ A **counted recorder** is a link in state `active`, not `link.passive`,
 from the raw default source or from `mic-clean.source`, to a stream node
 with no defined target (`target.object`/`node.target` in its properties or
 in the `default` metadata, `find-defined-target.lua:9-10,45-62`). A stream
-that names the raw mic does not move (`get-filter-from-target.lua:65-76`),
-so it must not start the canceller (T13).
+that names the raw mic does not start the canceller (T13). But while
+another recorder has it enabled, WP also moves a stream that names the
+default mic onto the filter (`get-filter-from-target.lua:66-71`): it gets
+the cleaned mic then.
 
 Start, in this order:
 
@@ -81,26 +84,33 @@ Start, in this order:
 
 The move removes the old link before it makes the new one. So the script
 tracks the stream node: it stays counted until the node goes away or has
-no counted link for 250 ms.
+no counted link for 1 s (`HOLD_MS`).
 
 Stop (recorder gone, or a reference link lost): first set
 `filter.smart.disabled` to `true`, so WP moves the stream back to the raw
-mic (`rescan.lua:203-217`); then destroy the reference links. Watchdog:
-filter enabled and no `active` reference link for 250 ms -> disable. So
-each failure ends on the raw mic, never on silence (finding 5). If the
-script does not load, the node property keeps the filter disabled.
+mic (`rescan.lua:203-217`). The script waits in a STOPPING phase until no
+recorder reads from the filter, or 1 s, then destroys the reference links.
+Watchdog: filter enabled, a counted link, and no `active` reference link
+for 250 ms -> disable. A failure also starts a 5 s cooldown with no new
+start. A Lua error in the update ends the same way (`pcall`): disable,
+drop the reference, cooldown. So each failure ends on the raw mic, never on
+silence (finding 5). If the script does not load, the node property keeps
+the filter disabled.
 
 Which sink: the ALSA sink (`device.api = alsa`, no `node.link-group`), not
-`default.audio.sink`. The role loopback sinks (`wireplumber-media-roles.conf`)
+`default.audio.sink`. `device.api` on a node is an info property, so the
+WP `Constraint` needs `type = "pw"`; without it no node matches. The role loopback sinks (`wireplumber-media-roles.conf`)
 are `Audio/Sink` with a link group but not smart filters, so WP can pick
 one as default (`find-best-default-node.lua:58-64`), for example while a
 profile switch removes the ALSA sink. A loopback monitor carries one role.
 
 Channels: monitor FL and FR into the MONO reference sum (the port mixer
 adds, `spa/plugins/audiomixer/mix-ops-c.c:47`): +6 dB for a centred signal.
-Options: a stereo reference, `sink.props."audio.position" = [ FL FR ]`
-(`module-echo-cancel.c:1459-1468,1533-1538`; `aec-webrtc.cpp:179`), or FL
-only if the speaker is dual mono. T3 and T5 choose.
+The MONO reference meets T5, so the stereo reference
+(`sink.props."audio.position" = [ FL FR ]`) stays untested. The speaker's
+volume is software and the monitor taps before it (`monitorVolumes` 1.0),
+so a volume change moves the echo, not the reference. AEC3 follows it: T5
+with 0.1 -> 0.6 before each phrase still drops 9-32 dB.
 
 ## Script: changes to `echo-cancel-reference.lua`
 
@@ -120,31 +130,44 @@ only if the speaker is dual mono. T3 and T5 choose.
 
 ## Config
 
-New `hosts/fp4/mic-cleaning.nix`, imported from `default.nix`:
+`./mic-cleaning.nix`, imported from `default.nix`, loads
+`module-echo-cancel` with `nofail` (`conf.c:600-610,823-834`), `monitor.mode`,
+one MONO channel, the three node names, the source as a disabled smart
+filter, and the reference with `node.autoconnect = false`.
 
-```nix
-services.pipewire.extraConfig.pipewire."60-mic-cleaning"."context.modules" = [{
-  name = "libpipewire-module-echo-cancel";
-  flags = [ "nofail" ];                              # conf.c:600-610,823-834
-  args = {
-    "monitor.mode" = true; "audio.channels" = 1; "audio.position" = [ "MONO" ];
-    "capture.props"."node.name" = "mic-clean.capture";
-    "source.props" = {
-      "node.name" = "mic-clean.source";
-      "filter.smart" = true;
-      "filter.smart.name" = "mic-clean";
-      "filter.smart.disabled" = true;                # the script enables it
-    };
-    "sink.props"."node.name" = "mic-clean.reference";
-    "sink.props"."node.autoconnect" = false;
-  };
-}];
-```
+**Quantum.** webrtc works in 480-frame blocks (`aec.latency` 480/48000).
+The module runs one block per graph cycle (`process()`), and it sizes the
+block from `node.latency`, rounding by a factor but keeping the requested
+numerator (`module-echo-cancel.c:1580-1592`: 1024 gives a 960 block at
+latency 1024). With a quantum that is not a multiple of the block, the
+capture ring grows each cycle, and `process()` drops a whole block of mic
+(320-329) and the trim drops the matching reference (362-373). At quantum
+1024 that is 20 ms every 320 ms: the source's `pw-top` ERR count rose 3/s,
+and the echo after each seam stayed (T5: 3-24 dB). A quantum of 960 fixes
+it (T5 median 20 dB, build 158), but the graph rounds every `node.latency`
+to a power of two (`clock.power-of-two-quantum`, `context.c:1756`), so only
+`node.force-quantum` gets 960. User chose the correct route over that
+workaround (2027-01-01): `patches/pipewire-echo-cancel-every-block.patch`
+makes `process()` run every full block each cycle in monitor mode, and drop
+only a backlog beyond one block plus the last capture buffer. The output
+side needed a change too: the source's peer takes one buffer per cycle, so
+960-frame buffers (and two in a two-block cycle) filled its queue, and the
+recording got a quantum of silence every 16 cycles (build 161-163, seen in
+the module's debug log as "out of source buffers"). The source now gets
+one buffer of the capture size per graph cycle, with one block of slack in
+the output ring. The daemon's PipeWire takes the patch, as for the portal
+patch; `node.latency` stays 1024/48000. Checked at quantum 1024 and 512.
 
-The script goes in through `wireplumber.extraScripts`.
+**WP config.** The script goes in through `wireplumber.extraScripts`.
 `wireplumber-mic-cleaning.conf` (in `configPackages`) loads it with
 `arguments = { source, reference }`, under a virtual component that
-`wants` it, not `requires`: if the script fails, WP still runs.
+`wants` it, not `requires`: if the script fails, WP still runs. The
+virtual component is needed: WP loads an optional component only when a
+required one wants it (`internal-comp-loader.c:532-546`). The file is
+hand-written SPA-JSON, not Nix-generated JSON: WP 0.5.21 keeps the quotes
+of a JSON-quoted `wants` entry (`internal-comp-loader.c:214-233`), finds no
+provider for `"custom.mic-cleaning"` with quotes, and then loads no policy
+at all (build 153: no audio for 3 min).
 
 ## Calls (imsd)
 
@@ -203,7 +226,7 @@ today; the filter adds its start sequence to the gap. T10 measures it.
 - **T12 driver change.** Music playing, record start/stop 20 times:
   `pw-top` ERR count; listen for clicks.
 - **T13 named target.** `pw-record --target` the raw mic, music playing:
-  `mic-clean.*` stays unlinked.
+  the filter stays disabled and `mic-clean.*` unlinked.
 - **T14 Chromium** through pipewire-pulse lands on `mic-clean.source`.
 - **T15 Bluetooth sink + phone mic**: filter stays disabled, raw mic.
 - Double talk and a BT headset need a person: `needs-hands`.
@@ -234,10 +257,39 @@ today; the filter adds its start sequence to the gap. T10 measures it.
   The script enables the filter only while the default sink is the ALSA
   sink (T15).
 
+## Results (fp4, 2027-01-01, builds 164-165 unless named)
+
+Raw numbers: croshome#79. "Drop" is phrase RMS, filter off minus on.
+
+| test | result |
+| --- | --- |
+| T0, T1a/b, T2 (b156) | idle: no link, PCM closed; manual wiring reproduces #21; the script keeps the mic closed; streams move in under 2 s |
+| T1c, T1d | passive recorder: mic closed; 100 short recorders: no reference left |
+| T3 | filter 3.7 % of one core (raw 0.3 %, idle 0); with playback 5.9 % (b158) |
+| T4 | enabled, no reference: peak -55 dBFS, not exact zeros |
+| T5 | drops 11-38 dB, median about 25; first phrase after a start 11-21 dB |
+| T6 | 21.65 s of 22 recorded across Speaker -> Earpiece -> Speaker, no hole (raw 21.21 s) |
+| T7 | call-test, 6 calls: 31, 21, 25, 9, 14, 7 dB (filter-off calls 267-282); the speaker reference was active across each phrase. Open: the first phrase after a switch to speaker |
+| T8 | script off: raw mic. Module absent: not runnable, PipeWire refuses a client's destroy |
+| T9 | wrong reference name: raw mic; Lua error: raw mic, retry every 5 s; reference destroyed: raw in 0.1-0.3 s |
+| T10 | uplink RTP gap at a switch: 766/715 ms filter off, 840/527 ms on (b160): imsd, croshome#80 |
+| T11 | WP restart: about 3 s with no data (WP's own links go), no link left |
+| T12 | 20 record cycles with music: speaker ERR 0 |
+| T13 | named target: filter stays disabled |
+| T14 | stand-in `parec`: no device -> filter; `-d @DEFAULT_SOURCE@` -> raw mic |
+| T15 | stand-in null sink with `device.api = bluez5`: filter stays disabled |
+
+Rejected by measurement: `webrtc.mobile_mode` (T5 settled at 8 dB);
+`webrtc.extended_filter` and `delay_agnostic` do not exist in webrtc 2.x.
+
 ## Open questions
 
-1. 48 kHz or 16 kHz; AEC3 or `mobile_mode`; stereo or one-channel
-   reference: after T3, T5.
-2. Is fp4 volume hardware or software? The monitor is taken before
-   software volume unless the sink sets `monitor.channel-volumes = true`.
-3. Chromium runs its own WebRTC echo cancel too. Keep both? (after T14)
+1. T7 varies from 7 to 31 dB per call, while T5 stays at 18-38 dB. The
+   call-test phrase is the first sound after a switch to speaker, and
+   webrtc keeps one canceller state across recordings and routes (no
+   activate hook in `aec-webrtc.cpp`). To try: more calls per build, a
+   phrase 5 s after the switch, a canceller reset when the reference
+   sink changes.
+2. Chromium runs its own WebRTC echo cancel too. Keep both? Chromium
+   connects its default device with no name, so it gets the filter.
+3. Real Bluetooth output and double talk need a person (`needs-hands`).
