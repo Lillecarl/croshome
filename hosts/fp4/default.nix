@@ -7,6 +7,7 @@ in
   imports = [
     ./backbone.nix
     ./healthcheck.nix
+    ./mic-cleaning.nix
     ./plugd.nix
     ./touchpad.nix
     ./volte.nix
