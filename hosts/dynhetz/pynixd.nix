@@ -6,6 +6,17 @@
   ...
 }:
 let
+  # Where the shared store of the big pools has its database. This repository
+  # is public, so the address and the security group are in a file of this host
+  # alone: `{ "security_group_ids": [ ... ], "catalog_host": "..." }`. Without
+  # the file, or in pure evaluation, the pools work and share no store.
+  poolStoreFile = /. + "/home/lillecarl/.config/croshome-private/pynixd-pool-store.json";
+  poolStore =
+    if builtins ? currentSystem && builtins.pathExists poolStoreFile then
+      lib.importJSON poolStoreFile
+    else
+      null;
+
   httpCache = url: {
     type = "http-binary-cache";
     inherit url;
@@ -129,7 +140,9 @@ in
   # `http-binary-cache` store below, in turn. Above ./default.nix's mkForce.
   specialisation.nix-daemon.configuration.nix.settings.substituters = lib.mkOverride 40 (
     lib.mapAttrsToList (_: store: store.url) (
-      lib.filterAttrs (_: store: store.type or null == "http-binary-cache") config.services.pynixd.settings.stores
+      lib.filterAttrs (
+        _: store: store.type or null == "http-binary-cache"
+      ) config.services.pynixd.settings.stores
     )
   );
 
@@ -462,6 +475,8 @@ in
             root_gib = 40;
             # It may read, write, list and delete below one prefix of the bucket.
             instance_profile = "pynixd-pool-cache-aws-arm-big";
+            # The database lets in only what is in this group.
+            security_group_ids = lib.optionals (poolStore != null) poolStore.security_group_ids;
           };
           # Chromium-sized x86_64 builders, in order of preference, for
           # testing Domicile's x86_64 build. An Intel vCPU is a hyperthread;
@@ -481,6 +496,7 @@ in
               store_volume
               root_gib
               instance_profile
+              security_group_ids
               ;
             instance_types = [
               "c8i.metal-96xl"
@@ -589,6 +605,17 @@ in
                         # What no cache has comes from here, over the internet: a
                         # new machine then finds it in the bucket.
                         inputs_from = 16000000;
+                      }
+                      // lib.optionalAttrs (poolStore != null) {
+                        # The machines write one store there, and clean it up
+                        # after their builds (nixidae/nixidae#2444).
+                        catalog = {
+                          host = poolStore.catalog_host;
+                          database = "pynixd";
+                          user = "pynixd";
+                          capacity = "200GB";
+                          keep_days = 3;
+                        };
                       };
                     }
                   ];
@@ -598,7 +625,9 @@ in
                   # The builder links a built output after the build answers
                   # (nixidae/nixidae#2203).
                   deferred_optimise = true;
-                  slots = 2;
+                  # With 2, the small builds of an engine went to sg1 and
+                  # waited 140 s for their inputs (nixidae/nixidae#2498).
+                  slots = 16;
                   # It starts while the inputs of the build come (nixidae/nixidae#2458),
                   # and ends when nothing more waits for it. Its uploads come
                   # after its answer, and keep it until they are done (#2461).
