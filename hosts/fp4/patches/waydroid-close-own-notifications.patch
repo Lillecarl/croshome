@@ -1,0 +1,93 @@
+From: Waydroid on a phone that restarts its session
+Subject: notifications: close what this session posted when it stops
+
+The notification manager passes each Android notification to
+org.freedesktop.Notifications but never closes them. A restarted
+session posts under new ids, so the old cards stay in the shade beside
+the new ones (two Clock stopwatch cards). The server must keep a card
+when its sender leaves the bus (notify-send leaves at once), so only
+the sender can close them.
+
+Keep the ids that Notify returns, forget one when it is closed from
+either side, and close the rest in stop() and when Android's listener
+dies.
+
+--- a/tools/services/notification_manager.py
++++ b/tools/services/notification_manager.py
+@@ -10,11 +10,30 @@
+ 
+ stopping = False
+ bus_signals = []
++# Ids this session posted and that are still open. The server keeps a card
++# after its sender leaves, and a new session posts under new ids, so nothing
++# else ever closes these.
++posted_ids = set()
++posted_lock = threading.Lock()
++dbus_proxy = None
++
++def close_posted():
++    with posted_lock:
++        ids = list(posted_ids)
++        posted_ids.clear()
++    for notification_id in ids:
++        try:
++            dbus_proxy.CloseNotification(notification_id)
++        except dbus.DBusException as e:
++            logging.warning(f"Failed to close notification: {e}")
+ 
+ def start(args, session):
++    global dbus_proxy
+ 
+     def onListenerDeath(listener):
+         listeners.remove(listener)
++        if not listeners:
++            close_posted()
+ 
+     def registerListener(listener):
+         listener.addDeathHandler(onListenerDeath)
+@@ -47,17 +66,26 @@
+                 dbus.types.Array(image_data.data, signature = "y")
+             ])
+         try:
+-            return dbus_proxy.Notify(app_name, replaces_id, app_icon, summary, body, actions_flat, hints, expire_timeout)
++            notification_id = dbus_proxy.Notify(app_name, replaces_id, app_icon, summary, body, actions_flat, hints, expire_timeout)
+         except dbus.DBusException as e:
+             logging.warning(f"Failed to post notification: {e}")
+             return INotifications.ID_NONE
++        with posted_lock:
++            posted_ids.add(int(notification_id))
++        return notification_id
+ 
+     def closeNotification(notification_id):
++        with posted_lock:
++            posted_ids.discard(int(notification_id))
+         try:
+             dbus_proxy.CloseNotification(notification_id)
+         except dbus.DBusException as e:
+             logging.warning(f"Failed to close notification: {e}")
+ 
++    def onNotificationClosed(notification_id, reason):
++        with posted_lock:
++            posted_ids.discard(int(notification_id))
++
+     def onActivationToken(notification_id, token):
+         pending_tokens[int(notification_id)] = str(token)
+ 
+@@ -81,6 +109,7 @@
+     pending_tokens = dict()
+     bus_signals.append(dbus_proxy.connect_to_signal("ActivationToken", onActivationToken))
+     bus_signals.append(dbus_proxy.connect_to_signal("ActionInvoked", onActionInvoked))
++    bus_signals.append(dbus_proxy.connect_to_signal("NotificationClosed", onNotificationClosed))
+ 
+     global stopping
+     stopping = False
+@@ -92,6 +121,9 @@
+     stopping = True
+     for signal in bus_signals:
+         signal.remove()
++    bus_signals.clear()
++    if dbus_proxy is not None:
++        close_posted()
+     try:
+         if args.notificationLoop:
+             args.notificationLoop.quit()
