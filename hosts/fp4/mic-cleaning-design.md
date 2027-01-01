@@ -205,7 +205,7 @@ today; the filter adds its start sequence to the gap. T10 measures it.
 - **T13 named target.** `pw-record --target` the raw mic, music playing:
   `mic-clean.*` stays unlinked.
 - **T14 Chromium** through pipewire-pulse lands on `mic-clean.source`.
-- **T15 Bluetooth sink + phone mic**: note which sink the script links.
+- **T15 Bluetooth sink + phone mic**: filter stays disabled, raw mic.
 - Double talk and a BT headset need a person: `needs-hands`.
 
 ## Rejected alternatives
@@ -222,17 +222,22 @@ today; the filter adds its start sequence to the gap. T10 measures it.
   starts the mic (finding 3). A lower mic `priority.driver` (#21 option 3)
   rests on scheduler details (`context.c:1194-1202`).
 
+## Decisions (User, 2027-01-01)
+
+- The speaker PCM runs while something records: accepted.
+- Pass limits: T3 at most 15 % of one core; T5 and T7 an echo drop of at
+  least 10 dB. If 48 kHz misses the CPU limit, try 16 kHz or `mobile_mode`.
+- Uplink gap at a profile switch: T10 measures it. Under about 300 ms is
+  accepted; longer gets an imsd issue (send silence while `pw-record`
+  gives no data).
+- Bluetooth output: the filter stays disabled and apps get the raw mic.
+  The script enables the filter only while the default sink is the ALSA
+  sink (T15).
+
 ## Open questions
 
 1. 48 kHz or 16 kHz; AEC3 or `mobile_mode`; stereo or one-channel
    reference: after T3, T5.
-2. The speaker PCM runs while recording (T2). Acceptable? (User)
-3. CPU budget for T3, and the RMS drop that passes T5 and T7. (User)
-4. Uplink gap at a profile switch (T10): accept it, or patch imsd to send
-   silence while `pw-record` gives no data? (User)
-5. Is fp4 volume hardware or software? The monitor is taken before
+2. Is fp4 volume hardware or software? The monitor is taken before
    software volume unless the sink sets `monitor.channel-volumes = true`.
-6. Bluetooth output: the ALSA-sink rule then links the idle speaker, so
-   the canceller gets no echo reference. Disable the filter then, or link
-   the BT sink? (User)
-7. Chromium runs its own WebRTC echo cancel too. Keep both? (after T14)
+3. Chromium runs its own WebRTC echo cancel too. Keep both? (after T14)
