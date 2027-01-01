@@ -77,6 +77,8 @@ stdenv.mkDerivation (finalAttrs: {
     ./imsd-set-muted.patch
     # ../../../docs/fp4-imsd-call-recording.md
     ./imsd-set-recording.patch
+    # call-waiting-design.md, stage 0: what the network puts in a second INVITE.
+    ./imsd-dump-waiting-invite.patch
   ];
 
   nativeBuildInputs = [

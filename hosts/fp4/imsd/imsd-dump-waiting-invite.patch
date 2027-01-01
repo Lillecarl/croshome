@@ -1,0 +1,12 @@
+diff --git a/implementations/main.cpp b/implementations/main.cpp
+index 19187b9..c7349b5 100644
+--- a/implementations/main.cpp
++++ b/implementations/main.cpp
+@@ -3866,6 +3866,7 @@ private:
+     void OnIncomingInvite(const std::string& msg) {
+         if (call_) {
+             Log("incoming INVITE while a call exists: 486");
++            DumpRaw("imsd-invite-waiting.raw", msg);
+             if (reply_) reply_(imsd::msg::BuildInviteResponse(ctx_, msg, 486, "Busy Here", rng_.Token(10)));
+             return;
+         }
