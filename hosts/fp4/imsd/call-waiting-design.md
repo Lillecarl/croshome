@@ -58,7 +58,7 @@ not our project):
 - A CANCEL that crosses our 200 ends an Active incoming call without a BYE
   (E 750-752).
 
-## Stage 0: look at what the network sends (built)
+## Stage 0: look at what the network sends (done)
 
 `imsd-dump-waiting-invite.patch` writes a second INVITE to
 `imsd-invite-waiting.raw` (when `DUMP_SIP=1`) before the 486. One test call
@@ -68,7 +68,25 @@ answers these open questions:
   `application/vnd.3gpp.cw+xml` part (a multipart body), or `Expires`?
 - Preconditions (`a=des`/`a=curr`), `Require`/`Supported`, `Session-Expires`?
 
-The answers go into this section before stage 1 starts.
+Measured on fp4 build 169, 2027-01-01 23:31, Tre: call A from Twilio
+answered, then call B from 46elks. imsd answered B with 486. B's INVITE:
+
+- No `Alert-Info`, no cw+xml part (a single `application/sdp` body), no
+  `Expires`. So this is terminal-based call waiting: the phone adds the CW
+  `Alert-Info` to its own 180, and imsd needs neither a multipart parser nor
+  an Expires deadline on this network.
+- No preconditions: no `a=curr`/`a=des`, no `Require`. `Supported: timer,
+  100rel, replaces, tdialog`.
+- `Session-Expires: 1800` with no refresher, `Min-SE: 600`.
+- The offer: `a=sendrecv`, PCMA, G729, AMR (both alignments),
+  telephone-event (46elks is narrowband).
+- `Accept-Contact` carries the mmtel ICSI and our instance id with
+  `require;explicit`: the network sends it only to our registered contact.
+- 46elks logged B as answered for 1 s with its beep played: the 486 went to
+  forward-on-busy (voicemail), which took B. So a declined waiting call also
+  reaches voicemail, not a busy tone.
+
+The raw dump holds identity headers. It was read on the phone and deleted.
 
 ## Design
 
@@ -114,14 +132,15 @@ foreground call (and refresh its liveness).
   100/180). The 180 carries `Alert-Info: <urn:alert:service:call-waiting>`
   (TS 24.615 §4.5.5.3.2: required when the INVITE has no cw+xml part). Then
   CallAdded with state `"waiting"`. The front call's media stays.
-- A multipart/mixed body: take its `application/sdp` part (TS 24.615 §4.4.1,
-  network-based CW). Needed only if stage 0 shows one.
+- A multipart/mixed body (TS 24.615 §4.4.1, network-based CW): Tre sends
+  none (stage 0), so no parser now. Such an INVITE gets the 488 it gets today.
 - The front call is not Active, or `other_` is in use: 486 as today.
 - The caller gives up (CANCEL, with `Reason: SIP;cause=408` when the network's
   CW timer runs out): `other_` ends as a first call does.
-- `Expires` in the INVITE, when present, sets the waiting call's deadline.
-  Without it, the 120 s ring budget ends with 480 (correct for CW).
-- Decline: 486 (UDUB, starts forward-on-busy, TS 24.615 §4.5.5).
+- Tre sends no `Expires` (stage 0). The 120 s ring budget ends with 480
+  (correct for CW); the network's own CW timer usually CANCELs first.
+- Decline: 486 (UDUB, starts forward-on-busy, TS 24.615 §4.5.5). On Tre the
+  caller then reaches voicemail (stage 0).
 
 "waiting" is the name the shell layer gives an incoming machine in
 `other_`. No new engine state.
