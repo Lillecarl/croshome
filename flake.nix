@@ -48,9 +48,7 @@
     # glibc, and its pinned nixpkgs (Sep 2026) fails its module's driver
     # check against ours. So it builds locally, not from its cache.
     domicile = {
-      # octopus-507d-arm: 507d6257 plus the aarch64 `platforms` fix, which the
-      # octopus tip lacks. Back to `octopus` once the fix is in it.
-      url = "github:Lillecarl/domicile/8894b759b756ace5353077dbf7d93a1dd44808fb";
+      url = "github:Lillecarl/domicile/octopus";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     llm-agents = {
