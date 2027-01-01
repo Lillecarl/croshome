@@ -100,7 +100,8 @@ The worker judges when the front has held one value for the settle time S (100 m
 again at each event and deadline. A front change restarts S, so a change is acted on once (edge).
 The judgement compares levels, which recovers a missed edge (A to B to A inside S). Stable front F:
 
-1. `keyboard_task` is -1: do nothing (see the open decision below).
+1. `keyboard_task` is -1: send the request for F once (budget per target and enter), start no
+   refusal deadline (see the decision below). No token is possible before the first enter.
 2. F is `keyboard_task`: `armed` = true; clear `expected`.
 3. `expected` is set and its deadline has not passed: wait.
 4. `expected` deadline passed and F is not the expected task: if not `retried`, call
@@ -182,16 +183,17 @@ A late `done` after an enter finds `pending` cleared and drops its token. Accept
   task has a layer (`single-window.cpp:84-97`; multi-window clears it each frame, `:91`).
 - The front task is a guess from z-order: `IWaydroidTask.hal` has no getter and no callback.
 
-## Open decision for User
+## Decision: a front change while another app holds the keyboard
 
 A non-Android window (a browser app) or the lock screen holds the keyboard, and Android fronts an
 open task (an alarm, or a notification tap that Android routes).
 
-- Send the request anyway: Domicile marks the window urgent (`xdg_shell.rs:397-401`). Cost: each
-  Android-side front change while the user types elsewhere gives an urgent mark, bounded only by
-  the per-enter budget, which a leave resets. Gain: the user sees that Android wants attention.
-- Send nothing (the draft, rule 1). Cost: an alarm that Android fronts shows no mark in Domicile
-  unless Android also posts a notification. Gain: no noise, and no request without a keyboard.
+**User, 2027-01-01: send the request anyway.** The token carries the driver's last
+`keyboard_enter_serial`. Domicile refuses it, because the driver does not hold the keyboard, and
+marks the window urgent (`xdg_shell.rs:397-401`). The per-target, per-enter budget still applies,
+so one front change gives one mark. The refusal deadline does nothing, because `keyboard_task` is
+-1. This replaces rule 1's "send nothing" for this case. Rejected: send nothing, because an
+Android alarm or call screen would stay unseen.
 
 Rejected: `setFocusedTask` on every touch-down. It fixes input but discards every switch Android
 makes, so `waydroid app launch` of an open app shows the wrong app. One binder call per touch.
@@ -207,7 +209,8 @@ log, `dumpsys SurfaceFlinger` (HWC layers).
    Expected: Domicile shows Clock, and `mCurrentFocus` names deskclock. Needs the shell change.
    Without it: Contacts stays, and `mCurrentFocus` names Contacts after S + D.
 2. Focus the Messages browser window, launch Clock from Android. Expected: Domicile keeps
-   Messages, no request, no urgent mark. Then Contacts from Recents: `mCurrentFocus` is Contacts.
+   Messages, one request, and Clock gets an urgent mark. Then Contacts from Recents:
+   `mCurrentFocus` is Contacts.
 3. Home: `am start -c android.intent.category.HOME`. Expected: no request, no `setFocusedTask`.
    Record whether all Android windows close (single-window mode).
 4. 20 Recents switches: each gives one `setFocusedTask` line (two with a logged retry) and no
