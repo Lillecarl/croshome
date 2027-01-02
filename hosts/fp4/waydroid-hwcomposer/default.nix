@@ -12,7 +12,6 @@
   aosp,
   applyPatches,
   fetchFromGitHub,
-  fetchurl,
   minigbm,
   arch ? "arm64",
   # Not `src`: callPackage would pass nixpkgs' top-level `src`, a throwing alias
@@ -26,25 +25,22 @@
 }:
 let
 
-  # An AOSP project with the one patch of Waydroid's that hwcomposer needs,
-  # then `extra`, our own patches on top of it.
+  # Lillecarl/android_vendor_waydroid at `octopus-good`: upstream's lineage-20 plus our lanes
+  # (xdg-activation, xdg-shell-v7, refresh-cap), each one upstream PR.
+  vendor = fetchFromGitHub {
+    owner = "Lillecarl";
+    repo = "android_vendor_waydroid";
+    rev = "323b6d8db824d614e72c3347deaa93576d0a9d2e";
+    hash = "sha256-0sf64RyAwYl+9UjmBUAu/953kCtnPA6dLRq7+fiIStg=";
+  };
+
+  # An AOSP project with the named base-patches-33 patches of the vendor tree that hwcomposer needs.
   waydroidPatched =
-    path:
-    {
-      name,
-      hash,
-      extra ? [ ],
-    }:
+    path: names:
     applyPatches {
       name = "aosp13-${lib.replaceStrings [ "/" ] [ "-" ] path}-waydroid";
       src = aosp.sources.${path};
-      patches = [
-        (fetchurl {
-          url = "https://raw.githubusercontent.com/waydroid/android_vendor_waydroid/bc829a2a5bb5158b0a159bba2015936a672cb96f/waydroid-patches/base-patches-33/${path}/${name}";
-          inherit hash;
-        })
-      ]
-      ++ extra;
+      patches = map (name: "${vendor}/waydroid-patches/base-patches-33/${path}/${name}") names;
     };
 in
 aosp.buildModules {
@@ -71,18 +67,12 @@ aosp.buildModules {
   replace = {
     "external/libdrm" = minigbm.libdrm;
     "external/minigbm" = minigbm.minigbm;
-    "external/wayland-protocols" = waydroidPatched "external/wayland-protocols" {
-      name = "0001-staging-Add-fractional-scale.patch";
-      hash = "sha256-svoLStuuIVryBBKc8ymogI2cspQlLXUyFxbqDiH0PV0=";
-      extra = [
-        ./wayland-protocols-xdg-activation.patch
-        ./wayland-protocols-xdg-shell-v7.patch
-      ];
-    };
-    "system/core" = waydroidPatched "system/core" {
-      name = "0004-libsync-Add-sw_sync-symbols-to-map.patch";
-      hash = "sha256-Zgn01YAMfEXl5xjwEOkCROBEdibddmsV+bP2xuQReRs=";
-    };
+    "external/wayland-protocols" = waydroidPatched "external/wayland-protocols" [
+      "0001-staging-Add-fractional-scale.patch"
+      "0002-staging-Add-xdg-activation.patch"
+      "0003-stable-Update-xdg-shell-to-version-7.patch"
+    ];
+    "system/core" = waydroidPatched "system/core" [ "0004-libsync-Add-sw_sync-symbols-to-map.patch" ];
     "hardware/waydroid" = applyPatches {
       name = "waydroid-hardware";
       src = source;
