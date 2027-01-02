@@ -123,6 +123,7 @@ in
             ./patches/waydroid-bind-the-nci-raw-devices.patch
             ./patches/waydroid-wait-for-boot-before-launch.patch
             ./patches/waydroid-close-own-notifications.patch
+            ./patches/waydroid-wait-for-a-starting-session.patch
           ];
         });
         q6voiced = final.callPackage ./pkgs/q6voiced.nix { };
