@@ -267,6 +267,17 @@ new methods on a locked desk.
 1. Slots, ports, the waiting call: ring with the CW Alert-Info, show,
    decline, `HangupAndAccept`, caller gives up, promotion when the front call
    ends. No re-INVITE. This alone ends the silent voicemail.
+   Built as `imsd-call-waiting.patch`. The fresh review found one fault,
+   fixed before landing: a call that the media reap had ended still saw its
+   stale setup deadline in the same tick. The review also added two 486
+   cases that keep the old behaviour: a call waiting behind an emergency
+   call, and one under a binding the network has ended. Measured on fp4
+   builds 171 and 172 (2027-01-02), Twilio as A and 46elks as B: decline,
+   the caller giving up, A ending first (B rings as incoming), and
+   `HangupAndAccept` all pass. B's media runs on port 50006. Answer by touch
+   in Phone works, and so does the lock screen's Answer on a locked phone.
+   Open: imsd's shell (main.cpp) has no tests of its own, so promotion and
+   the slot loop are proven on fp4 only.
 2. SDP state, the re-INVITE transaction, hold and resume, far-end hold,
    `HoldAndAccept`, swap, the races above.
 
