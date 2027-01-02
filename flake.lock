@@ -199,11 +199,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798834849,
-        "narHash": "sha256-zqQDdehTs3KUzayvAj7VKRlG6+LZss6d+FnESgk2VFM=",
+        "lastModified": 1798846438,
+        "narHash": "sha256-s5ME9txlKZZlbWxLJx6kqeN1eZXmsZPR+IY6SEF7qzs=",
         "owner": "Lillecarl",
         "repo": "domicile",
-        "rev": "df63e3bcaf5706ac2363bef2125daf2cb3b6e03a",
+        "rev": "911c3149ae2b1e1f720f825cd93e4883960a3ac8",
         "type": "github"
       },
       "original": {
