@@ -1,6 +1,6 @@
 # imsd: a second call over VoLTE (call waiting, hold, swap)
 
-Status: design, revision 2 (after two reviews), not built.
+Status: stages 0-2 built and measured on fp4.
 Refs domicile-svelte#167.
 
 ## The problem
@@ -280,6 +280,31 @@ new methods on a locked desk.
    the slot loop are proven on fp4 only.
 2. SDP state, the re-INVITE transaction, hold and resume, far-end hold,
    `HoldAndAccept`, swap, the races above.
+   Built as `imsd-call-waiting-hold.patch`. A fresh review of the diff
+   found six faults, each fixed with an engine test that fails without
+   the fix:
+   - an early UPDATE that started a second media leg;
+   - an inactive answer to our hold, read as a far-end hold;
+   - a bodyless re-INVITE answered with no offer;
+   - a retransmitted 491 that cancelled the retry;
+   - a swap during an open resume;
+   - a recording that started while a hold was open.
+   The same pass made these changes: the 200 to an in-dialog request
+   echoes every Via, Direction() reads the audio section only, an ACK
+   ends the wait only for its own INVITE, and a reliable 18x to a
+   re-INVITE gets a PRACK. HangupAndAccept also resumes a held call.
+   Measured on fp4 build 173 (2027-01-02), Twilio as A and 46elks as B:
+   - HoldAndAccept holds A (sendonly re-INVITE, 200 from Tre) and
+     answers B. Swap twice, end B, and A stays held; HoldAndAccept
+     resumes A. A held leg sends 0 RTP packets in 3 s, the front leg
+     about 150.
+   - On a locked phone, the lock screen's Answer on B holds A, Hang up
+     ends B, and Resume takes A back. The lock screen offers no swap
+     while one call is up.
+   - A call held alone for 5 minutes survives on Tre and resumes with
+     RTP, with no RTCP from imsd.
+   Open: the shell's slot and swap code (main.cpp) has no tests of its
+   own. It is proven on fp4 and in the VM fake only.
 
 Each stage lands as its own croshome patch on imsd, with imsd's own tests,
 and a fresh review of the diff.
