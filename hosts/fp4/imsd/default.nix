@@ -17,7 +17,8 @@ let
     from = 45061;
     to = 45062;
   };
-  # RTP_PORT, imsd's default.
+  # RTP_PORT, imsd's default. A call that waits behind another takes
+  # RTP_PORT + 2 (imsd-call-waiting.patch).
   rtpPort = 50004;
 in
 {
@@ -50,7 +51,10 @@ in
       networking.firewall.interfaces.${ims} = {
         allowedTCPPortRanges = [ protectedPorts ];
         allowedUDPPortRanges = [ protectedPorts ];
-        allowedUDPPorts = [ rtpPort ];
+        allowedUDPPorts = [
+          rtpPort
+          (rtpPort + 2)
+        ];
       };
       networking.firewall.extraCommands = ''
         ip6tables -I nixos-fw -i ${ims} -p esp -j nixos-fw-accept

@@ -79,6 +79,8 @@ stdenv.mkDerivation (finalAttrs: {
     ./imsd-set-recording.patch
     # call-waiting-design.md, stage 0: what the network puts in a second INVITE.
     ./imsd-dump-waiting-invite.patch
+    # call-waiting-design.md, stage 1: the second call waits.
+    ./imsd-call-waiting.patch
   ];
 
   nativeBuildInputs = [

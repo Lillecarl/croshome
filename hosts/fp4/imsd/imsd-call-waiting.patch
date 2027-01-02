@@ -1,0 +1,770 @@
+diff --git a/implementations/main.cpp b/implementations/main.cpp
+index 8410d8aa2a..24db7d74d2 100644
+--- a/implementations/main.cpp
++++ b/implementations/main.cpp
+@@ -1797,6 +1797,10 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         std::scoped_lock g(cmdLock_);
+         cmds_.push_back({Cmd::Kind::Accept, uni, {}});
+     }
++    void HangupAndAccept() {
++        std::scoped_lock g(cmdLock_);
++        cmds_.push_back({Cmd::Kind::HangupAndAccept, {}, {}});
++    }
+     void SendDtmf(const std::string& uni, const std::string& tones) {
+         std::scoped_lock g(cmdLock_);
+         cmds_.push_back({Cmd::Kind::Dtmf, uni, tones});
+@@ -1904,25 +1908,26 @@ void PostEvent(std::unique_ptr<Event> ev) {
+             MaybeReconnect();
+             MaybeResubscribe();
+             MaybeResendInvite();
+-            if (crlfKeepalive_ > 0 && !call_ && sip_.Alive() && Mono() - lastKa_ > crlfKeepalive_) { sip_.SendKeepalive(); lastKa_ = Mono(); }
+-            ReadMediaStatus();
+-            ReapMedia();
+-            if (call_ && call_->State() != imsd::engine::CallState::Active && Mono() > deadline_) {
+-                Execute(call_->OnDeadline());
+-                MaybeDropCall();
+-            }
++            if (crlfKeepalive_ > 0 && !front_ && sip_.Alive() && Mono() - lastKa_ > crlfKeepalive_) { sip_.SendKeepalive(); lastKa_ = Mono(); }
++            for (Slot* s : Slots()) ReadMediaStatus(*s);
++            for (Slot* s : Slots()) ReapMedia(*s);
++            // a call the reap just ended must not see its stale setup deadline
++            MaybeDropCall();
++            for (Slot* s : Slots())
++                if (s->call.State() != imsd::engine::CallState::Active && Mono() > s->deadline) Execute(*s, s->call.OnDeadline());
++            MaybeDropCall();
+             ArmWake(WakeDue());
+             if (auto msg = sip_.RecvMsg(0.3)) OnFlowMessage(*msg);
+         }
+         // shutdown: release an active call, keep the SA/registration for resume
+-        if (call_) { Execute(call_->OnHangup()); MaybeDropCall(); }
++        EndAllCalls(nullptr);
+         sip_.Close();
+         Log("engine stopped (SA left up for resume)");
+     }
+ 
+ private:
+     struct Cmd {
+-        enum class Kind { Dial, HangUp, Accept, Dtmf, Mute, Record, SendSms, Stop } kind;
++        enum class Kind { Dial, HangUp, Accept, HangupAndAccept, Dtmf, Mute, Record, SendSms, Stop } kind;
+         std::string uni, arg;        // arg: the number to dial, the tones, "1"/"0" for Mute and Record, or a short message's destination
+         std::string text;            // SendSms: the text
+         bool statusReport = false;   // SendSms: ask the SC for a status report
+@@ -1942,8 +1947,8 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         if (!st) { reply_ = [this](const std::string& r) { sip_.Send(r); }; DispatchRequest(msg); return; }
+         std::string cseq(imsd::sip::Header(msg, "CSeq").value_or(""));
+         std::string callid(imsd::sip::Header(msg, "Call-ID").value_or(""));
+-        if (call_ && callid == call_->CallId() && cseq.ends_with("INVITE")) {
+-            Execute(call_->OnInviteResponse(msg));
++        if (Slot* s = SlotByCallId(callid); s && cseq.ends_with("INVITE")) {
++            Execute(*s, s->call.OnInviteResponse(msg));
+             MaybeDropCall();
+         } else if (!OnSmsResponse(msg, *st)) {
+             OnSubscribeResponse(msg, *st);
+@@ -2078,20 +2083,62 @@ void PostEvent(std::unique_ptr<Event> ev) {
+ 
+     // call
+     imsd::util::Rng rng_;
+-    std::optional<imsd::engine::CallMachine> call_;
+-    bool dropCall_ = false;
++    // One call and all the shell keeps for it. Actions of one slot's machine
++    // touch that slot alone.
++    struct Slot {
++        imsd::engine::CallMachine call;
++        int port = 0;             // its RTP port, for life (engine::FreeRtpPort)
++        bool emergency = false;   // dialled as an emergency number
++        bool drop = false;
++        pid_t mediaPid = -1;
++        int mediaCtl = -1;        // our end of the leg's control pipe (its stdin)
++        int mediaStatus = -1;     // our end of the leg's status pipe (its STATUS_FD)
++        std::string statusBuf;    // a status line not yet whole
++        double deadline = 0;
++        // the call's durable response channel — refreshed from reply_ on
++        // every in-dialog request, so an Accept()'s 200 OK (which happens
++        // outside any inbound dispatch) still reaches the caller
++        std::function<void(const std::string&)> reply;
++    };
++    // front_: the call the user hears. other_: a call waiting behind it;
++    // never without front_, and never a third.
++    std::optional<Slot> front_;
++    std::optional<Slot> other_;
++
++    // The live slots, front first. The pointers hold until MaybeDropCall.
++    std::vector<Slot*> Slots() {
++        std::vector<Slot*> v;
++        if (front_) v.push_back(&*front_);
++        if (other_) v.push_back(&*other_);
++        return v;
++    }
++    Slot* SlotByCallId(std::string_view callid) {
++        for (Slot* s : Slots())
++            if (s->call.CallId() == callid) return s;
++        return nullptr;
++    }
++    Slot* SlotByUni(std::string_view uni) {
++        for (Slot* s : Slots())
++            if (s->call.Uni() == uni) return s;
++        return nullptr;
++    }
++    bool IsOther(const Slot& s) const { return other_ && &*other_ == &s; }
++
++    // Every call ends: the waiting one first (486), so it is never promoted
++    // on the way. `abandon` (a reason): a call that lingers after the
++    // hangup, awaiting a CANCEL's 487, is dropped without it.
++    void EndAllCalls(const char* abandon) {
++        for (Slot* s : {other_ ? &*other_ : nullptr, front_ ? &*front_ : nullptr})
++            if (s) Execute(*s, s->call.OnHangup());
++        if (abandon)
++            for (Slot* s : Slots())
++                if (!s->drop) Execute(*s, s->call.Abandon(abandon));
++        MaybeDropCall();
++    }
++
+     bool closeFlowWhenIdle_ = false;   // a binding was terminated under a call: its flow closes with the call
+-    pid_t mediaPid_ = -1;
+-    int mediaCtl_ = -1;       // our end of the leg's control pipe (its stdin)
+-    int mediaStatus_ = -1;    // our end of the leg's status pipe (its STATUS_FD)
+-    std::string statusBuf_;   // a status line not yet whole
+-    double deadline_ = 0;
+-    // reply_ answers the inbound request being dispatched right now;
+-    // callReply_ is the call's durable response channel — refreshed from
+-    // reply_ on every in-dialog request, so an Accept()'s 200 OK (which
+-    // happens outside any inbound dispatch) still reaches the caller.
++    // reply_ answers the inbound request being dispatched right now
+     std::function<void(const std::string&)> reply_;
+-    std::function<void(const std::string&)> callReply_;
+ 
+     // timers
+     double lastRefresh_ = 0;       // on the boot clock (Boot): the registration's lifetime runs at the network while the phone sleeps
+@@ -2212,7 +2259,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         bool recovering = portPs_ != 0 && !reg_.callid.empty();   // MaybeReconnect's own condition
+         bool renewal = registered_ && !subCallid_.empty() && !subPending_;   // MaybeResubscribe's own, with the live flow
+         double now = Boot();
+-        double at = imsd::engine::WakeAt(now, call_.has_value() || smsOut_.has_value(), !reg_.callid.empty() && sip_.Alive(),
++        double at = imsd::engine::WakeAt(now, front_.has_value() || smsOut_.has_value(), !reg_.callid.empty() && sip_.Alive(),
+                                          lastRefresh_ + RefreshInterval(), renewal ? subRenewAt_ : 0,
+                                          recovering, recovering ? recovery_.WakeTime(now) : 0);
+         return at > 0 && at < now + WakeHold ? now + WakeHold : at;
+@@ -2815,11 +2862,9 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     // under the wait (AwaitFinal dispatches requests) ends with it: a 486
+     // while the flow still carries one, and the bus told.
+     void CloseFlowAfterWait() {
+-        if (call_) {
+-            Log(std::format("call {} arrived under a registration that failed; ending it", call_->Uni()));
+-            Execute(call_->OnHangup());
+-            MaybeDropCall();
+-            if (call_) { Execute(call_->Abandon("registration failed")); MaybeDropCall(); }
++        if (front_) {
++            Log(std::format("call {} arrived under a registration that failed; ending it", front_->call.Uni()));
++            EndAllCalls("registration failed");
+         }
+         sip_.Close();
+     }
+@@ -3034,7 +3079,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+ 
+     // ---- keepalive refresh (only while idle) ------------------------------
+     void MaybeRefresh() {
+-        if (call_ || reg_.callid.empty()) return;
++        if (front_ || reg_.callid.empty()) return;
+         if (!sip_.Alive()) return;   // MaybeReconnect owns dead-flow recovery
+         if (Boot() - lastRefresh_ < RefreshInterval()) return;
+         Step step(*this);
+@@ -3078,7 +3123,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     // the thresholds and the pacing (a dead PDN must not turn this into a
+     // hot loop; a carrier that refuses fresh SAs must not be hammered).
+     void MaybeReconnect() {
+-        if (call_ || sip_.Alive() || portPs_ == 0 || reg_.callid.empty()) return;
++        if (front_ || sip_.Alive() || portPs_ == 0 || reg_.callid.empty()) return;
+         auto plan = recovery_.Next(Boot());
+         if (plan.at > Boot()) return;
+         if (plan.step == imsd::engine::RegRecovery::Step::Fresh) FreshRecover();
+@@ -3099,14 +3144,15 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     // call ends (CallMachine::OnFlowLost), and the recovery policy takes
+     // the flow up when the call is gone (MaybeReconnect).
+     void MaybeResendInvite() {
+-        if (!call_ || sip_.Alive() || !call_->Unanswered()) return;
++        if (!front_ || sip_.Alive() || !front_->call.Unanswered()) return;
++        Slot& f = *front_;   // an outgoing call: never other_, which is incoming
+         bool ok = false;
+-        if (recovery_.Reconnectable() && call_->ResendDue()) {
+-            Log(std::format("call {}: the client flow died before any response to the INVITE; reopening it", call_->Uni()));
++        if (recovery_.Reconnectable() && f.call.ResendDue()) {
++            Log(std::format("call {}: the client flow died before any response to the INVITE; reopening it", f.call.Uni()));
+             sip_.Abort();
+-            ok = sip_.Connect(local_, PortUc, pcscf_, portPs_, transport_, /*tries=*/1, 0, holdAlarm_) && Execute(call_->OnFlowReopened());
++            ok = sip_.Connect(local_, PortUc, pcscf_, portPs_, transport_, /*tries=*/1, 0, holdAlarm_) && Execute(f, f.call.OnFlowReopened());
+         }
+-        if (!ok && call_ && !call_->Terminated()) Execute(call_->OnFlowLost());
++        if (!ok && !f.call.Terminated()) Execute(f, f.call.OnFlowLost());
+         MaybeDropCall();
+     }
+ 
+@@ -3458,7 +3504,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+             subPending_ = false; subCallid_.clear();
+             ScheduleResubscribe(0);
+         }
+-        if (call_ || !registered_ || !sip_.Alive()) return;
++        if (front_ || !registered_ || !sip_.Alive()) return;
+         if (!subCallid_.empty() && !subPending_ && subRenewAt_ > 0 && Boot() >= subRenewAt_) {
+             // the granted lifetime is running out: a new dialog (the S-CSCF
+             // closes the previous one — KPN with noresource), on the same
+@@ -3502,7 +3548,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+             // call is dropped, not under it — the call goes on, or the
+             // network releases it, and the fresh step follows the call as
+             // every other recovery step does
+-            if (call_) closeFlowWhenIdle_ = true;
++            if (front_) closeFlowWhenIdle_ = true;
+             else
+                 sip_.Close();
+             subCallid_.clear(); subPending_ = false; subRetryAt_ = 0; subRenewAt_ = 0;
+@@ -3548,7 +3594,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     // if it lingers awaiting a CANCEL's 487 (the late final is ignored by
+     // Call-ID mismatch). False when the dial was refused.
+     bool ClearForDial(const Cmd& c, bool emergency) {
+-        if (!call_) return true;
++        if (!front_) return true;
+         if (!emergency) {
+             Log(std::format("dial({}) refused: call in progress", c.arg));
+             CallInfo bad{c.uni, c.arg, "terminated", "error", NowEpoch(), 0};
+@@ -3557,10 +3603,8 @@ void PostEvent(std::unique_ptr<Event> ev) {
+             PostDeleted(c.uni);
+             return false;
+         }
+-        Log(std::format("emergency dial: preempting call {}", call_->Uni()));
+-        Execute(call_->OnHangup());
+-        MaybeDropCall();
+-        if (call_) { Execute(call_->Abandon("preempted by emergency dial")); MaybeDropCall(); }
++        Log(std::format("emergency dial: preempting call {}", front_->call.Uni()));
++        EndAllCalls("preempted by emergency dial");
+         return true;
+     }
+ 
+@@ -3587,31 +3631,38 @@ void PostEvent(std::unique_ptr<Event> ev) {
+                 Log(std::format("EMERGENCY dial ({}): urn:service:sos over the live registration, "
+                                 "fallback plain INVITE — stage 1, no emergency registration/PDN; "
+                                 "carrier-side behavior UNVERIFIED", c.arg));
+-            call_.emplace(ctx_, rng_, c.uni, c.arg, rtpPort_, precond_, emergency, codecs_);
++            front_.emplace(Slot{.call = imsd::engine::CallMachine(ctx_, rng_, c.uni, c.arg, rtpPort_, precond_, emergency, codecs_), .port = rtpPort_, .emergency = emergency});
+             CallInfo info{c.uni, c.arg, "dialing", "outgoing", NowEpoch(), 0};
+             PostAdded(info);
+-            bool ok = Execute(call_->Start());
+-            if (!ok && call_ && !call_->Terminated()) { Execute(call_->Fail("error")); }
++            Slot& f = *front_;
++            bool ok = Execute(f, f.call.Start());
++            if (!ok && !f.call.Terminated()) { Execute(f, f.call.Fail("error")); }
+             MaybeDropCall();
+         } else if (c.kind == Cmd::Kind::HangUp) {
+-            if (call_ && call_->Uni() == c.uni) { Execute(call_->OnHangup()); MaybeDropCall(); }
++            if (Slot* s = SlotByUni(c.uni)) { Execute(*s, s->call.OnHangup()); MaybeDropCall(); }
+         } else if (c.kind == Cmd::Kind::Accept) {
+-            if (call_ && call_->Uni() == c.uni) { Execute(call_->OnAccept()); MaybeDropCall(); }
++            Slot* s = SlotByUni(c.uni);
++            // as ModemManager's Accept: a waiting call is taken by
++            // HangupAndAccept, which ends the call it waits behind
++            if (s && IsOther(*s)) Log(std::format("Accept({}) refused: the call waits behind another (HangupAndAccept takes it)", c.uni));
++            else if (s) { Execute(*s, s->call.OnAccept()); MaybeDropCall(); }
+             else Log(std::format("Accept({}) ignored: no such ringing call", c.uni));
++        } else if (c.kind == Cmd::Kind::HangupAndAccept) {
++            EndFrontAndAcceptWaiting();
+         } else if (c.kind == Cmd::Kind::Dtmf) {
+-            if (call_ && call_->Uni() == c.uni) Execute(call_->OnDtmf(c.arg));
++            if (Slot* s = SlotByUni(c.uni)) Execute(*s, s->call.OnDtmf(c.arg));
+             else Log(std::format("SendDtmf({}, '{}') ignored: no such call", c.uni, c.arg));
+         } else if (c.kind == Cmd::Kind::Mute) {
+-            if (call_ && call_->Uni() == c.uni) Execute(call_->OnSetMuted(c.arg == "1"));
++            if (Slot* s = SlotByUni(c.uni)) Execute(*s, s->call.OnSetMuted(c.arg == "1"));
+             else Log(std::format("SetMuted({}, {}) ignored: no such call", c.uni, c.arg == "1"));
+         } else if (c.kind == Cmd::Kind::Record) {
+-            if (call_ && call_->Uni() == c.uni) {
++            if (Slot* s = SlotByUni(c.uni)) {
+                 const std::time_t now = std::time(nullptr);
+                 std::tm local{};
+                 localtime_r(&now, &local);
+                 char stamp[32];
+                 std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &local);
+-                Execute(call_->OnSetRecording(c.arg == "1", imsd::engine::RecordingName(call_->Number(), stamp)));
++                Execute(*s, s->call.OnSetRecording(c.arg == "1", imsd::engine::RecordingName(s->call.Number(), stamp)));
+             } else {
+                 Log(std::format("SetRecording({}, {}) ignored: no such call", c.uni, c.arg == "1"));
+             }
+@@ -3868,9 +3919,9 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         std::string callid(imsd::sip::Header(msg, "Call-ID").value_or(""));
+         std::size_t sp = msg.find(' ');
+         std::string method = msg.substr(0, sp == std::string::npos ? 0 : sp);
+-        if (call_ && callid == call_->CallId()) {
+-            callReply_ = reply_;   // freshest channel for this dialog
+-            Execute(call_->OnRequest(msg));
++        if (Slot* s = SlotByCallId(callid)) {
++            s->reply = reply_;   // freshest channel for this dialog
++            Execute(*s, s->call.OnRequest(msg));
+             MaybeDropCall();
+             return;
+         }
+@@ -3906,18 +3957,25 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     }
+ 
+     // An out-of-dialog INVITE: a terminating (incoming) call.
++    // A second one waits behind a call that is up (call waiting, terminal
++    // based: TS 24.615); any other gets 486.
+     void OnIncomingInvite(const std::string& msg) {
+-        if (call_) {
+-            Log("incoming INVITE while a call exists: 486");
+-            DumpRaw("imsd-invite-waiting.raw", msg);
++        const bool waiting = front_.has_value();
++        if (waiting && !imsd::engine::TakesWaitingCall(front_->call.State(), front_->emergency, closeFlowWhenIdle_, other_.has_value())) {
++            Log(std::format("incoming INVITE beside call {} ({}{}{}): 486", front_->call.Uni(), front_->call.StateStr(),
++                            front_->emergency ? ", an emergency call" : "", other_ ? ", a call waits already" : closeFlowWhenIdle_ ? ", its binding ended" : ""));
++            DumpRaw("imsd-invite-busy.raw", msg);
+             if (reply_) reply_(imsd::msg::BuildInviteResponse(ctx_, msg, 486, "Busy Here", rng_.Token(10)));
+             return;
+         }
+         std::string uni = std::format("ims-call-{}", ++callSeq_);
+-        DumpRaw("imsd-invite-in.raw", msg);
+-        call_.emplace(ctx_, rng_, uni, imsd::engine::IncomingInvite{msg}, rtpPort_, codecs_);
+-        callReply_ = reply_;
+-        Log(std::format("incoming call {} from {}", uni, call_->Number()));
++        DumpRaw(waiting ? "imsd-invite-waiting.raw" : "imsd-invite-in.raw", msg);
++        const int port = imsd::engine::FreeRtpPort(rtpPort_, waiting ? std::optional<int>(front_->port) : std::nullopt);
++        std::optional<Slot>& slot = waiting ? other_ : front_;
++        slot.emplace(Slot{.call = imsd::engine::CallMachine(ctx_, rng_, uni, imsd::engine::IncomingInvite{msg}, port, codecs_), .port = port});
++        Slot& s = *slot;
++        s.reply = reply_;
++        Log(std::format("incoming call {} from {}{}", uni, s.call.Number(), waiting ? std::format(", waiting behind {} (RTP port {})", front_->call.Uni(), port) : ""));
+         // Validate the offer BEFORE the UI hears of the call. A refused
+         // INVITE (488: nothing we can play) is answered and dropped without
+         // ever announcing it — announcing first produced a 24 ms
+@@ -3925,17 +3983,34 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         // lock-screen overlay with no call to show (field report 2026-09-01).
+         // The journal keeps the record: caller and reason are logged above
+         // and by the engine's teardown line.
+-        auto actions = call_->OnInvite();
+-        if (call_->Terminated()) {
+-            Execute(actions, /*announce=*/false);
++        auto actions = s.call.OnInvite(waiting);
++        if (s.call.Terminated()) {
++            Execute(s, actions, /*announce=*/false);
+             MaybeDropCall();
+             return;
+         }
+-        CallInfo info{uni, call_->Number(), "incoming", "incoming", NowEpoch(), 0,
++        const char* state = waiting ? "waiting" : "incoming";
++        CallInfo info{uni, s.call.Number(), state, "incoming", NowEpoch(), 0,
+                       "incoming"};
+         PostAdded(info);
+-        Execute(actions);
+-        MaybeDropCall();
++        Execute(s, actions);
++        MaybeDropCall();
++    }
++
++    // End the call that is on and answer the one that waits behind it.
++    void EndFrontAndAcceptWaiting() {
++        if (!other_) { Log("HangupAndAccept ignored: no call waits"); return; }
++        const std::string uni = other_->call.Uni();
++        Log(std::format("HangupAndAccept: ending {} to answer {}", front_->call.Uni(), uni));
++        Execute(*front_, front_->call.OnHangup());
++        MaybeDropCall();
++        if (front_ && front_->call.Uni() == uni) {
++            Execute(*front_, front_->call.OnAccept());
++            MaybeDropCall();
++        } else {
++            Log(std::format("HangupAndAccept: {} not answered: {}", uni,
++                            SlotByUni(uni) ? "the call it waits behind did not end" : "it ended on the way"));
++        }
+     }
+ 
+     // ---- action execution -------------------------------------------------
+@@ -3943,7 +4018,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     // `announce` false suppresses the D-Bus state/deleted events — for a call
+     // that was never announced (refused before ringing), so the bus never
+     // sees a call it cannot show.
+-    bool Execute(const std::vector<imsd::engine::Action>& actions, bool announce = true) {
++    bool Execute(Slot& s, const std::vector<imsd::engine::Action>& actions, bool announce = true) {
+         using T = imsd::engine::Action::Type;
+         bool sendOk = true;
+         for (const auto& a : actions) {
+@@ -3955,40 +4030,53 @@ void PostEvent(std::unique_ptr<Event> ev) {
+                     if (!sip_.Send(a.text)) { sendOk = false; Log("client send failed"); }
+                     break;
+                 case T::SendResponse:
+-                    if (callReply_) callReply_(a.text);
++                    if (s.reply) s.reply(a.text);
+                     else if (reply_) reply_(a.text);
+                     break;
+-                case T::StartMedia: StartMedia(a.media); break;
+-                case T::StopMedia: StopMedia(); break;
+-                case T::SendDtmf: SendDtmfToMedia(a.text); break;
++                case T::StartMedia: StartMedia(s, a.media); break;
++                case T::StopMedia: StopMedia(s); break;
++                case T::SendDtmf: SendDtmfToMedia(s, a.text); break;
+                 case T::Muted:
+-                    SendMuteToMedia(a.text == "1");
+-                    if (announce) PostMuted(call_->Uni(), a.text == "1");
++                    SendMuteToMedia(s, a.text == "1");
++                    if (announce) PostMuted(s.call.Uni(), a.text == "1");
+                     break;
+                 case T::Recording:
+-                    if (announce) PostRecording(call_->Uni(), a.state == "1");
++                    if (announce) PostRecording(s.call.Uni(), a.state == "1");
+                     // a start the leg never heard of is no recording; a stop it
+                     // never heard of leaves it recording
+-                    if (!a.text.empty() && !SendRecordToMedia(a.text))
+-                        Execute(a.state == "1" ? call_->OnRecordingEnded(call_->RecordingGeneration(), "control") : call_->OnRecordingStopUnsent(), announce);
++                    if (!a.text.empty() && !SendRecordToMedia(s, a.text))
++                        Execute(s, a.state == "1" ? s.call.OnRecordingEnded(s.call.RecordingGeneration(), "control") : s.call.OnRecordingStopUnsent(), announce);
+                     break;
+                 case T::State:
+-                    if (announce) PostState(call_->Uni(), a.state, a.reason);
++                    if (announce) PostState(s.call.Uni(), a.state, a.reason);
+                     break;
+                 case T::Deleted:
+-                    if (announce) PostDeleted(call_->Uni());
+-                    dropCall_ = true;
++                    if (announce) PostDeleted(s.call.Uni());
++                    s.drop = true;
+                     break;
+-                case T::SetDeadline: deadline_ = Mono() + a.seconds; break;
++                case T::SetDeadline: s.deadline = Mono() + a.seconds; break;
+                 case T::Log: Log(a.text); break;
+             }
+         }
+         return sendOk;
+     }
+ 
++    // Drops the slots whose call ended. When the front call ends, the call
++    // behind it comes to the front: a waiting call rings as a plain
++    // incoming call from then on, and Accept takes it.
+     void MaybeDropCall() {
+-        if (!dropCall_) return;
+-        call_.reset(); callReply_ = nullptr; dropCall_ = false;
++        const bool dropped = (front_ && front_->drop) || (other_ && other_->drop);
++        if (other_ && other_->drop) other_.reset();
++        if (front_ && front_->drop) {
++            front_.reset();
++            if (other_) {
++                front_.emplace(std::move(*other_));
++                other_.reset();
++                Log(std::format("call {} comes to the front", front_->call.Uni()));
++                if (front_->call.State() == imsd::engine::CallState::Incoming) PostState(front_->call.Uni(), "incoming", "incoming");
++            }
++        }
++        if (!dropped || front_) return;
+         if (closeFlowWhenIdle_) {
+             closeFlowWhenIdle_ = false;
+             Log("the call is over: closing the flow of the binding the network terminated under it");
+@@ -3996,7 +4084,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         }
+     }
+ 
+-    void StartMedia(const imsd::engine::MediaLeg& leg) {
++    void StartMedia(Slot& s, const imsd::engine::MediaLeg& leg) {
+         if (!leg.Valid()) { Log("SDP answer missing media endpoint; no media leg"); return; }
+         Log(std::format("media {} pt={} octet={} -> [{}]:{}, telephone-event pt {}{}", leg.codec, leg.payloadType, leg.octetAlign, leg.remoteIp, leg.remotePort,
+                         leg.dtmfPt ? std::to_string(*leg.dtmfPt) : std::string("none"),
+@@ -4004,9 +4092,9 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         if (Is6(leg.remoteIp)) RunCmd({"ip", "-6", "route", "replace", leg.remoteIp, "dev", dev_});
+         else
+             RunCmd({"ip", "route", "replace", leg.remoteIp, "dev", dev_});
+-        std::string outBase = std::format("{}/dialer_{}", outDir_, call_ ? call_->Uni() : std::string("x"));
++        std::string outBase = std::format("{}/dialer_{}", outDir_, s.call.Uni());
+         std::vector<std::string> argv = {
+-            mediaBin_, local_, std::to_string(rtpPort_), leg.remoteIp,
++            mediaBin_, local_, std::to_string(s.port), leg.remoteIp,
+             std::to_string(leg.remotePort), std::to_string(leg.payloadType),
+             "86400", outBase};
+         AudioSession session;
+@@ -4037,7 +4125,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         }
+         // no control pipe: the leg could never be told to stop, so it is not
+         // told to start either (below, once it runs)
+-        const std::string record = call_ && ctl[1] >= 0 ? call_->RecordingLine().value_or("") : std::string();
++        const std::string record = ctl[1] >= 0 ? s.call.RecordingLine().value_or("") : std::string();
+         pid_t pid = fork();
+         if (pid == 0) {
+             if (ctl[0] >= 0) dup2(ctl[0], STDIN_FILENO);   // dup2 clears the close-on-exec
+@@ -4055,7 +4143,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+             setenv("AMR_MODE", EnvOr("AMR_MODE", "2").c_str(), 1);
+             setenv("DTX", EnvOr("DTX", "0").c_str(), 1);
+             // a leg that starts again mid-call (or after a mute while ringing) starts muted
+-            setenv("MUTED", call_ && call_->Muted() ? "1" : "0", 1);
++            setenv("MUTED", s.call.Muted() ? "1" : "0", 1);
+             setenv("RECORD", record.c_str(), 1);
+             if (st[1] >= 0) setenv("STATUS_FD", "3", 1);
+             setenv("OCTET_ALIGN", leg.octetAlign ? "1" : "0", 1);
+@@ -4072,11 +4160,11 @@ void PostEvent(std::unique_ptr<Event> ev) {
+         if (pid < 0 && ctl[1] >= 0) { close(ctl[1]); ctl[1] = -1; }
+         if (st[1] >= 0) close(st[1]);
+         if (pid < 0 && st[0] >= 0) { close(st[0]); st[0] = -1; }
+-        mediaPid_ = pid;
+-        mediaCtl_ = ctl[1];
+-        mediaStatus_ = st[0];
+-        statusBuf_.clear();
+-        if (call_ && call_->Recording() && ctl[1] < 0) Execute(call_->OnRecordingEnded(call_->RecordingGeneration(), "control"));
++        s.mediaPid = pid;
++        s.mediaCtl = ctl[1];
++        s.mediaStatus = st[0];
++        s.statusBuf.clear();
++        if (s.call.Recording() && ctl[1] < 0) Execute(s, s.call.OnRecordingEnded(s.call.RecordingGeneration(), "control"));
+     }
+ 
+     // The engine's SendDtmf action: one `dtmf <tones>` line down the
+@@ -4087,30 +4175,30 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     // decided (its exit is reaped on this thread, after the actions ran):
+     // then the write fails with EPIPE — SIGPIPE is ignored in main() — and
+     // the tones are lost with the call, which the reap ends.
+-    void SendDtmfToMedia(const std::string& tones) {
+-        if (mediaCtl_ < 0) { Log(std::format("DTMF '{}' not sent: no control pipe to the media leg", tones)); return; }
++    void SendDtmfToMedia(Slot& s, const std::string& tones) {
++        if (s.mediaCtl < 0) { Log(std::format("DTMF '{}' not sent: no control pipe to the media leg", tones)); return; }
+         const std::string line = std::format("dtmf {}\n", tones);
+         if (line.size() > PIPE_BUF) { Log(std::format("DTMF of {} tones not sent: longer than the control pipe's atomic write", tones.size())); return; }
+-        const ssize_t n = write(mediaCtl_, line.data(), line.size());
++        const ssize_t n = write(s.mediaCtl, line.data(), line.size());
+         if (n != static_cast<ssize_t>(line.size())) Log(std::format("DTMF '{}' not sent: {}", tones, n < 0 ? std::strerror(errno) : "short write to the media leg"));
+     }
+ 
+     // The engine's Muted action: one `mute 0|1` line down the control pipe.
+     // No leg yet: nothing to tell; StartMedia passes MUTED to the leg.
+-    void SendMuteToMedia(bool muted) {
+-        if (mediaCtl_ < 0) return;
++    void SendMuteToMedia(Slot& s, bool muted) {
++        if (s.mediaCtl < 0) return;
+         const std::string line = std::format("mute {}\n", muted ? 1 : 0);
+-        const ssize_t n = write(mediaCtl_, line.data(), line.size());
++        const ssize_t n = write(s.mediaCtl, line.data(), line.size());
+         if (n != static_cast<ssize_t>(line.size())) Log(std::format("mute {} not sent: {}", muted ? 1 : 0, n < 0 ? std::strerror(errno) : "short write to the media leg"));
+     }
+ 
+     // The engine's Recording action: the leg's `record` line. No leg yet:
+     // nothing to tell; StartMedia passes RECORD. False when the leg could
+     // not be told.
+-    bool SendRecordToMedia(const std::string& arg) {
+-        if (mediaCtl_ < 0) return mediaPid_ <= 0;   // no leg yet: RECORD at its start; a leg with no pipe: never told
++    bool SendRecordToMedia(Slot& s, const std::string& arg) {
++        if (s.mediaCtl < 0) return s.mediaPid <= 0;   // no leg yet: RECORD at its start; a leg with no pipe: never told
+         const std::string line = std::format("record {}\n", arg);
+-        const ssize_t n = write(mediaCtl_, line.data(), line.size());
++        const ssize_t n = write(s.mediaCtl, line.data(), line.size());
+         if (n == static_cast<ssize_t>(line.size())) return true;
+         Log(std::format("record {} not sent: {}", arg, n < 0 ? std::strerror(errno) : "short write to the media leg"));
+         return false;
+@@ -4119,23 +4207,23 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     // The leg's status lines, `record <gen> off <reason>`: a recording that
+     // ended by itself. Read without waiting, each loop tick, in any call
+     // state; EOF closes our end with the leg.
+-    void ReadMediaStatus() {
+-        if (mediaStatus_ < 0) return;
++    void ReadMediaStatus(Slot& s) {
++        if (s.mediaStatus < 0) return;
+         char buf[512];
+         for (;;) {
+-            const ssize_t n = read(mediaStatus_, buf, sizeof buf);
++            const ssize_t n = read(s.mediaStatus, buf, sizeof buf);
+             if (n > 0) {
+-                statusBuf_.append(buf, static_cast<std::size_t>(n));
++                s.statusBuf.append(buf, static_cast<std::size_t>(n));
+                 continue;
+             }
+             if (n < 0 && (errno == EAGAIN || errno == EINTR)) break;
+-            CloseMediaStatus();
++            CloseMediaStatus(s);
+             break;
+         }
+         std::size_t nl;
+-        while ((nl = statusBuf_.find('\n')) != std::string::npos) {
+-            const std::string line = statusBuf_.substr(0, nl);
+-            statusBuf_.erase(0, nl + 1);
++        while ((nl = s.statusBuf.find('\n')) != std::string::npos) {
++            const std::string line = s.statusBuf.substr(0, nl);
++            s.statusBuf.erase(0, nl + 1);
+             int gen = -1;
+             std::string_view rest(line);
+             if (rest.starts_with("record ")) rest.remove_prefix(7);
+@@ -4145,48 +4233,48 @@ void PostEvent(std::unique_ptr<Event> ev) {
+                 Log(std::format("media status line ignored: {}", line));
+                 continue;
+             }
+-            if (call_) Execute(call_->OnRecordingEnded(gen, tail.substr(5)));
++            Execute(s, s.call.OnRecordingEnded(gen, tail.substr(5)));
+         }
+-        if (statusBuf_.size() > 4096) statusBuf_.clear();   // never from imsd-media; a bound all the same
++        if (s.statusBuf.size() > 4096) s.statusBuf.clear();   // never from imsd-media; a bound all the same
+     }
+ 
+-    void CloseMediaStatus() {
+-        if (mediaStatus_ >= 0) close(mediaStatus_);
+-        mediaStatus_ = -1;
++    void CloseMediaStatus(Slot& s) {
++        if (s.mediaStatus >= 0) close(s.mediaStatus);
++        s.mediaStatus = -1;
+     }
+ 
+-    void CloseMediaCtl() {
+-        if (mediaCtl_ >= 0) close(mediaCtl_);
+-        mediaCtl_ = -1;
++    void CloseMediaCtl(Slot& s) {
++        if (s.mediaCtl >= 0) close(s.mediaCtl);
++        s.mediaCtl = -1;
+     }
+ 
+-    void StopMedia() {
+-        CloseMediaCtl();
+-        CloseMediaStatus();
+-        statusBuf_.clear();
+-        if (mediaPid_ <= 0) return;
+-        kill(mediaPid_, SIGTERM);
++    void StopMedia(Slot& s) {
++        CloseMediaCtl(s);
++        CloseMediaStatus(s);
++        s.statusBuf.clear();
++        if (s.mediaPid <= 0) return;
++        kill(s.mediaPid, SIGTERM);
+         for (int i = 0; i < 100; i++) {
+-            if (waitpid(mediaPid_, nullptr, WNOHANG) != 0) { mediaPid_ = -1; return; }
++            if (waitpid(s.mediaPid, nullptr, WNOHANG) != 0) { s.mediaPid = -1; return; }
+             usleep(100000);
+         }
+-        kill(mediaPid_, SIGKILL);
+-        waitpid(mediaPid_, nullptr, 0);
+-        mediaPid_ = -1;
++        kill(s.mediaPid, SIGKILL);
++        waitpid(s.mediaPid, nullptr, 0);
++        s.mediaPid = -1;
+     }
+ 
+-    void ReapMedia() {
+-        if (!call_ || mediaPid_ <= 0) return;
+-        if (call_->State() != imsd::engine::CallState::Active) return;
++    // The slot is dropped by the caller's MaybeDropCall.
++    void ReapMedia(Slot& s) {
++        if (s.mediaPid <= 0) return;
++        if (s.call.State() != imsd::engine::CallState::Active) return;
+         int status = 0;
+-        pid_t r = waitpid(mediaPid_, &status, WNOHANG);
++        pid_t r = waitpid(s.mediaPid, &status, WNOHANG);
+         if (r == 0) return;  // still running
+         int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+-        mediaPid_ = -1;  // reaped; don't re-terminate
+-        CloseMediaCtl();
+-        CloseMediaStatus();
+-        Execute(call_->OnMediaExit(code));
+-        MaybeDropCall();
++        s.mediaPid = -1;  // reaped; don't re-terminate
++        CloseMediaCtl(s);
++        CloseMediaStatus(s);
++        Execute(s, s.call.OnMediaExit(code));
+     }
+ 
+     // ---- events -----------------------------------------------------------
+@@ -4233,6 +4321,7 @@ void PostEvent(std::unique_ptr<Event> ev) {
+     </method>
+     <method name="HangUp"><arg type="s" name="callUni" direction="in"/></method>
+     <method name="Accept"><arg type="s" name="callUni" direction="in"/></method>
++    <method name="HangupAndAccept"/>
+     <method name="SendDtmf">
+       <arg type="s" name="callUni" direction="in"/>
+       <arg type="s" name="tones" direction="in"/>
+@@ -4297,6 +4386,11 @@ void HandleMethodCall(GDBusConnection*, const gchar*, const gchar*, const gchar*
+         g_dbus_method_invocation_return_value(inv, nullptr);
+         return;
+     }
++    if (m == "HangupAndAccept") {
++        TheEngine->HangupAndAccept();
++        g_dbus_method_invocation_return_value(inv, nullptr);
++        return;
++    }
+     if (m == "SendDtmf") {
+         const gchar* uni = nullptr;
+         const gchar* tones = nullptr;
+diff --git a/interfaces/Imsd-Engine.cppm b/interfaces/Imsd-Engine.cppm
+index c2496fe20c..af2458185b 100644
+--- a/interfaces/Imsd-Engine.cppm
++++ b/interfaces/Imsd-Engine.cppm
+@@ -442,6 +442,25 @@ export namespace imsd::engine {
+     // safety net behind the network's own CANCEL, so generous.
+     inline constexpr double IncomingRingTimeout = 120.0;
+ 
++    // RFC 7462's URN for a call that waits behind another.
++    inline constexpr std::string_view CallWaitingAlertInfo = "<urn:alert:service:call-waiting>";
++
++    // The RTP port for a new call: `base` (RTP_PORT), or `base + 2` when the
++    // other live call holds `base`. Two calls never share a port: imsd-media
++    // latches onto the first sender and plays any packet of its payload
++    // type, so a second peer's RTP on the same port would take over the leg.
++    constexpr int FreeRtpPort(int base, std::optional<int> taken) {
++        return taken == base ? base + 2 : base;
++    }
++
++    // Whether a new INVITE may wait beside the call that is on: that call is
++    // up, is no emergency call (the waiting call's answer would end it), and
++    // runs under a binding the network has not ended; and no other call
++    // waits already. Else it gets 486, as any second INVITE did before.
++    constexpr bool TakesWaitingCall(CallState front, bool frontEmergency, bool bindingEnded, bool otherTaken) {
++        return front == CallState::Active && !frontEmergency && !bindingEnded && !otherTaken;
++    }
++
+     // Constructor tag: this machine is the UAS of the given inbound INVITE.
+     struct IncomingInvite {
+         std::string_view invite;
+@@ -569,7 +588,10 @@ export namespace imsd::engine {
+         // the UI ever rings; the log line names
+         // what WAS offered, so a field journal answers "which codec did the
+         // gateway want" without a raw SIP dump.
+-        std::vector<Action> OnInvite() {
++        // `waiting`: another call is on, so the 180 carries the call-waiting
++        // Alert-Info (TS 24.615 4.5.5.3.2: the terminal adds it when the
++        // INVITE brings no cw+xml part, as on Tre).
++        std::vector<Action> OnInvite(bool waiting = false) {
+             std::vector<Action> a;
+             if (direction_ != Direction::Incoming || state_ != CallState::Incoming) return a;
+             MediaLeg leg = ParseAnswer();
+@@ -588,6 +610,7 @@ export namespace imsd::engine {
+                 extra.push_back("Require: 100rel");
+                 extra.push_back("RSeq: 1");
+             }
++            if (waiting) extra.push_back(std::format("Alert-Info: {}", CallWaitingAlertInfo));
+             last180_ = imsd::msg::BuildInviteResponse(ctx_, invite_, 180, "Ringing", d_.itag, std::nullopt, extra);
+             a.push_back(Respond(last180_));
+             a.push_back(Deadline(IncomingRingTimeout));
+diff --git a/tests/Engine/main.cpp b/tests/Engine/main.cpp
+index 5fe23f9bf4..3d38ef24df 100644
+--- a/tests/Engine/main.cpp
++++ b/tests/Engine/main.cpp
+@@ -772,6 +772,38 @@ int main() {
+         Check(m.Terminated(), "terminated after reject");
+     }
+ 
++    // ---- a waiting call: its 180 carries the call-waiting Alert-Info, a
++    // first call's does not; declining it is the 486 of any reject
++    {
++        imsd::util::Rng rng(26);
++        CallMachine first(c, rng, "ims-call-9a", IncomingInvite{MtInvite()}, 50004);
++        auto af = first.OnInvite();
++        const Action* plain = Responded(af, "SIP/2.0 180 Ringing");
++        Check(plain && !plain->text.contains("Alert-Info"), "a first call's 180 has no Alert-Info");
++        CallMachine m(c, rng, "ims-call-9b", IncomingInvite{MtInvite()}, 50006);
++        auto ai = m.OnInvite(/*waiting=*/true);
++        const Action* ringing = Responded(ai, "SIP/2.0 180 Ringing");
++        Check(ringing && ringing->text.contains("\r\nAlert-Info: <urn:alert:service:call-waiting>\r\n"),
++              "a waiting call's 180 carries the call-waiting Alert-Info");
++        Check(m.State() == CallState::Incoming, "a waiting call is an incoming machine");
++        auto ad = m.OnHangup();
++        Check(Responded(ad, "SIP/2.0 486 Busy Here") != nullptr, "declining a waiting call sends 486");
++    }
++
++    // ---- which INVITE may wait, and on which port
++    {
++        Check(TakesWaitingCall(CallState::Active, false, false, false), "a call that is up takes a waiting call");
++        Check(!TakesWaitingCall(CallState::Active, false, false, true), "a second waiting call gets 486");
++        Check(!TakesWaitingCall(CallState::Active, true, false, false), "an emergency call takes no waiting call");
++        Check(!TakesWaitingCall(CallState::Active, false, true, false), "a call under an ended binding takes no waiting call");
++        Check(!TakesWaitingCall(CallState::Incoming, false, false, false), "a call still ringing takes no waiting call");
++        Check(!TakesWaitingCall(CallState::Dialing, false, false, false), "a call still dialing takes no waiting call");
++        Check(!TakesWaitingCall(CallState::Ringing, false, false, false), "a call ringing out takes no waiting call");
++        Check(FreeRtpPort(50004, std::nullopt) == 50004, "the first call takes RTP_PORT");
++        Check(FreeRtpPort(50004, 50004) == 50006, "beside a call on RTP_PORT, the next takes RTP_PORT + 2");
++        Check(FreeRtpPort(50004, 50006) == 50004, "beside a call on RTP_PORT + 2 (after a swap), the next takes RTP_PORT");
++    }
++
+     // ---- remote CANCEL while ringing: 200 the CANCEL, 487 the INVITE
+     {
+         imsd::util::Rng rng(27);
