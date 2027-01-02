@@ -73,6 +73,22 @@ aosp.buildModules {
       "0003-stable-Update-xdg-shell-to-version-7.patch"
     ];
     "system/core" = waydroidPatched "system/core" [ "0004-libsync-Add-sw_sync-symbols-to-map.patch" ];
+    # The image's hwbinder IBinder carries an extra virtual (isHostHwBinder). A HIDL stub built
+    # without it calls the wrong vtable slot and SEGVs on its first incoming call.
+    "system/libhwbinder" = waydroidPatched "system/libhwbinder" [
+      "0001-hwbinder-Add-support-for-host_hwbinder-driver.patch"
+      "0002-Never-set-FLAT_BINDER_FLAG_TXN_SECURITY_CTX-flag.patch"
+    ];
+    "system/libhidl" = waydroidPatched "system/libhidl" [
+      "0001-ServiceManagement-Use-host_hwbinder-if-available.patch"
+      "0002-Select-host_hwbinder-by-passing-argument-instead-of-.patch"
+      "0003-Don-t-wait-for-host-hwbinder.patch"
+      "0004-Always-re-new-ServiceManager.patch"
+      "0005-Fix-ABI-breakage-headers.patch"
+      "0006-libhidl-Add-vendor_extra-to-passthrough-paths.patch"
+      "0007-Always-pass-useHostHwBinder-to-modified-methods-that.patch"
+      "0008-Add-support-for-host-hals-whitelist.patch"
+    ];
     "hardware/waydroid" = applyPatches {
       name = "waydroid-hardware";
       src = source;
