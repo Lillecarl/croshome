@@ -128,3 +128,24 @@ without touching Smooth display. That is an offer in the first post, not part of
 - Patches 3 and 4 cannot be built here (no system image build). State that in the PR; review
   them against lineage-20.0 sources line by line.
 - Unknown: which compositors send `suspended` for a locked screen or another workspace.
+
+### Results on fp4 (2027-01-02)
+
+Driver of build 182 (octopus 68305ce5), task HAL from octopus-good 8b8df4fe with the test patch,
+an overlay vendor manifest declaring task 1.1. Scripts and logs: solid-kubernetes `scratch/fs76`
+(`run.sh`, `measure.py`, `wayback.sh`).
+
+| case | all processes | GPU active | SurfaceFlinger |
+| --- | --- | --- | --- |
+| Home over Clock's stopwatch, no cap (stock) | 109 % | 100 % | 60 Hz |
+| same, cap sent by the driver | 13.7 % | 9.1 % | 1.00 Hz |
+
+- Home and a locked screen send `cap 1000`; recents keeps it (the card counts as suspended); a
+  tap on the card sends `cap 0` 206–216 ms after the touch.
+- Way back: SurfaceFlinger reports 60 Hz 3.5–4.6 s after the tap (3 runs, each poll ~0.35 s).
+  The mode switch runs at the 1 s period of the old mode. The settings-only experiment gave
+  0.9–1.9 s; a 10 Hz idle rate gives 0.27 s but keeps the GPU 87 % busy.
+- #95 needs `task` 1.1 in android_device_waydroid's manifest: with 1.0 hwservicemanager refuses
+  the 1.1 registration, the service falls back to 1.0, and the composer sends nothing.
+- A HIDL stub must be built with Waydroid's libhwbinder patches: their `isHostHwBinder` virtual
+  shifts `BHwBinder`'s vtable, and a stub built without it SEGVs on its first incoming call.
