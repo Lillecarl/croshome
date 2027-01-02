@@ -29,6 +29,9 @@ polkit.addRule(function (action) {
     if (member === "GetCalls" && body === "[]") return polkit.Result.YES;
     var signature = action.lookup("signature");
     if ((member === "Accept" || member === "HangUp") && signature === "s") return polkit.Result.YES;
+    // Ends the call that is up and answers the one behind it. With none
+    // waiting, imsd does nothing.
+    if (member === "HangupAndAccept" && signature === "") return polkit.Result.YES;
     // imsd refuses an id with no call up, so this opens no microphone outside a call.
     if (member === "SetMuted" && signature === "sb") return polkit.Result.YES;
     // A recording may be stopped here, and started only on the open phone.
