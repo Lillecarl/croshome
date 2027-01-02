@@ -81,6 +81,8 @@ stdenv.mkDerivation (finalAttrs: {
     ./imsd-dump-waiting-invite.patch
     # call-waiting-design.md, stage 1: the second call waits.
     ./imsd-call-waiting.patch
+    # stage 2: hold, resume, far-end hold, HoldAndAccept.
+    ./imsd-call-waiting-hold.patch
   ];
 
   nativeBuildInputs = [
