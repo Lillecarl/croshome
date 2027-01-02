@@ -185,8 +185,6 @@ in
         endpoint = "https://traces.sg1.dynamist.cloud/insert/opentelemetry/v1/traces";
         bearer_token_file = config.sops.secrets.victoriatraces-sg1-token.path;
         service_name = "pynixd-dynhetz";
-        # For one measured day, until 2027-01-02: SG1's store of traces is small.
-        builders = true;
       };
       # Evidence phase for age-based GC: the hourly loop runs, but deletes
       # are refused (`GCNotPermittedError`) until the liveness mirror shows
