@@ -1,15 +1,33 @@
 // What the phone shell does on a locked desk through services that Domicile
 // ships no rule for, for `programs.domicile.lockRules.script`. Its
-// docs/LOCK.md tells what a rule reads. Dialing, texts and the owner's own
-// number are in none of these, so they stay refused. polkit reads ES5.
+// docs/LOCK.md tells what a rule reads. Dialing, reading or sending a text and
+// the owner's own number are in none of these, so they stay refused. polkit
+// reads ES5.
 polkit.addRule(function (action) {
   var IMSD = "net.catcrafts.IMS1";
   var POWER = "dev.lillecarl.plugd.Power";
+  var FEEDBACK = "org.sigxcpu.Feedback";
 
-  if (action.lookup("bus") !== "system") return;
   var path = action.lookup("path");
   var iface = action.lookup("interface");
   var member = action.lookup("member");
+
+  // One buzz for a text that came. It says nothing of who wrote, or what.
+  if (action.lookup("bus") === "session") {
+    if (
+      action.id == "org.domicile.lock.dbus-call" &&
+      action.lookup("destination") === FEEDBACK &&
+      path === "/org/sigxcpu/Feedback" &&
+      iface === FEEDBACK &&
+      member === "TriggerFeedback" &&
+      action.lookup("signature") === "ssa{sv}i" &&
+      action.lookup("body") === JSON.stringify(["org.domicile.Phone", "message-new-instant", {}, -1])
+    ) {
+      return polkit.Result.YES;
+    }
+    return;
+  }
+  if (action.lookup("bus") !== "system") return;
 
   if (action.id == "org.domicile.lock.dbus-match") {
     if (member !== undefined) return;
@@ -29,9 +47,9 @@ polkit.addRule(function (action) {
     if (member === "GetCalls" && body === "[]") return polkit.Result.YES;
     var signature = action.lookup("signature");
     if ((member === "Accept" || member === "HangUp") && signature === "s") return polkit.Result.YES;
-    // Ends the call that is up and answers the one behind it. With none
-    // waiting, imsd does nothing.
-    if (member === "HangupAndAccept" && signature === "") return polkit.Result.YES;
+    // Ends or holds the call that is up, and takes the one that waits or is
+    // held. With none there, imsd does nothing.
+    if ((member === "HangupAndAccept" || member === "HoldAndAccept") && signature === "") return polkit.Result.YES;
     // imsd refuses an id with no call up, so this opens no microphone outside a call.
     if (member === "SetMuted" && signature === "sb") return polkit.Result.YES;
     // A recording may be stopped here, and started only on the open phone.
