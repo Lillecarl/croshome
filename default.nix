@@ -227,11 +227,6 @@ rec {
   fp4-hwcomposer = pkgs.callPackage ./hosts/fp4/waydroid-hwcomposer {
     aosp = fp4-aosp;
     minigbm = fp4-minigbm;
-    patches = [
-      ./hosts/fp4/waydroid-hwcomposer/text-input.patch
-      ./hosts/fp4/waydroid-hwcomposer/window-queue.patch
-      ./hosts/fp4/waydroid-hwcomposer/focus-sync.patch
-    ];
   };
   fp4-keyboard = pkgs.callPackage ./hosts/fp4/waydroid-keyboard { aosp = fp4-aosp; };
   fp4-words = import ./hosts/fp4/pkgs/next-words { inherit (pkgs) lib fetchurl runCommand python3; };

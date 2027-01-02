@@ -1,6 +1,10 @@
 /**
   Waydroid's Wayland client, the hwcomposer HAL.
 
+  `source` is Lillecarl/android_hardware_waydroid at `octopus-good`: upstream's lineage-20 with
+  each change of ours, and the upstream PRs we build on, as a lane joined by one octopus merge.
+  Each lane goes upstream as its own PR.
+
   `arch` is "arm64" for the phone and "x86_64" for the guest in `tests/waydroid`.
 */
 {
@@ -11,16 +15,16 @@
   fetchurl,
   minigbm,
   arch ? "arm64",
+  # Not `src`: callPackage would pass nixpkgs' top-level `src`, a throwing alias
+  source ? fetchFromGitHub {
+    owner = "Lillecarl";
+    repo = "android_hardware_waydroid";
+    rev = "cde392826931fb844a97b18026b2b00410e199be";
+    hash = "sha256-Hr6Q/cocCxwNJeFWev/oDe0E8pwwwD+9Kuspwue5am8=";
+  },
   patches ? [ ],
 }:
 let
-  # hwcomposer as of the 2026-10-22 vendor images.
-  src = fetchFromGitHub {
-    owner = "waydroid";
-    repo = "android_hardware_waydroid";
-    rev = "5af0c114a19fc916de837ad553524cd2aade2719";
-    hash = "sha256-61XokAam/jgPWpDAmJFvYuiYpzREgbDbScFpfrH5MM4=";
-  };
 
   # An AOSP project with the one patch of Waydroid's that hwcomposer needs,
   # then `extra`, our own patches on top of it.
@@ -52,6 +56,9 @@ aosp.buildModules {
   installed = [
     "lib/hw/hwcomposer.waydroid.so"
     "lib64/hw/hwcomposer.waydroid.so"
+    # The composer links task@1.1 (#95); Waydroid's vendor image ships only 1.0
+    "lib/vendor.waydroid.task@1.1.so"
+    "lib64/vendor.waydroid.task@1.1.so"
   ];
 
   projects = [
@@ -67,7 +74,10 @@ aosp.buildModules {
     "external/wayland-protocols" = waydroidPatched "external/wayland-protocols" {
       name = "0001-staging-Add-fractional-scale.patch";
       hash = "sha256-svoLStuuIVryBBKc8ymogI2cspQlLXUyFxbqDiH0PV0=";
-      extra = [ ./wayland-protocols-xdg-activation.patch ];
+      extra = [
+        ./wayland-protocols-xdg-activation.patch
+        ./wayland-protocols-xdg-shell-v7.patch
+      ];
     };
     "system/core" = waydroidPatched "system/core" {
       name = "0004-libsync-Add-sw_sync-symbols-to-map.patch";
@@ -75,7 +85,8 @@ aosp.buildModules {
     };
     "hardware/waydroid" = applyPatches {
       name = "waydroid-hardware";
-      inherit src patches;
+      src = source;
+      inherit patches;
     };
   };
 

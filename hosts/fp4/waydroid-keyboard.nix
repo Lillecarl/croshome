@@ -25,7 +25,8 @@ in
     path = [ pkgs.coreutils ];
     serviceConfig.Type = "oneshot";
     script = ''
-      for file in lib/hw/hwcomposer.waydroid.so lib64/hw/hwcomposer.waydroid.so; do
+      for file in lib/hw/hwcomposer.waydroid.so lib64/hw/hwcomposer.waydroid.so \
+          lib/vendor.waydroid.task@1.1.so lib64/vendor.waydroid.task@1.1.so; do
         install -Dm644 "${hwcomposer}/$file" "${overlay}/vendor/$file"
       done
       file=app/HostKeyboard/HostKeyboard.apk

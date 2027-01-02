@@ -1,6 +1,7 @@
 /**
   Android's input method when the host's keyboard types: it draws nothing and
-  reports text fields to hwcomposer (`../waydroid-hwcomposer/text-input.patch`).
+  reports text fields to hwcomposer (the `text-input` lane of
+  Lillecarl/android_hardware_waydroid).
 
   `app/HostKeyboard/HostKeyboard.apk` goes under Android's /system. Its height
   follows the property waydroid.keyboard_height, in Android's pixels.
