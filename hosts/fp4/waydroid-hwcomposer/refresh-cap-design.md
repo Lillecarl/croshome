@@ -77,8 +77,18 @@ Measured on fp4 (#76 comments): under Home, all processes 109 % -> 14 % of a cor
    `priorityToString`; `setRefreshRateCap(displayId, hz)` votes `forRefreshRates(0, hz)` on
    that display (not `GLOBAL_ID`, so virtual displays keep their rate) or clears it (`hz <= 0`).
    `DisplayManagerInternal` gains the abstract method; DMS `LocalService` forwards it. Votes are
-   a SparseArray bounded by MIN/MAX, so a new top priority is safe; DMS calls DMD under
-   `mSyncRoot` and DMD never calls out under its `mLock`, so no new lock order.
+   a SparseArray bounded by MIN/MAX, so a new top priority is safe. `LocalService` calls DMD
+   without `mSyncRoot`, as `setShouldAlwaysRespectAppRequestedMode` does; DMD posts its change
+   to a handler and never calls out under its `mLock`, so no new lock order.
+   WayDroidService calls DMI under its own cap lock; nothing in DMS calls back into it.
+
+Android 16 (`dev/lineage-23.2`) needs no frameworks/base patch. It has
+`IDisplayManager.requestDisplayModes(token, displayId, modeIds)`: a vote at
+`PRIORITY_SYSTEM_REQUESTED_MODES` (17, above the user settings) that links to `token`'s death.
+WayDroidService runs in system_server, which holds `RESTRICT_DISPLAY_MODES`. It maps `hz` to the
+ids of the modes at or below `hz`. base-patches-36 already bumps xdg-shell to version 7 (TheKit,
+2026-12-09) and forces min = peak = highest rate (0015), which the cap outranks. Trap: a resize
+hotplug renumbers modes (base-patches-36 0021), so WayDroidService must request again after one.
 
 How the cap wins: #95's min=peak=rate gives a `[rate, inf]` vote at priority 3. With `[0, 1]`
 on top the set is empty, so `DisplayModeDirector` drops priorities from the bottom until a mode
