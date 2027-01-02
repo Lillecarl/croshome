@@ -12,18 +12,17 @@
 
 stdenv.mkDerivation {
   pname = "waydroid-sensord";
-  version = "0-unstable-2026-10-27";
-
-  src = fetchFromGitHub {
-    owner = "waydroid";
-    repo = "waydroid-sensors";
-    rev = "88c3536b994417262322f11145c71d5b6191227e";
-    hash = "sha256-KFBwYFkfZKwWAOH63BLo/ohto5WdHojuwOGoYAZ06NM=";
-  };
+  version = "0-unstable-2027-01-02";
 
   # The FP4's sensors sit behind the ADSP's Sensor Core, which sensorfw
-  # cannot read. The patch adds a libssc backend.
-  patches = [ ./patches/waydroid-sensors-ssc-backend.patch ];
+  # cannot read. Lillecarl/waydroid-sensors' ssc-backend lane adds a libssc
+  # backend on upstream main; with a second lane this becomes octopus-good.
+  src = fetchFromGitHub {
+    owner = "Lillecarl";
+    repo = "waydroid-sensors";
+    rev = "df9e8c530f40c94095e6af40f1f590514d30937e";
+    hash = "sha256-29JwCc21+5DFqN16+JXEyOjdjsbpkUsnXSD0bjohFLE=";
+  };
 
   nativeBuildInputs = [
     cmake
