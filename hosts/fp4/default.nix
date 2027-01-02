@@ -117,15 +117,9 @@ in
             hash = "sha256-PhSQUk+SmN912q4hhYcXvLdCzZyXeudV1kKrCxepFUA=";
           };
         };
-        waydroid = prev.waydroid.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [
-            ./patches/waydroid-hide-the-host-boot-mode.patch
-            ./patches/waydroid-leave-video-permissions-to-udev.patch
-            ./patches/waydroid-bind-the-nci-raw-devices.patch
-            ./patches/waydroid-wait-for-boot-before-launch.patch
-            ./patches/waydroid-close-own-notifications.patch
-          ];
-        });
+        waydroid = prev.waydroid.overrideAttrs (
+          import ./waydroid-source.nix { inherit (final) fetchFromGitHub; }
+        );
         q6voiced = final.callPackage ./pkgs/q6voiced.nix { };
       })
     ];

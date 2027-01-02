@@ -30,11 +30,9 @@ in
   # is ready 21 s after its session starts on them, and 36 s with none.
   vivarium.persist = [ "/home/alice/.local/share/waydroid" ];
 
-  virtualisation.waydroid.package = pkgs.waydroid-nftables.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [
-      ../../hosts/fp4/patches/waydroid-wait-for-boot-before-launch.patch
-    ];
-  });
+  virtualisation.waydroid.package = pkgs.waydroid-nftables.overrideAttrs (
+    import ../../hosts/fp4/waydroid-source.nix { inherit (pkgs) fetchFromGitHub; }
+  );
 
   systemd.services.waydroid-properties = {
     after = [ "waydroid-init.service" ];
