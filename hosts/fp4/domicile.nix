@@ -192,7 +192,8 @@ in
     miracast = false;
     # Domicile has no built-in phone entries: polkit alone decides what the
     # locked shell may call. The script is domicile-svelte's
-    # mobile/shell/lock.rules, copied here until it is on its main.
+    # mobile/shell/lock.rules, copied with the shell bundles from the same
+    # revision: a rule and the shell that calls it ship together.
     # callAudio is off: it serves modem calls through callaudiod, and Tre
     # gives fp4 none (VoLTE only); on, the locked screen could unmute the
     # microphone with no call up.
