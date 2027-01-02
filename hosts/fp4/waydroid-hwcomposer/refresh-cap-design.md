@@ -28,32 +28,66 @@ Measured on fp4 (#76 comments): under Home, all processes 109 % -> 14 % of a cor
 
 ## Chain
 
+0. **wayland-protocols** (android_vendor_waydroid, base-patches-33/external/wayland-protocols):
+   the build's `xdg-shell.xml` declares `xdg_wm_base` and `xdg_toplevel` version 3, without
+   `suspended`, `configure_bounds` or `wm_capabilities`. Bump it to upstream's version 6. A
+   client bound above its generated interface version gets events it cannot decode, and
+   `hwc_wayland_thread` aborts on a failed dispatch. A second `xdg-shell.xml` inside hwcomposer
+   would clash with `xdg_wm_base_interface` from the shared library, so the bump goes here.
 1. **hwcomposer** (android_hardware_waydroid, on #95).
-   - Bind `xdg_wm_base` at `min(advertised, 6)`. Parse `states` in the toplevel configure;
-     keep `suspended` per window.
-   - Append a 1000 mHz config to #95's list once, before SurfaceFlinger first reads the configs.
-   - `hidden = no window, or every window suspended`. On a change: `task1_1->setRefreshRateCap(
-     hidden ? 1000 : 0)`. At composer start: `setRefreshRateCap(0)`, so a cap left by a crashed
-     composer clears.
-   - A compositor without v6 never sends `suspended`: nothing changes. `wl_shell` likewise.
-2. **task HAL** (same repo): `task@1.1` gains `oneway setRefreshRateCap(uint32_t millihertz)`,
-   0 = no cap. #95's thread applies both values: it holds the latest cap and calls IPlatform code
-   14 `setRefreshRateCap(float hz)` through a hand-written proxy. A system image without code 14
-   answers `UNKNOWN_TRANSACTION`: log once, stop sending caps, keep #95's rate working.
-   system_server restart: the thread's existing re-get-and-retry replays the cap.
+   - Bind `xdg_wm_base` at `min(advertised, 6)`. Fill every `xdg_toplevel_listener` slot
+     (`configure_bounds`, `wm_capabilities` as no-ops): a NULL slot crashes on a v4+ compositor.
+   - Keep `std::map<wl_surface*, bool> suspended` under #95's `refreshMutex`, not a walk over
+     `display->windows` (that map is changed on two threads, and a new window's first configure
+     runs before it is inserted). Insert in `window::create` before the roundtrip; parse
+     `states` in the toplevel configure and latch it in `xdg_surface_handle_configure`
+     (xdg-shell double-buffers states); erase in `~window`.
+   - `hidden = at least one window, and every window suspended`. With no window at all there is
+     no cap: a launch from the background would otherwise wait for a 1 Hz frame and a mode
+     switch. A compositor without v6 never sends `suspended`, so it is never capped.
+   - On a change of `hidden`, inside the same locked section as #95's `follow_refresh`, call
+     `task1_1->setRefreshRateCap(hidden ? 1000 : 0)` and check `isOk()`. At start the composer
+     sends 0 once: `hidden` starts false and changes only later, so a stale 1000 the task HAL
+     kept from a dead composer would otherwise stand.
+   - Append a 1000 mHz config in `hwc_open` right after #95's `if (rates.empty())
+     rates.push_back(60000)`; earlier, it would defeat that fallback and start Android at 1 Hz.
+     `output_handle_mode` ignores rates of 1000 mHz and below, so #95's monitor logic is
+     unaffected. Apps see a 1 Hz mode in `Display.getSupportedModes()`.
+   - The vsync thread puts the whole period in `tv_nsec`; a 1 s period reaches exactly 1e9 on a
+     boundary and `nanosleep` fails with EINVAL in a loop. Split seconds and nanoseconds.
+2. **task HAL** (same repo; ships in /system/bin/hw): `task@1.1` gains
+   `oneway setRefreshRateCap(uint32_t millihertz)`, 0 = no cap. #95's thread carries the cap
+   with its own `applied` value, which starts as "unknown" so the first 0 is sent. It calls
+   IPlatform code 14 `setRefreshRateCap(float hz, IBinder token)` through a hand-written proxy,
+   two-way so a missing method shows. `token` is one `BBinder` the HAL holds for its lifetime.
+   - Old system image: the proxy gets `EX_TRANSACTION_FAILED` with `UNKNOWN_TRANSACTION`. On
+     exactly that: log once, stop sending caps, keep #95's rate working. Any other failure keeps
+     #95's retry.
+   - system_server restart: `linkToDeath` on the platform binder clears `platform`, marks the
+     cap unknown and wakes the thread, which replays it. (#95's loop only retries after a failed
+     write, and it blocks while nothing changes.)
 3. **lineage-sdk patch** (android_vendor_waydroid, base-patches-33/lineage-sdk/0007): append
-   `void setRefreshRateCap(float hz)` to IPlatform. WayDroidService accepts it only from
-   `Process.SYSTEM_UID` (the task HAL runs as system; the host reaches IPlatform through
-   gbinder and must not cap), then calls `DisplayManagerInternal.setRefreshRateCap(
-   Display.DEFAULT_DISPLAY, hz)`.
+   `void setRefreshRateCap(float hz, IBinder token)` to IPlatform. WayDroidService links to
+   `token`'s death and clears the vote when the caller dies, then calls
+   `DisplayManagerInternal.setRefreshRateCap(Display.DEFAULT_DISPLAY, hz)`. No uid check: the
+   host's `waydroid session` reaches IPlatform as the desktop user's real uid (no user
+   namespace), usually 1000, and IPlatform checks no caller for any method already.
 4. **frameworks/base patch** (android_vendor_waydroid, base-patches-33/frameworks/base/0035):
    `DisplayModeDirector.PRIORITY_WAYDROID_IDLE`, the new `MAX_PRIORITY`, in
-   `priorityToString`; `setRefreshRateCap(displayId, hz)` votes `forRefreshRates(0, hz)` or
-   clears it (`hz <= 0`). `DisplayManagerInternal` gains the abstract method; DMS `LocalService`
-   forwards it.
+   `priorityToString`; `setRefreshRateCap(displayId, hz)` votes `forRefreshRates(0, hz)` on
+   that display (not `GLOBAL_ID`, so virtual displays keep their rate) or clears it (`hz <= 0`).
+   `DisplayManagerInternal` gains the abstract method; DMS `LocalService` forwards it. Votes are
+   a SparseArray bounded by MIN/MAX, so a new top priority is safe; DMS calls DMD under
+   `mSyncRoot` and DMD never calls out under its `mLock`, so no new lock order.
 
-The vote lives only in system_server memory: a system_server restart clears it, and the task HAL
-replays it. Nothing persists, so no crash leaves Android at 1 Hz after a reboot.
+How the cap wins: #95's min=peak=rate gives a `[rate, inf]` vote at priority 3. With `[0, 1]`
+on top the set is empty, so `DisplayModeDirector` drops priorities from the bottom until a mode
+fits; from priority 4 up the 1 Hz mode fits. The base mode falls back to the first available
+mode, 1 Hz, and the app-request range is capped too, so an app's frame-rate request cannot lift
+it. It is the fallback loop that selects 1 Hz, not a vote that outranks the others.
+
+The vote lives only in system_server memory and dies with its caller's token: a system_server
+restart clears it (the HAL replays it), and a HAL death clears it. Nothing persists.
 
 ## What #95 could take from this
 
@@ -65,18 +99,22 @@ without touching Smooth display. That is an offer in the first post, not part of
 
 | fault | result |
 | --- | --- |
-| composer dies while capped | task HAL keeps the cap; the new composer sends 0 at start |
-| task HAL dies while capped | the vote stays; the restarted HAL sends nothing until the composer calls again. Open: the composer re-sends its state when it re-gets the task service (#95 re-gets it on death?) |
-| system_server restarts | vote gone; the HAL's retry loop replays the latest cap |
+| composer dies while capped | SurfaceFlinger dies with it and system_server restarts: vote gone. The task HAL may replay its 1000 to the new system_server; the new composer's 0 at start replaces it |
+| task HAL dies while capped | WayDroidService sees the token die and clears the vote. #95 fetches the task service once, so later calls fail; the cap call checks `isOk()` and logs |
+| system_server restarts | vote gone; the HAL's platform death link replays the latest cap |
 | old system image (no code 14) | one log line, no cap, #95 unchanged |
-| compositor without `suspended` | never capped |
-| cap has no matching mode | `DisplayModeDirector` falls back to the default mode with a warning |
+| old vendor image (task@1.0 only) | `castFrom` gives null: no call |
+| compositor without `suspended`, or no window | never capped |
+| cap has no matching mode | `DisplayModeDirector` falls back to the default mode with a warning, ignoring min/peak until the next update |
 
 ## Tests
 
-- fp4, driver + task HAL built from croshome's AOSP setup, system image unchanged: prove the
-  driver's hidden/shown transitions with a test-only task HAL that maps the cap onto
-  `peak_refresh_rate` (never shipped). Measure as in #76: under Home, front, way back.
+- fp4, driver + task HAL built from croshome's AOSP setup, laid over the images through
+  `/var/lib/waydroid/overlay` (the task HAL is a system binary; the overlay covers /system too):
+  prove the driver's hidden/shown transitions with a test-only task HAL build that maps the cap
+  onto `peak_refresh_rate` (never shipped). Measure as in #76: under Home, front, way back.
+- Check first that Domicile advertises `xdg_wm_base` v6 and sends `suspended` for a window under
+  Home.
 - Patches 3 and 4 cannot be built here (no system image build). State that in the PR; review
   them against lineage-20.0 sources line by line.
 - Unknown: which compositors send `suspended` for a locked screen or another workspace.
