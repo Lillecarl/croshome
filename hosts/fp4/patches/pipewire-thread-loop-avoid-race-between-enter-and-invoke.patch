@@ -1,0 +1,37 @@
+From 2aee8b43836597661ab516721014d23753ce7608 Mon Sep 17 00:00:00 2001
+From: Wim Taymans <wtaymans@redhat.com>
+Date: Wed, 11 Nov 2026 14:52:34 +0100
+Subject: [PATCH] thread-loop: avoid race between enter() and invoke()
+
+When we stop and do invoke() there is a chance we race with the enter()
+of the thread loop. We could end up entering the iterate() before the
+other thread has been able to invoke the function and clear the running
+flag. The result is that the thread blocks in poll and the other thread
+in join().
+
+Add a lock around the invoke() call to ensure the do_stop and
+enter()/iterate() sequence can't race.
+
+Fixes #5581
+
+(Backported to 1.6.7: that release joins with pthread_join, not
+spa_thread_utils_join.)
+---
+ src/pipewire/thread-loop.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/pipewire/thread-loop.c b/src/pipewire/thread-loop.c
+--- a/src/pipewire/thread-loop.c
++++ b/src/pipewire/thread-loop.c
+@@ -241,7 +241,11 @@ void pw_thread_loop_stop(struct pw_thread_loop *loop)
+ 	pw_log_debug("%p stopping %d", loop, loop->running);
+ 	if (loop->running) {
+ 		pw_log_debug("%p signal", loop);
++		/* lock here because we need to ensure the loop does not enter
++		 * while we stop it here */
++		pw_loop_lock(loop->loop);
+ 		pw_loop_invoke(loop->loop, do_stop, 1, NULL, 0, false, loop);
++		pw_loop_unlock(loop->loop);
+ 		pw_log_debug("%p join", loop);
+ 		pthread_join(loop->thread, NULL);
+ 		pw_log_debug("%p joined", loop);

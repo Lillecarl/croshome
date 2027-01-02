@@ -198,6 +198,10 @@ in
         ./patches/pipewire-gate-portal-clients-on-stolen-fd-reconnect.patch
         # Mic cleaning (./mic-cleaning.nix) at the usual quantum of 1024.
         ./patches/pipewire-echo-cancel-every-block.patch
+        # pipewire#5581: a stop right after a start can hang the daemon at
+        # boot, when module-x11-bell fails with no display. Master only
+        # (2aee8b43) as of 1.6.12.
+        ./patches/pipewire-thread-loop-avoid-race-between-enter-and-invoke.patch
       ];
     });
     services.pipewire.wireplumber.configPackages = [
