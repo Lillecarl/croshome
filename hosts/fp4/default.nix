@@ -12,6 +12,7 @@ in
     ./touchpad.nix
     ./volte.nix
     ./waydroid-camera.nix
+    ./waydroid-font-scale.nix
     ./waydroid-nfc.nix
   ];
 
